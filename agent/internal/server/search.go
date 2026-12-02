@@ -18,12 +18,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/fsops"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/files"
 )
 
 const (
@@ -449,48 +449,12 @@ func walkWouldVisit(p string, isDir bool, scopes []rootScope) bool {
 	return false
 }
 
-// virtualLinuxDirs are pseudo-filesystem mount points and ostree/rpm-ostree
-// internals that are enormous, mostly irrelevant to a file search, and slow
-// enough to walk that they were the actual cause of "search is slow" on an
-// unscoped (root-jailed) search. /sysroot in particular: on an ostree-based
-// system (Fedora Silverblue/Kinoite) the live "/" is bind-mounted *from*
-// /sysroot/ostree/deploy/<hash>/, so walking "/" already covers that content
-// once — /sysroot then re-exposes the same tree again (often several
-// historical deployments plus the raw content-addressed object store),
-// multiplying the walk cost for zero user-relevant results. Skipped only
-// when they show up mid-walk, not when explicitly given as the search root.
-var virtualLinuxDirs = map[string]bool{
-	"/proc":    true,
-	"/sys":     true,
-	"/dev":     true,
-	"/sysroot": true,
-}
-
-// noisyDirNames are directory basenames that are near-universally
-// dependency/package-manager caches (Steam, Gradle, npm, cargo, IDE caches,
-// git internals, node_modules — anything with a leading dot lands here too,
-// see shouldSkipVirtualDir) rather than user files worth searching or
-// indexing. Found via: on an unjailed root (falls back to the home
-// directory), the periodic index rebuild walked several million entries
-// under hidden dirs like ~/.local/share/Steam, ~/.cache, ~/.gradle, ~/.npm —
-// taking longer than the 5-minute rebuild interval, so the background
-// indexer never actually went idle (~30% of a CPU core, continuously, all
-// in stat/readdir syscalls — starved foreground apps, e.g. games, of
-// scheduler time). Pruned only mid-walk, same as virtualLinuxDirs.
-var noisyDirNames = map[string]bool{
-	"node_modules": true,
-}
-
 // shouldSkipVirtualDir reports whether path is a Linux pseudo-filesystem
 // mount point, a hidden (dot-prefixed) directory, or a known dependency/
 // package-cache directory that walkForMatches/walkForRecentWithOps and the
 // indexer should prune while walking.
 func shouldSkipVirtualDir(path string) bool {
-	if runtime.GOOS == "linux" && virtualLinuxDirs[filepath.Clean(path)] {
-		return true
-	}
-	name := filepath.Base(path)
-	return (len(name) > 1 && name[0] == '.') || noisyDirNames[name]
+	return files.PrunedDir(path)
 }
 
 // walkForMatches recursively walks root, appending entries that satisfy

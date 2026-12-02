@@ -4,6 +4,7 @@
 //! registered here the moment it exists (`register_secret`), and any registered value that still
 //! ends up in a line is replaced by `***`, both when the line is recorded and when it is read.
 
+use crate::agent_client::AgentError;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -134,6 +135,15 @@ pub fn info(msg: &str) {
 
 pub fn debug(msg: &str) {
     record(Level::Debug, msg);
+}
+
+/// Logs `what` as ok, or as failed with the error text, and returns the result unchanged.
+pub(crate) fn logged<T>(what: &str, r: Result<T, AgentError>) -> Result<T, AgentError> {
+    match &r {
+        Ok(_) => info(&format!("{what}: ok")),
+        Err(e) => error(&format!("{what} failed: {e}")),
+    }
+    r
 }
 
 pub fn lines() -> Vec<String> {

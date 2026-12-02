@@ -4,6 +4,14 @@ import { buildGridRows, cellSize, dayKey, folderSummary, formatDayLabel, formatD
 // Local-time timestamps (no zone suffix) so the day does not depend on the machine's zone.
 const e = (name: string, modified?: string, o: Partial<Entry> = {}): Entry => ({ name, path: `/p/${name}`, isDir: false, modified, ...o }) as Entry;
 
+// The day label reads the clock, so the tests set it.
+beforeEach(() => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 10, 10));
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 describe('dayKey / formatDayLabel', () => {
   it('uses the local calendar day and tolerates bad input', () => {
     expect(dayKey('2026-11-08T21:30:00')).toBe('2026-11-08');
@@ -12,9 +20,8 @@ describe('dayKey / formatDayLabel', () => {
   });
 
   it('writes "8 November", adding the year for another year', () => {
-    const now = new Date(2026, 10, 10);
-    expect(formatDayLabel(new Date(2026, 10, 8), now)).toBe('8 November');
-    expect(formatDayLabel(new Date(2025, 10, 8), now)).toBe('8 November 2025');
+    expect(formatDayLabel(new Date(2026, 10, 8))).toBe('8 November');
+    expect(formatDayLabel(new Date(2025, 10, 8))).toBe('8 November 2025');
   });
 });
 
@@ -35,7 +42,7 @@ describe('groupByDay', () => {
 });
 
 describe('buildGridRows', () => {
-  const label = (d: Date | null) => (d ? formatDayLabel(d, new Date(2026, 10, 10)) : 'Undated');
+  const label = (d: Date | null) => (d ? formatDayLabel(d) : 'Undated');
 
   it('puts a header before each day and starts its cells on a new line', () => {
     const rows = buildGridRows([e('a', '2026-11-08T10:00:00'), e('b', '2026-11-08T09:00:00'), e('c', '2026-11-08T08:00:00'), e('d', '2026-11-08T07:00:00'), e('x', '2026-11-02T10:00:00')], 3, { byDay: true, label });

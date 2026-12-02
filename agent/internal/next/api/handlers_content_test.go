@@ -86,7 +86,7 @@ func newContentRig(t *testing.T, wrap func(api.FilesProvider) api.FilesProvider)
 	h, err := api.New(api.Config{
 		Pairing: panicPairing{r.svc}, Devices: r.db, System: sys, Policy: r.set, Logger: r.logs,
 		Apps:  apps.New(apps.Config{Lister: fakeLister{}, Launcher: r.launcher}),
-		Files: prov,
+		Files: prov, Host: api.HostServices{AccountOption: optionOn},
 	})
 	if err != nil {
 		t.Fatal(err)

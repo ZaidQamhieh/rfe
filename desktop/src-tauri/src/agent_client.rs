@@ -1,16 +1,4 @@
-//! HTTPS client for the RFE agent with certificate pinning.
-//!
-//! The agent uses a self-signed certificate, so there is no CA to trust. The
-//! identity of the agent is the SHA-256 of its leaf certificate (the same hex
-//! string `rfe status` prints). Two modes:
-//!
-//! - capture: accepts any certificate and records its fingerprint. Used only
-//!   by `capture_fingerprint`, which sends one unauthenticated GET and no
-//!   credentials, so the user can compare the fingerprint before trusting it.
-//! - pinned: accepts only a certificate whose fingerprint matches. The only
-//!   way to build an `AgentClient` (the type that can send a password or a
-//!   token) is `AgentClient::pinned`, so credentials cannot go out on an
-//!   unverified connection.
+//! HTTPS client for the agent with certificate pinning: fingerprint capture, and a pinned client that sends credentials only over a verified connection.
 
 use crate::identity::Identity;
 use hmac::{Hmac, Mac};
@@ -26,9 +14,9 @@ use std::time::Duration;
 pub const CLIENT_VERSION: &str = concat!("desktop-", env!("CARGO_PKG_VERSION"));
 /// The request header that carries `CLIENT_VERSION` to the agent.
 pub const CLIENT_VERSION_HEADER: &str = "X-RFE-Client-Version";
-/// Request header an apiVersion 3 agent reads the pair-poll nonce from (compat C3).
+/// Request header carrying the pair-poll nonce.
 pub const PAIR_NONCE_HEADER: &str = "X-RFE-Pair-Nonce";
-/// Query parameter agents before apiVersion 3 read the pair-poll nonce from.
+/// Query parameter carrying the pair-poll nonce, read by older agents.
 pub const PAIR_NONCE_QUERY: &str = "nonce";
 /// HTTP status the agent answers when it no longer accepts the token.
 pub const STATUS_UNAUTHORIZED: u16 = 401;
@@ -220,12 +208,10 @@ impl ServerCertVerifier for PinVerifier {
 }
 
 /// Time to reach the agent. A PC that is off or on another network fails here, quickly.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Whole-request limit for ordinary calls. Above the agent's own 15 s search and recents budgets, so
-/// the agent's partial "ran out of time" answer arrives instead of being cut off.
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Whole-request time limit for ordinary calls.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// Whole-request limit for calls that read or rewrite a whole tree (copy, move, archive, checksum,
-/// delete, trash). The agent runs them to completion inside the request.
+/// Whole-request time limit for calls that read or rewrite a whole tree.
 const LONG_OP_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The whole-request limit for a signed-in file-operation call.
@@ -276,10 +262,7 @@ pub fn normalize_fingerprint(s: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// The code both sides show so the user can tell the agent they reached is the one that holds the
-/// certificate this app saw: `HMAC-SHA256(key = certificate SHA-256, msg = "rfe-pair-sas\n" +
-/// clientNonce + requestId)`, first 8 bytes as a big-endian number mod 10^8, as "1234 5678". A
-/// machine relaying the connection presents a different certificate and so gets a different code.
+/// Returns the match code: `HMAC-SHA256(key = certificate SHA-256, msg = "rfe-pair-sas\n" + clientNonce + requestId)`, first 8 bytes as a big-endian number mod 10^8, as "1234 5678".
 pub fn match_code(
     fingerprint_hex: &str,
     client_nonce_hex: &str,
@@ -302,7 +285,7 @@ pub fn match_code(
     Ok(format!("{:04} {:04}", n / 10_000, n % 10_000))
 }
 
-/// Hex SHA-256 of the client nonce's bytes: what the agent holds until the nonce is revealed.
+/// Returns the hex SHA-256 of the client nonce's bytes.
 pub fn nonce_commitment(client_nonce_hex: &str) -> Result<String, AgentError> {
     let raw = hex::decode(client_nonce_hex)
         .map_err(|_| AgentError::Local("the client nonce is not hex".into()))?;
@@ -316,8 +299,7 @@ pub fn new_client_nonce() -> Result<String, AgentError> {
     Ok(hex::encode(b))
 }
 
-/// `host:port` only: no scheme, path, userinfo or query, so a typo cannot
-/// redirect credentials to another origin.
+/// Checks that `hostport` is `host:port` with no scheme, path, userinfo or query.
 pub fn validate_hostport(hostport: &str) -> Result<(), AgentError> {
     let bad = || {
         AgentError::Local(
@@ -347,7 +329,7 @@ pub fn validate_hostport(hostport: &str) -> Result<(), AgentError> {
 
 /// A transport failure as an `AgentError`, with the whole cause chain in the text.
 pub(crate) fn net(e: reqwest::Error) -> AgentError {
-    // The request URL can carry a secret (the approval poll's nonce is a query parameter).
+    // Strips the request URL, which can carry a secret.
     let e = e.without_url();
     let mut msg = e.to_string();
     let mut src = std::error::Error::source(&e);
@@ -372,8 +354,7 @@ pub async fn capture_fingerprint(hostport: &str) -> Result<String, AgentError> {
     fp.ok_or_else(|| AgentError::Local("the agent presented no certificate".into()))
 }
 
-/// What another computer says about its account-server key (`GET /v1/accounts/key`, no sign-in).
-/// The fingerprint it claims is not read: the caller works it out from the key.
+/// The account-server key another computer returns; any fingerprint it claims is not read.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountKeyReply {
@@ -385,9 +366,7 @@ pub struct AccountKeyReply {
 /// An account-server key is a few dozen bytes; anything bigger is not one.
 const MAX_ACCOUNT_KEY_BODY: usize = 64 << 10;
 
-/// Asks the computer at `hostport` for its account-server key. The connection is not pinned (the
-/// owner compares the key's fingerprint with the other computer's screen before trusting it), and no
-/// credentials are sent. A computer whose account server is off answers 403 ACCOUNT_SERVER_DISABLED.
+/// Fetches the account-server key from the computer at `hostport` over an unpinned connection, sending no credentials.
 pub async fn fetch_account_key(hostport: &str) -> Result<AccountKeyReply, AgentError> {
     validate_hostport(hostport)?;
     let http = build_http(Mode::Capture(Arc::new(Mutex::new(None))))?;
@@ -422,8 +401,7 @@ pub const ERR_AGENT_NO_BOUND_PROOF: &str =
     "This agent is too old to sign in from this app: it cannot tie the sign-in proof to its own \
      certificate. Update the agent on the PC, then try again.";
 
-/// The app signs only a proof bound to the agent's certificate, so an agent that does not say it
-/// verifies one is refused (an agent could otherwise hide its support to get a bare-nonce signature).
+/// Refuses a challenge that does not offer the certificate-bound proof.
 fn require_bound_proof(c: &Challenge) -> Result<(), AgentError> {
     if c.proof == "v2" {
         Ok(())
@@ -507,7 +485,7 @@ pub struct LoginOk {
     pub cert_fingerprint: String,
 }
 
-// Not derived: a `{:?}` in a log line or a test failure must not print the device token.
+// Debug output redacts the device token.
 impl std::fmt::Debug for LoginOk {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LoginOk")
@@ -539,11 +517,9 @@ pub struct AgentClient {
     fingerprint: String,
 }
 
-/// The most a JSON answer may be (a big folder listing is a few MiB) and the most an error body
-/// may be. A pinned agent is the user's own, but a misbehaving one must not fill this computer's
-/// memory by never ending a response.
+/// Maximum size in bytes of a JSON answer or error body.
 pub(crate) const MAX_JSON_BODY: usize = 64 << 20;
-const MAX_ERROR_BODY: usize = 1 << 20;
+pub(crate) const MAX_ERROR_BODY: usize = 1 << 20;
 
 /// The body of `resp`, refused once it is longer than `max` bytes.
 pub(crate) async fn read_capped(
@@ -599,7 +575,7 @@ pub(crate) async fn error_of(resp: reqwest::Response) -> AgentError {
 }
 
 impl AgentClient {
-    /// The only constructor. `fingerprint` must be the 64-hex SHA-256 the user trusted.
+    /// Builds a client that accepts only the certificate with the 64-hex SHA-256 `fingerprint`.
     pub fn pinned(hostport: &str, fingerprint: &str) -> Result<Self, AgentError> {
         validate_hostport(hostport)?;
         let fp = normalize_fingerprint(fingerprint);
@@ -628,11 +604,9 @@ impl AgentClient {
         Ok(c.nonce)
     }
 
-    /// The TLS pin already guarantees the certificate; the agent's own statement of its
-    /// fingerprint is a second check that fails loudly if the two ever differ.
+    /// Checks that the login reply's certificate fingerprint matches the pinned one.
     fn check_fingerprint(&self, ok: &LoginOk) -> Result<(), AgentError> {
-        // An empty fingerprint is refused too: a reply that omits it cannot confirm the agent
-        // is the one that was pinned.
+        // Refuses an empty fingerprint.
         if normalize_fingerprint(&ok.cert_fingerprint) != self.fingerprint {
             return Err(AgentError::Local(
                 "the agent reports a different fingerprint than the pinned one".into(),
@@ -671,9 +645,7 @@ impl AgentClient {
         Ok(ok)
     }
 
-    /// Enrolls with a one-time pairing code (`POST /pair`). The agent checks the device proof
-    /// before it spends the code, so a failed attempt does not burn a valid one. The token this
-    /// returns belongs to an ordinary device, not an admin one.
+    /// Enrolls this device with a one-time pairing code (`POST /pair`) and returns its login.
     pub async fn pair(
         &self,
         id: &Identity,
@@ -702,10 +674,7 @@ impl AgentClient {
         Ok(ok)
     }
 
-    /// Asks the owner to approve this computer at the PC (`POST /pair/request`). The device proof
-    /// goes with it, and only a hash of `client_nonce`: the agent picks the request id before it
-    /// sees the nonce (see `reveal_pair_request`), so a relay cannot grind an id that makes the
-    /// two match codes agree.
+    /// Asks the owner to approve this computer at the PC (`POST /pair/request`), sending a hash of `client_nonce`.
     pub async fn pair_request(
         &self,
         id: &Identity,
@@ -732,8 +701,7 @@ impl AgentClient {
         .await
     }
 
-    /// Reveals the nonce committed in `pair_request` (`POST /pair/request/{id}/reveal`). Only now
-    /// does the agent ask the owner; `client_nonce` is also the secret needed to poll.
+    /// Reveals the committed client nonce (`POST /pair/request/{id}/reveal`).
     pub async fn reveal_pair_request(
         &self,
         request_id: &str,
@@ -752,10 +720,7 @@ impl AgentClient {
         parse::<serde_json::Value>(resp).await.map(|_| ())
     }
 
-    /// Builds the pair-poll request. The nonce is sent in BOTH the query (agents before apiVersion 3
-    /// read only that) and the header (an apiVersion 3 agent reads only that); the route is
-    /// unauthenticated, so the agent's version cannot be learned first, and each agent ignores the
-    /// form it does not know. `request_id` must already be checked by the caller.
+    /// Builds the pair-poll request, sending the nonce in both the query and a header.
     pub(crate) fn pair_poll_request(
         &self,
         request_id: &str,
@@ -767,8 +732,7 @@ impl AgentClient {
             .header(PAIR_NONCE_HEADER, client_nonce)
     }
 
-    /// Asks how a pairing request stands (`GET /pair/request/{id}`). The approval, with the
-    /// token, is handed out once: a second poll gets `NOT_FOUND`.
+    /// Asks how a pairing request stands (`GET /pair/request/{id}`); an approval and its token are returned once.
     pub async fn poll_pair_request(
         &self,
         request_id: &str,
@@ -846,8 +810,7 @@ impl AgentClient {
     }
 
     // ---- feature:audit-logs ----
-    /// GET one fixed agent route (`path` is a literal chosen in this crate, never user input) as
-    /// `token` and decodes the JSON body. `query` values are URL-encoded by the client.
+    /// GETs a fixed agent route as `token` and decodes the JSON body; `query` values are URL-encoded by the client.
     pub(crate) async fn get_json_at<T: serde::de::DeserializeOwned>(
         &self,
         token: &str,
@@ -871,10 +834,7 @@ impl AgentClient {
 
 // ---- feature:file-browser ----
 impl AgentClient {
-    /// One signed-in JSON call on a fixed `/v1` route, for the file browser (`crate::files`). The
-    /// route is a literal chosen by the caller, never user input; the user's values travel in
-    /// `query` (percent-encoded by the HTTP library) or in the JSON `body`. Like every call of
-    /// this client it goes over the pinned connection.
+    /// Makes one signed-in JSON call on a fixed `/v1` route over the pinned connection; `query` and JSON `body` carry the values.
     pub(crate) async fn authed_json<T: serde::de::DeserializeOwned>(
         &self,
         token: &str,
@@ -942,7 +902,7 @@ impl AgentClient {
         }
         let resp = req.send().await.map_err(net)?;
         if resp.status().is_success() {
-            // Drain a small body so the connection can be reused; its content is not used.
+            // Reads and discards a small body.
             let _ = read_capped(resp, MAX_JSON_BODY).await;
             return Ok(());
         }
@@ -968,9 +928,7 @@ impl AgentClient {
         read_capped(resp, max).await
     }
 
-    /// A signed-in GET of raw bytes that may be large (a video to play). It is refused with `over`
-    /// as soon as the agent says the body is longer than `max`, and again if more than `max` bytes
-    /// arrive anyway. It waits as long as a long operation, since a big file takes longer than a thumbnail.
+    /// A signed-in GET of raw bytes that may be large; refused with `over` when the body exceeds `max`, and given the long-operation timeout.
     pub(crate) async fn authed_large_bytes(
         &self,
         token: &str,
@@ -1024,8 +982,7 @@ impl AgentClient {
 
 // ---- feature:app-catalog ----
 impl AgentClient {
-    /// One authenticated JSON call for feature modules (`path` is under `/v1`, built by the caller
-    /// from validated parts, never from user text). Errors are the same `AgentError`s as above.
+    /// One authenticated JSON call on a `/v1` path, returning the same errors as the other calls.
     pub(crate) async fn call_json<T: serde::de::DeserializeOwned>(
         &self,
         method: reqwest::Method,
@@ -1047,10 +1004,7 @@ impl AgentClient {
 
 // ---- feature:health-metrics ----
 impl AgentClient {
-    /// `GET` one of the agent's fixed, read-only routes as a signed-in device and parses the JSON
-    /// answer. `path` is a `'static` literal chosen by the app (never text from the window), and
-    /// `timeout` bounds the whole request, so an agent that accepts the connection and then says
-    /// nothing, or a PC that fell off the network, ends in an error instead of a wait.
+    /// `GET`s a fixed `'static` route as a signed-in device and parses the JSON answer, bounded by `timeout`.
     pub async fn get_fixed_json<T: serde::de::DeserializeOwned>(
         &self,
         token: &str,
@@ -1083,21 +1037,18 @@ impl AgentClient {
 }
 
 // ---- feature:pairing-codes ----
-// `POST /pairing/generate`: the agent mints a one-time pairing code for an admin session. Only
-// the code and its lifetime are read; the QR payload and picture the agent also sends are
-// ignored on purpose (they carry the same code and this app shows only the text).
+// The answer of `POST /pairing/generate`: only the code, its lifetime and the QR payload are read.
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GeneratedCode {
     pub pairing_code: String,
     pub expires_in_seconds: u64,
-    /// What the phone's scanner reads (address, Tailscale address, certificate fingerprint and
-    /// the code). It carries the live code, so it is redacted in `Debug` like the code itself.
+    /// What the phone's scanner reads (address, Tailscale address, certificate fingerprint and code); redacted in `Debug`.
     pub qr_payload: serde_json::Value,
 }
 
-// Not derived: a `{:?}` in a log line or a test failure must not print a live pairing code.
+// Debug output redacts the live pairing code.
 impl std::fmt::Debug for GeneratedCode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GeneratedCode")
@@ -1107,33 +1058,9 @@ impl std::fmt::Debug for GeneratedCode {
     }
 }
 
-impl AgentClient {
-    /// Asks the agent for a new one-time pairing code that stays valid `ttl_seconds`. Admin
-    /// sessions only: any other session gets `FORBIDDEN`.
-    pub async fn generate_pairing_code(
-        &self,
-        token: &str,
-        ttl_seconds: u64,
-    ) -> Result<GeneratedCode, AgentError> {
-        parse(
-            self.http
-                .post(format!("{}/pairing/generate", self.base))
-                .bearer_auth(token)
-                .header(CLIENT_VERSION_HEADER, CLIENT_VERSION)
-                .json(&serde_json::json!({ "ttlSeconds": ttl_seconds }))
-                .send()
-                .await
-                .map_err(net)?,
-        )
-        .await
-    }
-}
-
 // ---- feature:device-actions ----
 impl AgentClient {
-    /// One authenticated JSON call to `/v1{path}` over the pinned connection. `path` is built by
-    /// the caller from validated parts and is never user text. A success returns the body as JSON
-    /// (`Null` when there is none, as for 204); an error is the agent's `{code, message}`.
+    /// One authenticated JSON call to `/v1{path}` over the pinned connection; an empty body (204) returns `Null`.
     pub(crate) async fn call_device_json(
         &self,
         method: reqwest::Method,
@@ -1163,12 +1090,9 @@ impl AgentClient {
 }
 
 // ---- feature:pair-inbox ----
-// The owner's side of approve-on-PC pairing: list the requests waiting at the agent and answer
-// them. Admin session only; any other login gets 403 FORBIDDEN. Kept here because it needs the
-// pinned client's private parts; the flow around it is in `pair_inbox.rs`.
+// The shape of a pairing request waiting at the agent.
 
-/// One pairing request waiting for the owner, as the agent lists it. `label` and `remote_ip` come
-/// from whoever sent the request, so they are text to show, never to act on.
+/// One pairing request waiting for the owner; `label` and `remote_ip` are sender-supplied text.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WaitingPairRequest {
@@ -1182,70 +1106,15 @@ pub struct WaitingPairRequest {
     pub expires_at: String,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct WaitingPairRequests {
-    requests: Vec<WaitingPairRequest>,
-}
-
-/// Only what the agent makes ids from; nothing else may enter a URL.
-fn valid_pair_request_id(id: &str) -> bool {
+/// Checks that `id` is a safe pairing request id for use in a URL.
+pub(crate) fn valid_pair_request_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-impl AgentClient {
-    /// Lists the requests waiting for the owner (`GET /pair/requests`), oldest first.
-    pub async fn waiting_pair_requests(
-        &self,
-        token: &str,
-    ) -> Result<Vec<WaitingPairRequest>, AgentError> {
-        let body: WaitingPairRequests = parse(
-            self.http
-                .get(format!("{}/pair/requests", self.base))
-                .bearer_auth(token)
-                .header(CLIENT_VERSION_HEADER, CLIENT_VERSION)
-                .send()
-                .await
-                .map_err(net)?,
-        )
-        .await?;
-        Ok(body.requests)
-    }
-
-    /// Approves or rejects one waiting request (`POST /pair/requests/{id}/approve|reject`).
-    /// `NOT_FOUND` means it expired or was answered already, here or on the PC.
-    pub async fn answer_pair_request(
-        &self,
-        token: &str,
-        request_id: &str,
-        approve: bool,
-    ) -> Result<(), AgentError> {
-        if !valid_pair_request_id(request_id) {
-            return Err(AgentError::Local(format!(
-                "unexpected request id {request_id:?}"
-            )));
-        }
-        let verb = if approve { "approve" } else { "reject" };
-        let resp = self
-            .http
-            .post(format!("{}/pair/requests/{request_id}/{verb}", self.base))
-            .bearer_auth(token)
-            .header(CLIENT_VERSION_HEADER, CLIENT_VERSION)
-            .send()
-            .await
-            .map_err(net)?;
-        if resp.status().is_success() {
-            Ok(())
-        } else {
-            Err(error_of(resp).await)
-        }
-    }
-}
 // ---- end feature:pair-inbox ----
 
 // ---- feature:transfers ----
-// What `transfers.rs` needs from this module and cannot reach: the pinned HTTP client and the error
-// helpers. Every transfer request still goes through a client built by `AgentClient::pinned`.
+// Transfer helpers: the pinned HTTP client and the error helpers.
 impl AgentClient {
     /// The pinned HTTP client and the `https://host:port/v1` base, for requests that stream a body.
     pub(crate) fn transport(&self) -> (&reqwest::Client, &str) {

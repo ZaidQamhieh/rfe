@@ -5,8 +5,8 @@ import type { Entry } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
 import { fetchToFileNative, openFileExternal, shareFileExternal } from '../../core/native';
 import { clientForHost } from '../../services';
-import { hashKey } from '../explorer/thumbnails';
-import { localPath } from './previewFile';
+import { hashKey } from '../../core/hash';
+import { cachedPreviewUri, localPath, offlineAware } from './previewFile';
 import { mimeFromExtension } from './previewKind';
 
 /** Largest file handed to another app; it is copied into the app cache first. */
@@ -31,8 +31,16 @@ async function copyForHandOff(host: Host, entry: Entry, folder: 'share' | 'open'
   for (const f of dir.list()) f.delete();
   const file = new File(dir, safeFileName(entry.name));
   const native = localPath(file.uri);
+  // A file already on screen is handed over from its preview copy, so it works with the computer offline.
+  const cached = cachedPreviewUri(host.id, entry);
+  if (cached) {
+    await new File(cached).copy(file);
+    return native;
+  }
   const spec = (await clientForHost(host)).downloadSpec(entry.path);
-  const r = await fetchToFileNative(`x${hashKey(entry.path)}${Date.now().toString(36)}`, spec.url, spec.headers, spec.pin, native, 120_000, MAX_EXTERNAL_BYTES);
+  const r = await fetchToFileNative(`x${hashKey(entry.path)}${Date.now().toString(36)}`, spec.url, spec.headers, spec.pin, native, 120_000, MAX_EXTERNAL_BYTES).catch((e: unknown) => {
+    throw offlineAware(e, host.id);
+  });
   if (r.status < 200 || r.status >= 300) throw statusError(r.status);
   return native;
 }

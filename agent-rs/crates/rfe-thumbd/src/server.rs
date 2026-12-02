@@ -133,6 +133,8 @@ pub fn serve<R: Read, W: Write + Send + 'static>(
                         crate::sandbox::say(&format!(
                             "rfe-thumbd: a render ran longer than {WATCHDOG:?}; exiting"
                         ));
+                        // A distinct code so the log shows the watchdog fired; the agent restarts the sidecar on any
+                        // exit (agent/internal/sidecar/client.go), so nothing reads the value.
                         std::process::exit(3);
                     }
                 }

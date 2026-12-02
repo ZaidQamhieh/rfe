@@ -1,7 +1,4 @@
-// Package authz decides whether a device may perform an action. It is a pure
-// function over values: no database, no filesystem, no clock. It reproduces the
-// rules of the old agent (agent/internal/server) so the new agent answers every
-// request the same way; each rule below cites the old code it comes from.
+// Package authz decides whether a device may perform an action. It works on values only, with no database, filesystem or clock access.
 package authz
 
 import (
@@ -10,12 +7,10 @@ import (
 	"path/filepath"
 )
 
-// Capability names one grant. The string is the name the old agent prints in
-// its denial message and uses as the key in the device record.
+// Capability names one grant.
 type Capability string
 
-// The per-device grants (agent/internal/server/auth.go:149-156 for the six file
-// grants, store.Device ViewApps/LaunchApps for the two app grants).
+// The per-device grants: six file grants and two app grants.
 const (
 	CapBrowse     Capability = "browse"
 	CapDownload   Capability = "download"
@@ -27,7 +22,7 @@ const (
 	CapLaunchApps Capability = "launchApps"
 )
 
-// Error codes of the openapi Error enum that a denial can carry.
+// Error codes that a denial can carry.
 const (
 	CodeUnauthorized     = "UNAUTHORIZED"      // auth.go:81,92,101
 	CodeForbidden        = "FORBIDDEN"         // settings_handlers.go:38
@@ -35,8 +30,7 @@ const (
 	CodeReadOnly         = "READ_ONLY"         // server.go:257
 )
 
-// Denial kinds. A Decision's Err wraps exactly one of these, so callers test
-// with errors.Is.
+// Denial kinds; a Decision's Err wraps exactly one of them.
 var (
 	ErrUnauthorized     = errors.New("unauthorized")
 	ErrForbidden        = errors.New("forbidden")
@@ -44,7 +38,7 @@ var (
 	ErrReadOnly         = errors.New("read-only")
 )
 
-// Denial messages. Where the old agent had a message it is kept word for word.
+// Denial messages.
 const (
 	msgDeviceRequired = "device required"                                                    // auth.go:178
 	msgRevoked        = "invalid or revoked token"                                           // auth.go:101
@@ -63,8 +57,7 @@ type Grants struct {
 	ViewApps, LaunchApps                            bool
 }
 
-// Has mirrors deviceHasCapability (auth.go:193-213): an unknown capability is
-// never granted.
+// Has reports whether the device holds grant c. An unknown capability is never granted.
 func (g Grants) Has(c Capability) bool {
 	switch c {
 	case CapBrowse:
@@ -88,18 +81,29 @@ func (g Grants) Has(c Capability) bool {
 	}
 }
 
-// Principal is the authenticated caller. An empty DeviceID means no device was
-// found for the request (auth.go:176-179).
+// Principal is the authenticated caller. An empty DeviceID means no device was found for the request.
 type Principal struct {
 	DeviceID string
-	// Admin is a device that signed in with the account password (the old
-	// Device.ViaLogin, settings_handlers.go:28). It bypasses the six file grants
-	// but not the app grants, read-only, roots or its jail.
+	// Admin is a device that signed in with the account password. It bypasses the six file grants but not the app grants, read-only, roots or its jail.
 	Admin    bool
 	Revoked  bool
 	Grants   Grants
 	JailRoot string // "" means no per-device jail
 	ReadOnly bool   // per-device read-only flag (auth.go:137)
+	CanWake  bool   // the per-device Wake-on-LAN grant (old capWake)
+	// LocalOwner is true for the operating-system user connected over the local socket.
+	LocalOwner bool
+}
+
+// NewLocalOwner returns the principal of the local socket's peer: an admin with every grant and no jail or per-device read-only flag. Global read-only mode and the roots still apply. Its DeviceID is "local:<user>", which never equals a real device id.
+func NewLocalOwner(user string) Principal {
+	return Principal{
+		DeviceID:   "local:" + user,
+		Admin:      true,
+		Grants:     Grants{Browse: true, Download: true, Upload: true, Modify: true, Delete: true, Share: true, ViewApps: true, LaunchApps: true},
+		CanWake:    true,
+		LocalOwner: true,
+	}
 }
 
 // Policy is the agent-wide state that applies to every caller.
@@ -108,8 +112,7 @@ type Policy struct {
 	Roots    []string // allowed folders; empty means unrestricted
 }
 
-// Target is what the action is aimed at. Paths are checked lexically against
-// the roots and the jail; resolving symlinks is the filesystem layer's job.
+// Target is what the action is aimed at. Paths are checked lexically against the roots and the jail.
 type Target struct {
 	DeviceID string   // the device being managed, for ActionSelfOrAdmin
 	Paths    []string // every path the request names (source and destination)
@@ -118,40 +121,38 @@ type Target struct {
 // Action is one thing a caller may be allowed to do.
 type Action int
 
-// The actions. Each row of rules says what it needs.
+// The actions a caller may be allowed to do.
 const (
 	// ActionNone needs only a valid, non-revoked device.
 	ActionNone Action = iota
 	ActionBrowse
 	ActionDownload
 	ActionUpload
-	// ActionUploadOverwrite is an upload that replaces an existing file; it also
-	// needs modify (transferhandlers.go:231,360,490).
+	// ActionUploadOverwrite is an upload that replaces an existing file; it also needs modify.
 	ActionUploadOverwrite
 	ActionModify
 	ActionDelete
 	// ActionShare is the share grant alone.
 	ActionShare
-	// ActionMintShare creates a share link: share, browse and download
-	// (server.go:188; compat.md C5).
+	// ActionMintShare creates a share link and needs share, browse and download.
 	ActionMintShare
-	// ActionServeShare is evaluated for the link's owner when the link is fetched:
-	// share and download (share_handlers.go:205).
+	// ActionServeShare is evaluated for the link's owner when the link is fetched, and needs share and download.
 	ActionServeShare
-	// ActionMove needs modify and delete (server.go:207; compat.md C5).
+	// ActionMove needs modify and delete.
 	ActionMove
-	// ActionCopyOverwrite is a copy that replaces the destination: modify, plus
-	// delete (fshandlers.go:248).
+	// ActionCopyOverwrite is a copy that replaces the destination and needs modify and delete.
 	ActionCopyOverwrite
 	ActionViewApps
 	ActionLaunchApps
-	// ActionAdmin needs an admin device (settings_handlers.go:34-40).
+	// ActionAdmin needs an admin device.
 	ActionAdmin
-	// ActionSelfOrAdmin lets a device act on its own record, an admin on any
-	// (settings_handlers.go:44-50).
+	// ActionSelfOrAdmin lets a device act on its own record, and an admin act on any record.
 	ActionSelfOrAdmin
-	// ActionWakeOnLAN is refused to a read-only device (wol_handler.go:30).
+	// ActionWakeOnLAN is refused to a read-only device.
 	ActionWakeOnLAN
+	// ActionKillApps stops a running app process: both app grants, and it is
+	// refused under global or device read-only like any change to the host.
+	ActionKillApps
 
 	actionCount // keep last
 )
@@ -166,7 +167,7 @@ type rule struct {
 	wol         bool
 }
 
-// rules is the single table behind Decide.
+// rules is the table of requirements for each action.
 var rules = map[Action]rule{
 	ActionNone:            {name: "none"},
 	ActionBrowse:          {name: "browse", caps: []Capability{CapBrowse}},
@@ -185,6 +186,7 @@ var rules = map[Action]rule{
 	ActionAdmin:           {name: "admin", admin: true},
 	ActionSelfOrAdmin:     {name: "selfOrAdmin", selfOrAdmin: true},
 	ActionWakeOnLAN:       {name: "wakeOnLAN", wol: true},
+	ActionKillApps:        {name: "killApps", caps: []Capability{CapViewApps, CapLaunchApps}, writes: true},
 }
 
 // String returns the action's short name, or "action(N)" for an unknown value.
@@ -208,8 +210,7 @@ func AllActions() []Action {
 	return out
 }
 
-// fileGrant reports whether c is one of the six file grants an admin device
-// bypasses. App grants are explicit for everyone (server.go:87-89).
+// fileGrant reports whether c is one of the six file grants, which an admin device bypasses.
 func fileGrant(c Capability) bool {
 	switch c {
 	case CapBrowse, CapDownload, CapUpload, CapModify, CapDelete, CapShare:
@@ -218,8 +219,7 @@ func fileGrant(c Capability) bool {
 	return false
 }
 
-// Denial is the error inside a refused Decision. Its text is safe to send to
-// the client; Unwrap gives the kind (ErrForbidden and so on).
+// Denial is the error in a refused Decision. Its text is safe to send to the client; Unwrap returns the kind.
 type Denial struct {
 	Kind error
 	Msg  string
@@ -228,8 +228,7 @@ type Denial struct {
 func (d *Denial) Error() string { return d.Msg }
 func (d *Denial) Unwrap() error { return d.Kind }
 
-// CodeOf returns the openapi error code for a denial kind, or "" if err is not
-// one of the four kinds.
+// CodeOf returns the error code for a denial kind, or "" when err is not one of the four kinds.
 func CodeOf(err error) string {
 	switch {
 	case errors.Is(err, ErrUnauthorized):
@@ -244,9 +243,7 @@ func CodeOf(err error) string {
 	return ""
 }
 
-// Decision is the outcome of Decide. When Allowed is false, Err is a *Denial,
-// Code is its openapi code and Missing names the grant that was lacking (only
-// for CAPABILITY_DENIED).
+// Decision is the outcome of an authorization check. When Allowed is false, Err is a *Denial, Code is its error code, and Missing names the grant that was lacking.
 type Decision struct {
 	Allowed bool
 	Err     error
@@ -260,10 +257,7 @@ func deny(kind error, msg string) Decision {
 	return Decision{Err: &Denial{Kind: kind, Msg: msg}, Code: CodeOf(kind)}
 }
 
-// Decide says whether p may do action a on t under policy pol. It runs the
-// checks in the order the old agent's middleware chain did: valid device, the
-// action's own requirement (admin, grants), read-only, then paths. It does no
-// I/O and does not modify its arguments.
+// Decide says whether p may do action a on t under policy pol. It checks the valid device, the action's requirement (admin, grants), read-only, then paths. It does no I/O and does not modify its arguments.
 func Decide(p Principal, a Action, t Target, pol Policy) Decision {
 	if p.DeviceID == "" {
 		return deny(ErrUnauthorized, msgDeviceRequired) // auth.go:176-179
@@ -282,6 +276,8 @@ func Decide(p Principal, a Action, t Target, pol Policy) Decision {
 		return deny(ErrForbidden, msgSelfOrAdmin) // settings_handlers.go:44-50
 	case r.wol && p.ReadOnly:
 		return deny(ErrForbidden, msgWakeOnLAN) // wol_handler.go:29-31
+	case r.wol && !p.CanWake:
+		return deny(ErrCapabilityDenied, fmt.Sprintf(msgLacksFormat, "wake")) // old capWake
 	}
 	for _, c := range r.caps {
 		if p.Admin && fileGrant(c) {
@@ -302,10 +298,7 @@ func Decide(p Principal, a Action, t Target, pol Policy) Decision {
 	return allow()
 }
 
-// pathsAllowed applies the effective roots of Ops.Jailed (fsops/jail.go:94-113):
-// no roots and no jail allows everything; a jail inside a root narrows to the
-// jail; a jail with no global roots is the only root; a jail outside every root
-// allows nothing.
+// pathsAllowed reports whether every path lies inside the effective roots: no roots and no jail allow everything; a jail inside a root narrows to the jail; a jail with no global roots is the only root; a jail outside every root allows nothing.
 func pathsAllowed(paths, roots []string, jail string) bool {
 	effective := roots
 	if jail != "" {
@@ -339,9 +332,7 @@ func underAny(p string, roots []string) bool {
 	return false
 }
 
-// isUnder reports whether p equals root or is below it, after cleaning both. A
-// filesystem root such as "/" already ends in a separator, so no second one is
-// added (fsops/jail.go:278-290).
+// isUnder reports whether p equals root or is below it, after cleaning both. A root such as "/" already ends in a separator, so none is added.
 func isUnder(p, root string) bool {
 	root = filepath.Clean(root)
 	p = filepath.Clean(p)

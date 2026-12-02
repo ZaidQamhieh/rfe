@@ -1,6 +1,7 @@
 import type { TransferRecord } from '../../core/native';
 import { t } from '../../i18n';
-import { clashColumns, clashWhen, movingLine, pauseAllTarget, percentDone, planClashResolution, sectionTransfers, splitBackupDone } from './transferSections';
+import { planClashResolution } from './uploadPlan';
+import { clashColumns, clashWhen, movingLine, pauseAllTarget, percentDone, sectionTransfers, splitBackupDone } from './transferSections';
 
 const rec = (id: string, over: Partial<TransferRecord> = {}): TransferRecord => ({
   id,
@@ -96,6 +97,13 @@ describe('pauseAllTarget', () => {
 });
 
 describe('clashColumns', () => {
+  it('shows an unreadable side with unknown numbers, the same as a side whose numbers are missing', () => {
+    const now = new Date(2026, 10, 10, 15, 0);
+    expect(clashColumns({ size: 10 }, 'unreadable', 'Studio PC', now)[1]).toEqual(clashColumns({ size: 10 }, {}, 'Studio PC', now)[1]);
+    expect(clashColumns('unreadable', null, 'Studio PC', now)[0].size).toBe(clashColumns({}, null, 'Studio PC', now)[0].size);
+    expect(clashColumns('unreadable', null, 'Studio PC', now)[0].size).not.toBe('');
+  });
+
   const now = new Date(2026, 10, 10, 15, 0);
   it('shows size and when for both files', () => {
     const [a, b] = clashColumns({ size: 51 * 1024, modifiedAt: new Date(2026, 10, 10, 14, 20).getTime() }, { size: 48 * 1024, modifiedAt: new Date(2026, 10, 9, 9, 14).getTime() }, 'Studio PC', now);
@@ -128,5 +136,15 @@ describe('planClashResolution', () => {
 
   it('skip queues nothing', () => {
     expect(planClashResolution('Budget.xlsx', 'skip', new Set())).toBeNull();
+  });
+});
+
+describe('planClashResolution on a name the cleaner changes', () => {
+  it('skips a trailing-space pick that clashes with the cleaned folder name', () => {
+    expect(planClashResolution('report.pdf ', 'skip', new Set(['report.pdf']))).toBeNull();
+  });
+
+  it('overwrites the cleaned folder name for a trailing-space pick', () => {
+    expect(planClashResolution('report.pdf ', 'overwrite', new Set(['report.pdf']))).toEqual({ targetName: 'report.pdf', overwrite: true });
   });
 });

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/ZaidQamhieh/rfe/agent/internal/svc"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,10 +23,9 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/store"
 )
 
-// runAdmin dispatches an admin subcommand. Each command operates on the agent's
-// data dir (DB + cert) directly, so it works whether or not the daemon is up.
+// runAdmin dispatches an admin subcommand, which operates on the agent's data dir (DB and cert) directly.
 func runAdmin(cmd string, args []string) error {
-	// -h/--help on a subcommand already printed its usage; that is not a failure.
+	// -h/--help is not a failure.
 	if err := dispatchAdmin(cmd, args); err != nil && !errors.Is(err, flag.ErrHelp) {
 		return err
 	}
@@ -39,8 +39,7 @@ type adminCommand struct {
 	noArgs bool // takes no arguments; a stray one is an error, never ignored
 }
 
-// adminCommands is the one list of admin subcommand words. dispatchAdmin looks words up
-// here, and adminCommandNames (main.go) is derived from it at startup.
+// adminCommands lists the admin subcommand words and their handlers.
 var adminCommands = []adminCommand{
 	{name: "pair", run: cmdPair},
 	{name: "devices", run: cmdDevices},
@@ -70,7 +69,7 @@ var adminCommands = []adminCommand{
 	{name: "help", run: func([]string) error { printAdminUsage(os.Stdout); return nil }},
 }
 
-// adminHelpAliases also print the usage; they are not listed in adminCommandNames.
+// adminHelpAliases are the help words that print the usage.
 var adminHelpAliases = []string{"-h", "--help"}
 
 func dispatchAdmin(cmd string, args []string) error {
@@ -167,11 +166,8 @@ an extra argument is an error naming it; nothing is ever silently ignored.
 `)
 }
 
-// adminFlags is a flag.FlagSet for one admin subcommand. Parsing is interspersed:
-// flags may come before, between or after the positional arguments, "--" ends
-// flag parsing, and the number of positionals is checked, so no argument is
-// silently dropped. Errors are returned (never os.Exit) after the usage is
-// printed to stderr.
+// adminFlags returns a flag set for one admin subcommand. Flags may appear before, between or after its positional arguments,
+// and errors are returned after the usage is printed to stderr.
 type adminFlags struct {
 	*flag.FlagSet
 	usage string
@@ -187,8 +183,7 @@ func newAdminFlags(name, usage string) *adminFlags {
 	return a
 }
 
-// parse parses args and returns the positional arguments, which must number
-// between min and max. -h/--help returns flag.ErrHelp (handled by runAdmin).
+// parse returns the positional arguments, which must number between min and max. It returns flag.ErrHelp for -h/--help.
 func (a *adminFlags) parse(args []string, min, max int) ([]string, error) {
 	pos, err := parseInterspersed(a.FlagSet, args)
 	if err != nil {
@@ -205,13 +200,8 @@ func (a *adminFlags) parse(args []string, min, max int) ([]string, error) {
 	return pos, nil
 }
 
-// parseInterspersed parses fs's flags wherever they appear in args and returns the
-// remaining positional arguments in order. The standard library stops at the first
-// non-flag argument, which silently turned `accept <id> -data D` into positionals;
-// this handles one flag at a time instead. "--" ends flag parsing: everything after
-// it is positional. A lone "-" and any argument not starting with "-" is positional;
-// any other argument starting with "-" is a flag, and an unknown or malformed one is
-// an error from fs (fs must use flag.ContinueOnError).
+// parseInterspersed parses fs's flags wherever they appear in args and returns the positional arguments in order.
+// A "--" ends flag parsing; a lone "-" and any argument not starting with "-" are positional. An unknown or malformed flag is returned as an error.
 func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	var positional []string
 	for i := 0; i < len(args); {
@@ -224,7 +214,7 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 			i++
 			continue
 		}
-		// A flag, plus its value when that is the next argument (not for -f=v or bool flags).
+		// Consumes a flag's value when it is the next argument, except for -f=v and bool flags.
 		n := 1
 		name := strings.TrimLeft(a, "-")
 		if !strings.Contains(name, "=") && i+1 < len(args) {
@@ -242,7 +232,7 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	return positional, nil
 }
 
-// rejectAdminArgs is for subcommands that take no arguments at all.
+// rejectAdminArgs rejects any positional argument for a subcommand that takes none.
 func rejectAdminArgs(cmd string, args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -254,9 +244,7 @@ func rejectAdminArgs(cmd string, args []string) error {
 	return fmt.Errorf("unexpected argument %q (usage: rfe %s takes no arguments)", args[0], cmd)
 }
 
-// adminDataDir resolves the data dir: -data flag > $RFE_DATA_DIR > ~/.rfe.
-// Delegates to defaultDataDir (main.go) so the admin CLI and the daemon always
-// agree on which DB to open by default.
+// adminDataDir resolves the data dir from the -data flag, else $RFE_DATA_DIR, else ~/.rfe.
 func adminDataDir(flagVal string) string {
 	if flagVal != "" {
 		return flagVal
@@ -268,8 +256,7 @@ func openAdminStore(dataDir string) (*store.DB, error) {
 	if _, err := os.Stat(dataDir); err != nil {
 		return nil, fmt.Errorf("data dir %q not found (is the agent set up? use -data)", dataDir)
 	}
-	// A command that would create a new database creates the TLS identity first, as setup does:
-	// the daemon refuses to start on a database whose cert or key is missing.
+	// Creates the TLS identity first when the command creates a new database.
 	if _, err := os.Stat(filepath.Join(dataDir, "agent.db")); errors.Is(err, os.ErrNotExist) {
 		if _, err := security.LoadOrCreateCert(dataDir); err != nil {
 			return nil, fmt.Errorf("cert: %w", err)
@@ -301,8 +288,7 @@ func cmdPair(args []string) error {
 	}
 
 	dir := adminDataDir(*data)
-	// Check the data dir before LoadOrCreateCert, which would create it (and a
-	// cert) for a mistyped -data or an agent that was never set up.
+	// Checks the data dir exists before the cert is loaded or created.
 	db, err := openAdminStore(dir)
 	if err != nil {
 		return err
@@ -398,7 +384,7 @@ func cmdPairRequests(args []string) error {
 	for _, r := range list {
 		sas, err := pairing.SAS(security.Fingerprint(cert), r.ClientNonce, r.ID)
 		if err != nil {
-			// Never show a blank match code next to a request the owner might approve.
+			// Shows a request whose match code cannot be computed as not approvable.
 			fmt.Printf("%s  %-24s  from %-15s  match code unavailable (%v): do not approve\n", r.ID[:8], r.Label, r.RemoteIP, err)
 			continue
 		}
@@ -411,8 +397,8 @@ func cmdPairRequests(args []string) error {
 	return nil
 }
 
-// cmdPairDecide approves or rejects a waiting request by (a prefix of) its id.
-// With no id it answers the only waiting request (an error when 0 or more than 1 wait).
+// cmdPairDecide approves or rejects a waiting request by its id or a unique id prefix.
+// With no id it answers the only waiting request, and errors when there are zero or more than one.
 func cmdPairDecide(args []string, approve bool) error {
 	word := "reject"
 	if approve {
@@ -457,10 +443,7 @@ func cmdPairDecide(args []string, approve bool) error {
 	return nil
 }
 
-// cmdAddUser creates the account used by POST /v1/login (an additional way
-// to obtain a device token, alongside the one-time pairing code above — not
-// a replacement for it). Fails if the username already exists rather than
-// silently overwriting its password.
+// cmdAddUser creates a login account. It fails if the username already exists instead of overwriting its password.
 func cmdAddUser(args []string) error {
 	fs := newAdminFlags("adduser", "adduser <username> [-password <pw>] [-data <dir>]")
 	data := fs.String("data", "", "agent data dir")
@@ -565,8 +548,7 @@ func cmdDevices(args []string) error {
 	return tw.Flush()
 }
 
-// cmdAudit prints the audit trail newest-first — the PC-side counterpart of
-// GET /v1/audit, so the host owner can read it without a paired device.
+// cmdAudit prints the audit trail, newest first.
 func cmdAudit(args []string) error {
 	fs := newAdminFlags("audit", "audit [-json] [-n 50] [-data <dir>]")
 	data := fs.String("data", "", "agent data dir")
@@ -639,7 +621,7 @@ func cmdRevokeOrRemove(args []string, remove bool) error {
 	if remove {
 		var denySub, denyIssuer string
 		if *deny {
-			// Checked before anything changes: a device with no account-server account cannot be denied.
+			// Checks for an account-server account before anything changes.
 			if denySub, denyIssuer, err = db.DeviceAccount(id); err != nil {
 				return err
 			}
@@ -667,16 +649,9 @@ func cmdRevokeOrRemove(args []string, remove bool) error {
 	return nil
 }
 
-// cmdJail sets (or clears) a device's per-device path jail (H2). This used to
-// be reachable via PATCH /v1/devices/{id} from the app; that route now
-// returns 403 for all app callers (device access limits are a PC-side
-// concern), so this CLI command is the only way to configure it.
-//
-// Pass an empty string ("") as <path> to clear a device's per-device jail
-// (it then falls back to the agent's configured global roots, as before).
-// A non-empty <path> must be an absolute path that resolves within the
-// agent's configured global roots — the same containment rule the daemon
-// enforces, via server.ValidateJailRoot/server.SetDeviceJail.
+// cmdJail sets or clears a device's per-device path jail.
+// An empty path clears the jail, so the device falls back to the global roots.
+// A non-empty path must be absolute and inside the global roots.
 func cmdJail(args []string) error {
 	fs := newAdminFlags("jail", "jail <device-id> <path> [-data <dir>]  (pass \"\" for <path> to clear)")
 	data := fs.String("data", "", "agent data dir")
@@ -698,11 +673,7 @@ func cmdJail(args []string) error {
 	}
 	label := deviceLabel(db, id)
 
-	// Load the agent's configured global roots the same way the daemon
-	// does (settings.Load reads the persisted "roots" config key once it
-	// exists; passing nil seed roots here is a no-op against an existing
-	// DB — it only seeds on a brand-new store, which the daemon's first
-	// run would already have done).
+	// Loads the global roots from the settings store, as the daemon does.
 	if ok, err := settings.Initialised(db); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	} else if !ok {
@@ -728,9 +699,7 @@ func cmdJail(args []string) error {
 	return nil
 }
 
-// cmdReadonly sets or clears a device's per-device read-only flag (#8). Like
-// jail, this is a PC-side concern with no app-facing route. A read-only device
-// can browse and download but every filesystem write is rejected.
+// cmdReadonly sets or clears a device's per-device read-only flag. A read-only device can browse and download, but every filesystem write is rejected.
 func cmdReadonly(args []string) error {
 	fs := newAdminFlags("readonly", "readonly <device-id> <on|off> [-data <dir>]")
 	data := fs.String("data", "", "agent data dir")
@@ -807,7 +776,7 @@ func cmdStatus(args []string) error {
 		}
 	}
 
-	// Read-only: status must never create the certificate, only report that it is missing.
+	// Reads only: never creates the certificate, and reports it as missing.
 	fingerprint := "(no cert yet)"
 	if cert, err := security.LoadCert(dir); err == nil {
 		fingerprint = security.Fingerprint(cert)
@@ -821,7 +790,7 @@ func cmdStatus(args []string) error {
 	fmt.Printf("Tailscale:   %s\n", orNone(ts))
 	fmt.Printf("fingerprint: %s\n", fingerprint)
 	fmt.Printf("devices:     %d active, %d total\n", active, len(devices))
-	service, err := serviceStatus()
+	service, err := svc.Status()
 	if err != nil {
 		return fmt.Errorf("read local service status: %w", err)
 	}
@@ -1007,9 +976,8 @@ func cmdApps(args []string) error {
 	return nil
 }
 
-// backupDirInRoots reports whether dir is one of the allowed roots or inside one (no roots means unrestricted).
-// Symlinks are resolved on both sides when the path exists, so a link inside a root cannot point the backup
-// folder outside it; a path that does not exist yet is judged lexically.
+// backupDirInRoots reports whether dir is one of the allowed roots or inside one; no roots means unrestricted.
+// Symlinks are resolved on both sides when the path exists; a path that does not exist yet is judged lexically.
 func backupDirInRoots(dir string, roots []string) bool {
 	if len(roots) == 0 {
 		return true
@@ -1085,8 +1053,7 @@ func cmdBackupDir(args []string) error {
 // cliActor is the audit actor for changes made from the host's own terminal.
 const cliActor = "host owner (CLI)"
 
-// cliAudit records a device change made through the admin CLI, so the audit
-// trail matches what the same change through the HTTP API would have written.
+// cliAudit records a device change made through the admin CLI in the audit trail.
 func cliAudit(db *store.DB, action, target, detail string) {
 	if err := db.AppendAudit(action, cliActor, target, detail); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: could not record the audit entry: %v\n", err)

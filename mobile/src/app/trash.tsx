@@ -4,41 +4,50 @@ import { useCallback, useEffect, useState } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
 
 import type { TrashEntry } from '../core/api/models';
+import type { Host } from '../core/models/host';
 import { formatSize, relativeOrDate } from '../core/format';
-import { Button, Emoji, ErrorRetry, Loading, Text, useDialogs, useToast } from '../design/components';
+import { Button, Emoji, ErrorRetry, Loading, OfflineBanner, Text, useDialogs, useToast } from '../design/components';
 import { LumenType } from '../design/lumen';
 import { useScheme } from '../design/theme';
 import { emojiNameFor } from '../features/explorer/entryEmoji';
 import { StatusBlock } from '../features/explorer/FolderStates';
 import { restoreOutcome } from '../features/explorer/trashRestore';
-import { folderLabel } from '../features/explorer/paths';
-import { parentPathOf } from '../features/explorer/reveal';
+import { folderLabel, parentPathOf } from '../features/explorer/paths';
 import { explorerFor } from '../features/explorer/useExplorer';
+import { useHostOffline } from '../features/hosts/useHostStatus';
+import { watchForReturn } from '../features/transfers/computerReturn';
 import { humanizeError } from '../core/humanizeError';
 import { t } from '../i18n';
 import { clientForHost } from '../services';
 import { useActiveHost } from '../state/activeHost';
 import { Spacing } from '../design/tokens';
 
-/** The agent's trash: restore to the original location, delete one item for good, or empty everything. A restore refreshes the open folder. */
+/** The trash screen of the computer in use; empty until one is chosen. */
 export default function Trash() {
+  const active = useActiveHost((s) => s.active);
+  return active ? <HostTrash host={active.host} rootPath={active.rootPath} /> : null;
+}
+
+/**
+ * The agent's trash: restore to the original location, delete one item for good, or empty everything. A restore refreshes
+ * the open folder. While the computer is offline the screen says so, and it reloads when the computer answers again.
+ */
+function HostTrash({ host, rootPath }: { host: Host; rootPath?: string }) {
   const c = useScheme();
   const toast = useToast();
   const dialogs = useDialogs();
-  const active = useActiveHost((s) => s.active);
+  const { offline, status: offlineStatus } = useHostOffline(host);
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const activeHost = active?.host;
   const fetchItems = useCallback(async (): Promise<{ items: TrashEntry[] } | { error: string }> => {
-    if (!activeHost) return { items: [] };
     try {
-      return { items: await (await clientForHost(activeHost)).listTrash() };
+      return { items: await (await clientForHost(host)).listTrash() };
     } catch (e) {
       return { error: humanizeError(e) };
     }
-  }, [activeHost]);
+  }, [host]);
   const apply = useCallback((r: { items: TrashEntry[] } | { error: string }) => {
     if ('items' in r) {
       setItems(r.items);
@@ -59,8 +68,8 @@ export default function Trash() {
     };
   }, [apply, fetchItems]);
 
-  if (!active) return null;
-  const { host, rootPath } = active;
+  useEffect(() => watchForReturn([host.id], () => void load()), [host.id, load]);
+
   const refreshFolder = () => {
     if (rootPath) void explorerFor(host, rootPath).refresh();
   };
@@ -106,7 +115,8 @@ export default function Trash() {
 
   const hasItems = items !== null && items.length > 0;
   let body: React.ReactNode;
-  if (loading && items === null) body = <Loading />;
+  if (offline && items === null) body = <StatusBlock emoji="trash" title={offlineStatus} hint={t('trashOfflineHint', { name: host.label })} />;
+  else if (loading && items === null) body = <Loading />;
   else if (error && items === null) body = <ErrorRetry message={error} onRetry={load} />;
   else if (!hasItems) body = <StatusBlock emoji="trash" title={t('trashIsEmpty')} hint={t('trashEmptySubtitle')} />;
   else {
@@ -134,6 +144,7 @@ export default function Trash() {
   return (
     <View style={{ flex: 1, backgroundColor: c.surface }}>
       <Stack.Screen options={{ title: t('trashTitle') }} />
+      {offline && items !== null ? <OfflineBanner text={offlineStatus} /> : null}
       {body}
     </View>
   );

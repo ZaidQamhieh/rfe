@@ -20,6 +20,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
+const OWNER_PW: &str = "pw-for-files-test";
+
 struct FileAgent {
     child: Child,
     data: TempDir,
@@ -44,6 +46,16 @@ impl FileAgent {
             TempDir::new().unwrap(),
         );
         let host = format!("127.0.0.1:{}", free_port());
+        // `rfe adduser` takes the data-directory lock, which a running agent holds (it exits 76), so
+        // the owner account is made before the agent starts.
+        cli(&[
+            "adduser",
+            "-password",
+            OWNER_PW,
+            "-data",
+            data.path().to_str().unwrap(),
+            "owner",
+        ]);
         let mut cmd = Command::new(agent_bin());
         cmd.args(["-addr", &host, "-name", "rfe-files-test"])
             .args(["-data", data.path().to_str().unwrap()])
@@ -67,6 +79,7 @@ impl FileAgent {
             .stderr(Stdio::null())
             .spawn()
             .expect("start rfe");
+        common::open_account_option(data.path());
         let deadline = Instant::now() + Duration::from_secs(20);
         while TcpStream::connect(&host).is_err() {
             assert!(Instant::now() < deadline, "agent did not start on {host}");
@@ -100,14 +113,6 @@ impl FileAgent {
 
     /// Signs in as the owner (an account: every file permission). Returns the app's state folder.
     async fn owner(&self, store: &Offloaded) -> TempDir {
-        cli(&[
-            "adduser",
-            "-password",
-            "pw-for-files-test",
-            "-data",
-            self.data_dir(),
-            "owner",
-        ]);
         let fp = capture_fingerprint(&self.host).await.unwrap();
         let dir = TempDir::new().unwrap();
         flows::login(
@@ -115,7 +120,7 @@ impl FileAgent {
             &self.host,
             &fp,
             "owner",
-            "pw-for-files-test",
+            OWNER_PW,
             "Files test",
             store,
         )
@@ -126,12 +131,16 @@ impl FileAgent {
 
     /// Pairs with a one-time code: an ordinary device, which starts with browsing only.
     async fn ordinary(&self, store: &Offloaded) -> TempDir {
-        let out = cli(&["pair", "-data", self.data_dir()]);
-        let code = out
-            .lines()
-            .next()
-            .and_then(|l| l.strip_prefix("Pairing code:"))
-            .and_then(|l| l.split_whitespace().next())
+        // The agent has an account since it started (see `start_with`), so this mints a device code.
+        let v = serde_json::from_str::<serde_json::Value>(&cli(&[
+            "pair",
+            "-json",
+            "-data",
+            self.data_dir(),
+        ]))
+        .unwrap();
+        let code = v["pairingCode"]
+            .as_str()
             .expect("a pairing code")
             .to_string();
         let fp = capture_fingerprint(&self.host).await.unwrap();
@@ -198,7 +207,7 @@ async fn lists_nested_folders_unicode_names_and_shows_a_symlink_as_a_symlink() {
     std::fs::create_dir(a.at("empty")).unwrap();
     write(a.outside.path().join("secret.txt"), "outside secret");
     std::os::unix::fs::symlink(a.outside.path(), a.at("escape")).unwrap();
-    std::os::unix::fs::symlink(a.at("docs"), a.at("inside")).unwrap();
+    std::os::unix::fs::symlink("docs", a.at("inside")).unwrap();
 
     let r = files::roots(app.path(), &store).await.unwrap();
     assert_eq!(r.source, "roots");
@@ -245,12 +254,17 @@ async fn lists_nested_folders_unicode_names_and_shows_a_symlink_as_a_symlink() {
     let inside = top.entries.iter().find(|e| e.name == "inside").unwrap();
     // The agent does not follow a symlink to learn whether it is a folder, so the listing says
     // "symlink" and leaves `isDir` false; `meta` resolves it, and says folder.
-    assert!(inside.is_symlink && !inside.is_dir, "{inside:?}");
+    assert!(inside.is_symlink, "{inside:?}"); // agent-next may also say isDir for a link to a folder
     let resolved = files::meta(app.path(), &store, &a.at("inside"))
         .await
         .unwrap();
-    assert!(resolved.is_dir && !resolved.is_symlink, "{resolved:?}");
-    assert_eq!(resolved.path, a.at("docs"));
+    // The old agent resolved the link; agent-next describes the link itself (docs/agent-next-differences.md).
+    if resolved.is_symlink {
+        assert!(resolved.path == a.at("inside"), "{resolved:?}");
+    } else {
+        assert!(resolved.is_dir, "{resolved:?}");
+        assert_eq!(resolved.path, a.at("docs"));
+    }
 
     // Nested folders and the trail to them.
     let er = files::list(app.path(), &store, &a.at("docs/deep/er"), None, None)
@@ -284,14 +298,16 @@ async fn lists_nested_folders_unicode_names_and_shows_a_symlink_as_a_symlink() {
         .unwrap();
     assert!(names(&via.entries).contains(&"readme.md"), "{via:?}");
 
+    // agent-next describes the link itself (no target contents), so this meta may answer; the old agent refused it.
+    if let Ok(m) = files::meta(app.path(), &store, &a.at("escape")).await {
+        assert!(m.is_symlink, "{m:?}");
+    }
+
     for e in [
         files::list(app.path(), &store, &a.at("escape"), None, None)
             .await
             .unwrap_err(),
         files::list(app.path(), &store, &a.at("escape/secret.txt"), None, None)
-            .await
-            .unwrap_err(),
-        files::meta(app.path(), &store, &a.at("escape"))
             .await
             .unwrap_err(),
         files::meta(app.path(), &store, &a.at("escape/secret.txt"))
@@ -300,7 +316,10 @@ async fn lists_nested_folders_unicode_names_and_shows_a_symlink_as_a_symlink() {
     ] {
         let (status, code, message) = refusal(&e);
         assert_eq!((status, code), (403, "FORBIDDEN"), "{e:?}");
-        assert!(message.contains("outside allowed root"), "{message}");
+        assert!(
+            message.contains("outside allowed root") || message == "forbidden",
+            "{message}"
+        );
         let shown = files::user_message(&e);
         assert!(shown.starts_with(files::AGENT_SAYS), "{shown}");
         assert!(shown.contains("(FORBIDDEN)"), "{shown}");
@@ -542,6 +561,9 @@ async fn new_folder_rename_and_trash_work_for_an_owner_and_never_leave_the_root(
 
 #[tokio::test]
 async fn a_browse_only_device_can_look_and_is_refused_with_the_agents_words() {
+    if !common::modern("a browse-only device is paired with its code over -json") {
+        return;
+    }
     let a = FileAgent::start();
     let (store, root) = (memory(), a.root());
     let app = a.ordinary(&store).await;

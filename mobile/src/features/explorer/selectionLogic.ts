@@ -22,8 +22,12 @@ export function pathsText(entries: readonly Entry[], selected: ReadonlySet<strin
   return entries.filter((e) => selected.has(e.path)).map((e) => e.path).join('\n');
 }
 
-/** Subtitle of the delete dialog: what is deleted and on which host (one item is named). */
-export function deleteSubtitle(o: { count: number; hostLabel: string; name?: string }): string {
-  const what = o.count === 1 && o.name ? t('deleteOneOnHost', { name: o.name, host: o.hostLabel }) : t('deleteManyOnHost', { count: o.count, host: o.hostLabel });
-  return `${what} ${t('canRestoreFromTrash', { count: o.count })}`;
+/** Subtitle of the delete dialog for one item: the item's name and the host. */
+export function deleteOneSubtitle(o: { name: string; hostLabel: string }): string {
+  return `${t('deleteOneOnHost', { name: o.name, host: o.hostLabel })} ${t('canRestoreFromTrash', { count: 1 })}`;
+}
+
+/** Subtitle of the delete dialog for several items: how many and the host. */
+export function deleteManySubtitle(o: { count: number; hostLabel: string }): string {
+  return `${t('deleteManyOnHost', { count: o.count, host: o.hostLabel })} ${t('canRestoreFromTrash', { count: o.count })}`;
 }

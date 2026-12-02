@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -109,6 +110,16 @@ func (o *Ops) Jailed(extraRoot string) *Ops {
 	}
 	for _, root := range baseRoots {
 		if isUnder(clean, root) {
+			return &Ops{settings: jailedSettings{base: o.settings, roots: []string{clean}}}
+		}
+		// A global root that is itself a symlink: the jail may be given as its resolved form.
+		// Only reached when the lexical check failed, so the syscalls are not paid on the normal path.
+		real, rerr := filepath.EvalSymlinks(root)
+		if rerr != nil {
+			log.Printf("jail: cannot resolve global root %q: %v", root, rerr)
+			continue
+		}
+		if real != root && isUnder(clean, real) {
 			return &Ops{settings: jailedSettings{base: o.settings, roots: []string{clean}}}
 		}
 	}

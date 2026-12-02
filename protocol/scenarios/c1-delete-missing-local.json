@@ -1,0 +1,33 @@
+{
+  "id": "c1-delete-missing-local",
+  "title": "A missing path in a delete batch is a failed item; the other paths still run (over the local socket)",
+  "requirement": "C1",
+  "setup": [
+    "file:a.txt"
+  ],
+  "steps": [
+    {
+      "do": "delete",
+      "paths": [
+        "{root}/a.txt",
+        "{root}/missing.txt"
+      ],
+      "permanent": true,
+      "expect": {
+        "status": 200,
+        "results": [
+          {
+            "path": "{root}/a.txt",
+            "ok": true
+          },
+          {
+            "path": "{root}/missing.txt",
+            "ok": false,
+            "code": "PATH_NOT_FOUND"
+          }
+        ]
+      },
+      "local": true
+    }
+  ]
+}

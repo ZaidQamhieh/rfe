@@ -1,8 +1,6 @@
-/* RFE - this PC as a computer for the Devices page.
-   When no computer is online but the agent runs on this PC, the Devices page reads that agent directly through its admin
-   commands (no sign-in, the same ones `rfe devices` uses). To the rest of the app it looks like one more online computer,
-   id "this-pc": the calls the page already makes (list_devices, device_access_all, set_device_access, revoke_device,
-   remove_device, list_pair_requests, answer_pair_request, audit_page, generate_pairing_code) are answered here. */
+/* This PC as a computer on the Devices page.
+   When no computer is online but the agent runs on this PC, the page reads that agent through its admin commands and
+   shows it as one more online computer with id "this-pc". */
 rfeModule('v5-localpc', ['features'], function () {
   'use strict';
   const A = window.A; if (!A) return;
@@ -12,11 +10,15 @@ rfeModule('v5-localpc', ['features'], function () {
   let ready = false;
   const realOnline = () => E.servers.some((s) => s.state === 'online');
   const active = () => ready && !realOnline();
-  A.localPC = { id: ID, srv: () => (active() ? pc : null), on: active };
+  /* The last error of asking this PC's agent ('' after an answer that worked). It shows only while this PC is the computer on screen. */
+  let lastErr = '';
+  A.localPC = { id: ID, srv: () => (active() ? pc : null), on: active, err: () => (active() ? lastErr : '') };
 
   const admin = (args) => E.call('local_agent_admin', { args });
   const json = (out) => { try { return JSON.parse(out || '[]'); } catch (e) { return []; } };
   const devices = () => admin(['devices', '-json']).then(json);
+  /* Seconds left of a request, or undefined when its time cannot be read (the request then stays until the agent drops it). */
+  const expiresIn = (at) => { const t = Date.parse(at); return Number.isNaN(t) ? undefined : Math.max(0, Math.round((t - Date.now()) / 1000)); };
   const word = (x) => (x ? 'on' : 'off');
 
   const accessOf = (d) => ({ id: d.id, label: d.label || 'Phone', revoked: !!d.revoked, current: false, viaLogin: false, jailRoot: d.jailRoot || '', readOnly: !!d.readOnly, viewApps: !!d.viewApps, launchApps: !!d.launchApps, browse: !!d.canBrowse, download: !!d.canDownload, upload: !!d.canUpload, modify: !!d.canModify, delete: !!d.canDelete, share: !!d.canShare });
@@ -40,9 +42,12 @@ rfeModule('v5-localpc', ['features'], function () {
     set_device_access: (a) => setAccess(a.id, a.patch || {}),
     revoke_device: (a) => admin(['revoke', a.id]).then(() => ({ signedOut: false })),
     remove_device: (a) => admin(['remove', a.id]).then(() => ({ signedOut: false })),
-    list_pair_requests: () => admin(['pair', 'requests', '-json']).then((out) => ({ forbidden: false, requests: json(out).map((r) => ({ id: r.id, label: r.label, matchCode: r.matchCode, address: r.remoteIp, replaces: r.replaces || '', ageSeconds: 0, expiresInSeconds: Math.max(0, Math.round((Date.parse(r.expiresAt) - Date.now()) / 1000)) || 0 })), limit: 0, ttlSeconds: 0 })),
-    answer_pair_request: (a) => admin(['pair', a.approve ? 'accept' : 'reject', a.id]).then(() => 'done', (e) => { if (/waiting requests match/i.test((e && e.message) || '')) return 'gone'; throw e; }),
+    list_pair_requests: () => admin(['pair', 'requests', '-json']).then((out) => ({ forbidden: false, requests: json(out).map((r) => ({ id: r.id, label: r.label, matchCode: r.matchCode, address: r.remoteIp, replaces: r.replaces || '', ageSeconds: 0, expiresInSeconds: expiresIn(r.expiresAt) })), limit: 0, ttlSeconds: 0 })),
+    answer_pair_request: (a) => admin(a.approve ? ['pair', 'accept', a.id, a.code] : ['pair', 'reject', a.id]).then(() => 'done', (e) => { if (/waiting requests match/i.test((e && e.message) || '')) return 'gone'; throw e; }),
     audit_page: () => admin(['audit', '-json', '-n', '50']).then((out) => ({ forbidden: false, entries: json(out).map((e) => ({ id: e.id, at: e.at, action: e.action, actor: e.actor || '', target: e.target || '', detail: e.detail || '' })), nextBefore: null })),
+    get_apps_policy: () => admin(['apps-policy']).then((o) => { const p = json(o); return { restricted: !!p.restricted, allowed: p.allowed || [] }; }),
+    set_apps_policy: (a) => admin(['apps-policy', 'set', word(a.restricted)].concat(a.allowed || [])).then(() => ({ restricted: !!a.restricted, allowed: a.allowed || [] })),
+    list_host_apps: () => admin(['apps-policy']).then((o) => { const p = json(o); return { platform: p.platform || '', launchAllowed: false, apps: (p.apps || []) }; }),
     generate_pairing_code: (a) => E.call('generate_local_pairing_code', a),
   };
 
@@ -54,17 +59,22 @@ rfeModule('v5-localpc', ['features'], function () {
   const server0 = E.server;
   E.server = function (id) { return id === ID ? (active() ? pc : undefined) : server0.apply(this, arguments); };
 
-  /* Is there an agent on this PC to read? Asked once, then again while no computer is online, so installing or starting it shows up. */
-  let tick = 0;
-  function probe() {
-    if (realOnline() && !ready) return;
-    if (ready && tick++ % 4) return; /* found: look again only now and then, to notice it going away */
-    devices().then(() => true, () => false).then((ok) => {
-      if (ok === ready) return; ready = ok;
-      if (st.view === 'devices' && A.pageDevices) A.pageDevices();
-      if (ready && A.loadInbox) A.loadInbox();
+  /* Is there an agent on this PC to read? Asked once, then again on every timer tick (also while a computer is online, so this PC is
+     ready the moment that one goes), so installing or starting the agent shows up. */
+  const FOUND_EVERY = 4; /* found: look again only every this many ticks, to notice it going away */
+  const MISSES_TO_DROP = 2; /* a found agent counts as gone only after this many failed looks in a row (one failed command can be a busy moment) */
+  let tick = 0, misses = 0, probing = false;
+  function probe(force) {
+    if (probing || (!force && ready && tick++ % FOUND_EVERY)) return;
+    probing = true;
+    const wasReady = ready, wasErr = lastErr;
+    devices().then(() => { misses = 0; lastErr = ''; return true; }, (e) => { misses++; lastErr = (e && e.message) || String(e); return wasReady && misses < MISSES_TO_DROP; }).then((ok) => {
+      probing = false; ready = ok;
+      if (ok !== wasReady || lastErr !== wasErr) { if (st.view === 'devices' && A.pageDevices) A.pageDevices(); }
+      if (ready && !wasReady && A.loadInbox) A.loadInbox();
     });
   }
+  A.localPC.probe = probe;
   setTimeout(probe, 1500);
   setInterval(probe, 5000);
 });

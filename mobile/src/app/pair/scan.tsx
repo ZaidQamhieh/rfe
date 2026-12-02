@@ -5,35 +5,46 @@ import { useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AgentApiError } from '../../core/api/agentClient';
 import { CertPinMismatch } from '../../core/api/pin';
 import { humanizeError } from '../../core/humanizeError';
-import { Button, Disclosure, DuoIcon, Pressable, Text, useToast } from '../../design/components';
+import { Button, Disclosure, DuoIcon, Pressable, Text, useDialogs, useToast } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { GettingInBar } from '../../features/pairing/GettingInViews';
-import { pairWithCode, parsePairingQr } from '../../features/pairing/pairingService';
+import { pairWithCode, parsePairingQr, registerAccount } from '../../features/pairing/pairingService';
 import { Brackets } from '../../features/pairing/QrPanel';
 import { t } from '../../i18n';
 import { pairingDeps } from '../../services';
 import { Radii, Spacing } from '../../design/tokens';
 
-/** What went wrong in plain words, with the technical text kept apart for the closed "Technical details" row. */
+/** Bytes of randomness in a generated owner password (base64url: 24 bytes is 32 characters). */
+const PASSWORD_BYTES = 24;
+
+/** Returns a random base64url string built from random bytes. */
+function generatePassword(): string {
+  const bytes = pairingDeps.randomBytes(PASSWORD_BYTES);
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** A scan error: a plain message and its technical detail. */
 type ScanError = { message: string; detail: string };
 
-/** The viewfinder colour from `.vf`: a dark panel with pale corner brackets, the same in light and dark themes. */
+/** Dark panel colour of the viewfinder. */
 const VIEWFINDER = '#2a2c28';
 const VIEWFINDER_INK = '#f3f2ee';
-/** The veil over the viewfinder while a scanned code is being checked: the panel colour at 70%. */
+/** Veil over the viewfinder while a scanned code is checked. */
 const VIEWFINDER_BUSY_VEIL = 'rgba(42,44,40,0.7)';
 
 /**
- * Scan the code on the computer. The camera sits in a flat dark viewfinder with four corner brackets; a bad or foreign
- * code gives one plain sentence and its technical cause under "Technical details". Pairing from the code (pinning the
- * fingerprint it carries) is unchanged.
+ * Scans a pairing QR code with the camera and pairs with the computer it names.
+ * A failed scan shows a plain message and its technical detail.
+ * Pairing pins the certificate fingerprint carried in the code.
  */
 export default function Scan() {
   const router = useRouter();
   const toast = useToast();
+  const dialogs = useDialogs();
   const insets = useSafeAreaInsets();
   const c = useScheme();
   const [perm, requestPerm] = useCameraPermissions();
@@ -41,9 +52,12 @@ export default function Scan() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ScanError | null>(null);
   const handling = useRef(false);
+  /** The last code that failed, skipped for 8 seconds when the camera reads it again. */
+  const lastFailed = useRef<{ raw: string; at: number } | null>(null);
 
   async function onScan(raw: string) {
     if (handling.current) return;
+    if (lastFailed.current && lastFailed.current.raw === raw && Date.now() - lastFailed.current.at < 8000) return;
     const parsed = parsePairingQr(raw);
     if (!parsed.ok) {
       setError({ message: t('giScanBad'), detail: t(parsed.error) });
@@ -57,7 +71,43 @@ export default function Scan() {
       toast.success(t('pairedWith', { name: host.label }));
       router.dismissTo('/');
     } catch (e) {
+      // An owner code needs an account, so the account is created next.
+      if (e instanceof AgentApiError && e.code === 'OWNER_CODE_NEEDS_ACCOUNT') {
+        // Without a username in the code, the user enters the account details instead.
+        if (!parsed.qr.username) {
+          router.replace({ pathname: '/pair/register', params: { address: parsed.qr.address, code: parsed.qr.pairingCode } });
+          return;
+        }
+        try {
+          // Creates the owner account with a generated password.
+          const target = { address: parsed.qr.address, fingerprint: parsed.qr.certFingerprint };
+          const username = parsed.qr.username;
+          const password = generatePassword();
+          // Shows the generated password; the account is created only after confirmation.
+          const saved = await dialogs.confirm({
+            title: t('ownerCreatedTitle'),
+            description: t('ownerCreatedBody', { username, password }),
+            confirmLabel: t('ownerCreatedDone'),
+            cancelLabel: t('cancelButton'),
+          });
+          if (!saved) {
+            lastFailed.current = { raw, at: Date.now() };
+            handling.current = false;
+            return;
+          }
+          const host = await registerAccount(pairingDeps, target, { pairingCode: parsed.qr.pairingCode, username, password });
+          toast.success(t('pairedWith', { name: host.label }));
+          router.dismissTo('/');
+          return;
+        } catch (e2) {
+          setError({ message: t('giScanFailed'), detail: humanizeError(e2) });
+          lastFailed.current = { raw, at: Date.now() };
+          handling.current = false;
+          return;
+        }
+      }
       setError({ message: e instanceof CertPinMismatch ? t('giScanIdentity') : t('giScanFailed'), detail: humanizeError(e) });
+      lastFailed.current = { raw, at: Date.now() };
       handling.current = false;
     } finally {
       setBusy(false);

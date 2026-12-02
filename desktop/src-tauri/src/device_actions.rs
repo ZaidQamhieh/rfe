@@ -11,7 +11,7 @@
 //! the core refuses without the flag so a script or a bug cannot do it by accident.
 
 use crate::agent_client::{AgentClient, AgentError};
-use crate::applog;
+use crate::applog::logged;
 use crate::files::MAX_PATH_BYTES;
 use crate::flows;
 use crate::health::STATUS_FORBIDDEN;
@@ -173,14 +173,6 @@ pub(crate) async fn session(dir: &Path, store: &Offloaded) -> Result<Session, Ag
         token: saved.token,
         device_id: saved.device_id,
     })
-}
-
-pub(crate) fn logged<T>(what: &str, r: Result<T, AgentError>) -> Result<T, AgentError> {
-    match &r {
-        Ok(_) => applog::info(&format!("{what}: ok")),
-        Err(e) => applog::error(&format!("{what} failed: {e}")),
-    }
-    r
 }
 
 /// This computer's own device id. The saved one is used when there is one; a login saved without

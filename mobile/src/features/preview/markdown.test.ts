@@ -1,28 +1,39 @@
-import { parseInline, parseMarkdown } from './markdown';
+import { parseMarkdown } from './markdown';
 
-describe('parseInline', () => {
+// Inline spans are checked through parseMarkdown, as a single paragraph block.
+describe('parseMarkdown inline spans', () => {
   it('handles emphasis, code, links and escapes', () => {
-    expect(parseInline('a **b** _c_ `d*e` ~~f~~ \\*g')).toEqual([
-      { t: 'text', v: 'a ' },
-      { t: 'strong', c: [{ t: 'text', v: 'b' }] },
-      { t: 'text', v: ' ' },
-      { t: 'em', c: [{ t: 'text', v: 'c' }] },
-      { t: 'text', v: ' ' },
-      { t: 'code', v: 'd*e' },
-      { t: 'text', v: ' ' },
-      { t: 'del', c: [{ t: 'text', v: 'f' }] },
-      { t: 'text', v: ' *g' },
+    expect(parseMarkdown('a **b** _c_ `d*e` ~~f~~ \\*g')).toEqual([
+      {
+        t: 'para',
+        c: [
+          { t: 'text', v: 'a ' },
+          { t: 'strong', c: [{ t: 'text', v: 'b' }] },
+          { t: 'text', v: ' ' },
+          { t: 'em', c: [{ t: 'text', v: 'c' }] },
+          { t: 'text', v: ' ' },
+          { t: 'code', v: 'd*e' },
+          { t: 'text', v: ' ' },
+          { t: 'del', c: [{ t: 'text', v: 'f' }] },
+          { t: 'text', v: ' *g' },
+        ],
+      },
     ]);
-    expect(parseInline('[site](https://x.y) snake_case_name')).toEqual([
-      { t: 'link', c: [{ t: 'text', v: 'site' }], href: 'https://x.y' },
-      { t: 'text', v: ' snake_case_name' },
+    expect(parseMarkdown('[site](https://x.y) snake_case_name')).toEqual([
+      {
+        t: 'para',
+        c: [
+          { t: 'link', c: [{ t: 'text', v: 'site' }], href: 'https://x.y' },
+          { t: 'text', v: ' snake_case_name' },
+        ],
+      },
     ]);
   });
   it('renders images as alt text only (never a fetchable URL)', () => {
-    expect(parseInline('see ![a cat](https://evil/p.png) here')).toEqual([{ t: 'text', v: 'see a cat here' }]);
+    expect(parseMarkdown('see ![a cat](https://evil/p.png) here')).toEqual([{ t: 'para', c: [{ t: 'text', v: 'see a cat here' }] }]);
   });
   it('leaves unmatched delimiters literal', () => {
-    expect(parseInline('2 * 3 and **open')).toEqual([{ t: 'text', v: '2 * 3 and **open' }]);
+    expect(parseMarkdown('2 * 3 and **open')).toEqual([{ t: 'para', c: [{ t: 'text', v: '2 * 3 and **open' }] }]);
   });
 });
 

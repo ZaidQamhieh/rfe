@@ -1,0 +1,7 @@
+# Pin for the OpenAPI diff tool used by .github/workflows/compat.yml (tools/compat-install-oasdiff.sh reads it).
+# version: an exact oasdiff release number without the leading v. sha256_linux_amd64: SHA-256 of that release's
+# oasdiff_<version>_linux_amd64.tar.gz. Both are EMPTY until chosen and verified against the release's published
+# checksums with network access: run  tools/compat-install-oasdiff.sh --print-pin <version>  and compare its output
+# with the release's checksums.txt before filling them in. While empty the compat job fails; it never runs unpinned.
+version=1.39.0
+sha256_linux_amd64=71a85930728f367a2086077b7ae1411319421549d18473a3e8258b6451520433

@@ -18,6 +18,7 @@
       "oldestOpenSessionAgeSeconds": 0,
       "openSessions": 0,
       "publishTempFoundInDest": 0,
+      "recordFailedAfterPublish": 0,
       "sessionsResetByReconcile": 0
     },
     "tsMs": "<tsMs>",

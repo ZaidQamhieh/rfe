@@ -7,7 +7,10 @@ export const imageExtensions = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'web
 export const videoExtensions = new Set(['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', '3gp', 'flv', 'wmv']);
 export const audioExtensions = new Set(['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'wma', 'opus']);
 export const archiveExtensions = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'tgz']);
-export const docExtensions = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'txt', 'md', 'rtf', 'csv']);
+const plainTextExtensions = ['txt', 'md', 'rtf'];
+export const docExtensions = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', ...plainTextExtensions, 'csv']);
+/** Extensions of plain-text notes: the plain-text document types plus logs. */
+export const noteExtensions = new Set([...plainTextExtensions, 'log']);
 
 /** Category from isDir + MIME prefix, same rules as the explorer/search icon selection. */
 export function categoryOf(e: Pick<Entry, 'isDir' | 'mimeType'>): EntryCategory {
@@ -19,6 +22,18 @@ export function categoryOf(e: Pick<Entry, 'isDir' | 'mimeType'>): EntryCategory 
   if (mime.includes('pdf')) return 'document';
   if (mime.includes('zip') || mime.includes('archive')) return 'archive';
   if (mime.startsWith('text/') || mime.includes('json')) return 'document';
+  return 'other';
+}
+
+/** Category from the MIME type, falling back to the file extension when the type is generic; `name` is the entry's file name. */
+export function resolveCategory(e: Pick<Entry, 'isDir' | 'mimeType'> & { name: string }): EntryCategory {
+  const byMime = categoryOf(e);
+  if (byMime !== 'other') return byMime;
+  const ext = e.name.split('.').pop()?.toLowerCase() ?? '';
+  if (imageExtensions.has(ext)) return 'image';
+  if (videoExtensions.has(ext)) return 'video';
+  if (audioExtensions.has(ext)) return 'audio';
+  if (archiveExtensions.has(ext)) return 'archive';
   return 'other';
 }
 
@@ -55,8 +70,9 @@ export function iconKindFor(e: Pick<Entry, 'isDir' | 'mimeType'>): IconKind {
 /** Colour role of an entry (design/tokens `Roles`); `null` means neutral, unknown types are never coloured. */
 export type EntryRole = 'folder' | 'doc' | 'photo' | 'route' | 'warn';
 
-export function roleOf(e: Pick<Entry, 'isDir' | 'mimeType'> & { name?: string }): EntryRole | null {
-  switch (categoryOf(e)) {
+/** Role of a category; `other` has none, so an entry only gets one there from its extension (see roleOf). */
+export function roleOfCategory(category: EntryCategory): EntryRole | null {
+  switch (category) {
     case 'folder':
       return 'folder';
     case 'image':
@@ -68,7 +84,14 @@ export function roleOf(e: Pick<Entry, 'isDir' | 'mimeType'> & { name?: string })
       return 'doc';
     case 'archive':
       return 'warn';
+    case 'other':
+      return null;
   }
+}
+
+export function roleOf(e: Pick<Entry, 'isDir' | 'mimeType'> & { name?: string }): EntryRole | null {
+  const category = categoryOf(e);
+  if (category !== 'other') return roleOfCategory(category);
   const ext = (e.name ?? '').split('.').pop()?.toLowerCase() ?? '';
   if (imageExtensions.has(ext) || videoExtensions.has(ext)) return 'photo';
   if (audioExtensions.has(ext)) return 'route';

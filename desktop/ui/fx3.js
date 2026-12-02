@@ -173,7 +173,7 @@ rfeModule('fx3', ['fx2'], function () {
       } });
     return ctl;
   }
-  A.previewDialog = (host, dir, n) => { if (A.addRecent && host !== 'local') A.addRecent(host, pathOf(dir, n), n.n); return showPreview(host, dir, n); };
+  A.previewShow = showPreview;
 
   /* edit entries in the context menu + F4 */
   const ctx2 = A.Pane.prototype.ctxItems;
@@ -192,7 +192,7 @@ rfeModule('fx3', ['fx2'], function () {
   };
   bar.addEventListener('click', (e) => { const b = e.target.closest('[data-bk]'); if (!b) return; const p = A.mainPane; switch (b.dataset.bk) { case 'download': p.transfer(); break; case 'copy': F.fileOp(p, 'copy'); break; case 'move': F.fileOp(p, 'move'); break; case 'zip': F.compress(p); break; case 'rename': F.batchRename(p); break; case 'trash': p.del(); break; case 'clear': p.sel.clear(); p.selChanged(); break; } setTimeout(bulkUpdate, 0); });
   const os0 = A.mainPane.o.onSelect; A.mainPane.o.onSelect = function () { if (os0) os0.apply(this, arguments); bulkUpdate(); };
-  const go0 = A.go; A.go = function () { const r = go0.apply(this, arguments); bulkUpdate(); return r; };
+  A.afterGo.push(() => bulkUpdate());
   new MutationObserver(bulkUpdate).observe($('#layer'), { childList: true });
 
   /* ================= saved and recent searches ================= */
@@ -225,8 +225,7 @@ rfeModule('fx3', ['fx2'], function () {
     dd.addEventListener('mousedown', (e) => { const it = e.target.closest('[data-q]'); if (it) { e.preventDefault(); dd.hidden = true; A.runQuery(it.dataset.q); } });
   }
 
-  const se0 = A.settingsExtra;
-  A.settingsExtra = (k) => se0(k).replace('<div class="sg"><h3>Files</h3>', '<div class="sg"><h3>Files</h3>' + k.row('Show hidden files', '', k.sw('showHidden')));
+  A.settingsRow('Files', 'start', ({ row, sw }) => row('Show hidden files', '', sw('showHidden')));
 
   /* ================= palette ================= */
   A.paletteExtra.push((C) => {

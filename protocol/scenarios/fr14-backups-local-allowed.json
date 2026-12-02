@@ -1,0 +1,16 @@
+{
+  "id": "fr14-backups-local-allowed",
+  "title": "The owner's local socket lists the backups (FR-14)",
+  "requirement": "FR-14",
+  "steps": [
+    {
+      "do": "call",
+      "local": true,
+      "method": "GET",
+      "path": "/system/backups",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

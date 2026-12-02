@@ -1,10 +1,11 @@
 import type { AgentStatus, Health } from '../../core/api/models';
+import { driveOf } from './paths';
 
 /** Deepest allowed root containing [path] (separator- and, on Windows, case-insensitive), or null. Port of allowedRootForPath. */
 export function allowedRootForPath(roots: string[], path: string, windows = false): string | null {
   const normalize = (value: string) => {
     let r = value.replaceAll('\\', '/');
-    while (r.length > 1 && r.endsWith('/') && !/^[A-Za-z]:\/$/.test(r)) r = r.slice(0, -1);
+    while (r.length > 1 && r.endsWith('/') && !(r.length === 3 && driveOf(r) !== null)) r = r.slice(0, -1);
     return windows ? r.toLowerCase() : r;
   };
   const candidate = normalize(path);
@@ -23,8 +24,8 @@ export function allowedRootForPath(roots: string[], path: string, windows = fals
 }
 
 const windowsDriveRoot = (path: string) => {
-  const m = /^([A-Za-z]:)[\\/]/.exec(path);
-  return m ? `${m[1]}\\` : null;
+  const drive = driveOf(path);
+  return drive !== null && /[\\/]/.test(path.charAt(drive.length)) ? `${drive}\\` : null;
 };
 
 export type RootResolution =

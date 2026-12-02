@@ -55,6 +55,13 @@ const (
 	hostMimePlaceholder = "<shellscript mime>"
 )
 
+// hostMimeByExt is the placeholder for the type of a file with that extension: the answer depends on the host's database.
+var hostMimeByExt = map[string]string{
+	".sh":  hostMimePlaceholder,
+	".log": "<host mime>",
+	".md":  "<host mime>",
+}
+
 var hostDependentMime = map[string]bool{
 	"text/x-shellscript; charset=utf-8": true,
 	"text/x-shellscript":                true,
@@ -116,6 +123,14 @@ func (n *normalizer) walk(key string, v any) any {
 		if dir, _ := x["isDir"].(bool); dir {
 			if _, ok := x["size"]; ok {
 				x["size"] = "<dirSize>"
+			}
+		}
+		// So is the type of a file whose extension the shared-mime-info database may or may not know.
+		if name, _ := x["name"].(string); name != "" {
+			if ph, ok := hostMimeByExt[strings.ToLower(filepath.Ext(name))]; ok {
+				if _, has := x[mimeTypeKey]; has {
+					x[mimeTypeKey] = ph
+				}
 			}
 		}
 		for k, child := range x {

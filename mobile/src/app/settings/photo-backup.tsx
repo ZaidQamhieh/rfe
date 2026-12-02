@@ -14,6 +14,7 @@ import { assetIdFromTransferId, defaultBackupHostId, nextSetupStep, soleHostId, 
 import { listAlbums, photoBackupStore, requestPhotoAccess, resetPhotoBackupRecord, runPhotoBackup, type AlbumInfo, type BackupResult } from '../../features/photoBackup/photoBackupService';
 import { backupStatus, type BackupStatus, type StatusAction, type StatusState } from '../../features/photoBackup/photoBackupStatus';
 import { useBackupHostStates } from '../../features/photoBackup/useBackupHostStates';
+import { useComputerReached } from '../../features/photoBackup/useComputerReached';
 import { useHosts } from '../../features/hosts/useHosts';
 import { InfoRow, SettingsPage, SettingsSection, ToggleRow, ValueRow } from '../../features/settings/parts';
 
@@ -71,6 +72,7 @@ export default function PhotoBackup() {
   // Once the computers have been checked, "Back up to" names a connected one rather than a stale saved choice.
   const hostStates = useBackupHostStates(hosts);
   const settledHost = useRef(false);
+  const reached = useComputerReached(hosts?.find((h) => h.id === prefs.hostId));
   useEffect(() => {
     if (!loaded || !hostStates || settledHost.current) return;
     settledHost.current = true;
@@ -213,7 +215,7 @@ export default function PhotoBackup() {
   /** The status for a given run result and in-flight count, using the current settings and backed-up count. */
   function statusFor(result: BackupResult | null, inFlight: number): BackupStatus {
     const computer = hosts?.find((h) => h.id === prefs.hostId)?.label ?? '';
-    return backupStatus({ hostChosen: prefs.hostId !== null, enabled: prefs.enabled, computer, backedUp, pending: inFlight, last: result });
+    return backupStatus({ hostChosen: prefs.hostId !== null, enabled: prefs.enabled, computer, backedUp, pending: inFlight, last: result, reached });
   }
 
   /** Runs the status row's action: try the backup again, reset the record, or open the system settings for photo access. */

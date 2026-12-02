@@ -27,7 +27,7 @@ hu=github.com/ZaidQamhieh/rfe/agent/internal/hostupdate
 ldflags="-s -w -X main.version=${version} -X $hu.PrimaryPublicKey=$RFE_UPDATE_PRIMARY_PUBKEY -X $hu.SparePublicKey=$RFE_UPDATE_SPARE_PUBKEY"
 [[ -n "${RFE_UPDATE_MANIFEST_URL:-}" ]] && ldflags="$ldflags -X $hu.ManifestURL=$RFE_UPDATE_MANIFEST_URL"
 (cd "$root/agent" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
-  go build -trimpath -ldflags "$ldflags" -o "$stage/rfe$ext" ./cmd/agent)
+  go build -trimpath -ldflags "$ldflags" -o "$stage/rfe$ext" ./cmd/agent-next)
 
 # The supervising launcher ships beside the agent (not a sidecar: it is not in rfe-sidecars.txt).
 (cd "$root/agent" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \

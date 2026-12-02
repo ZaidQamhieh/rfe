@@ -285,8 +285,11 @@ func TestQA3Break_RecordingFailureAfterPublishKeepsExactBytesAndNoTemp(t *testin
 		_ = db.Close()
 		return nil, nil
 	}
-	if _, _, err := tm.CompleteWithPublisher(id, publish); err == nil {
-		t.Error("completion reported success although recording it failed")
+	if _, _, err := tm.CompleteWithPublisher(id, publish); err != nil {
+		t.Errorf("completion = %v, want success: the file is published even though recording it failed", err)
+	}
+	if mt, _ := tm.Metrics(time.Now()); mt.RecordFailedAfterPublish != 1 {
+		t.Errorf("RecordFailedAfterPublish = %d, want 1", mt.RecordFailedAfterPublish)
 	}
 	got, err := os.ReadFile(target)
 	if err != nil || !bytes.Equal(got, content) {

@@ -9,9 +9,10 @@
 //  - allowBackup=false, as in the Flutter app: neither cloud backup nor adb backup may carry device keys or tokens.
 //  - Network security config identical to the Flutter app's: cleartext is refused app-wide except
 //    to 127.0.0.1, which the media loopback proxy needs (agent traffic stays pinned HTTPS).
+//  - MainActivity relabels a text/plain share that carries a file, so the share library does not read it as typed text.
 const fs = require('fs');
 const path = require('path');
-const { withAndroidManifest, withAppBuildGradle, withDangerousMod } = require('expo/config-plugins');
+const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withMainActivity } = require('expo/config-plugins');
 
 const NETWORK_SECURITY_CONFIG = `<?xml version="1.0" encoding="utf-8"?>
 <!-- Cleartext only to loopback, for the media proxy (MediaProxy.kt). Every agent request stays on
@@ -85,12 +86,14 @@ function withNetworkSecurityConfig(config) {
   });
 }
 
-// FileProvider for handing single files to other apps (open with / share). Only cache/share and cache/open are exposed.
+// FileProvider for handing single files to other apps (open with / share). Only cache/share, cache/open, cache/updates
+// and the app's own downloads folder (a download that could not be copied to the shared Downloads) are exposed.
 const FILE_PATHS = `<?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="share" path="share/" />
     <cache-path name="open" path="open/" />
     <cache-path name="updates" path="updates/" />
+    <files-path name="downloads" path="downloads/" />
 </paths>
 `;
 
@@ -125,6 +128,61 @@ function withFileProvider(config) {
   });
 }
 
+// expo-share-intent reads every text/plain share as typed text and ignores the attached file, so a shared .txt file
+// would be dropped. A generic binary type sends it down the library's file path; only the intent's type changes.
+const SHARED_TEXT_FILE_HELPER = `  private fun keepSharedTextFile(intent: Intent?) {
+    if (intent == null) return
+    if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+    if (intent.type?.startsWith("text/plain") != true || !intent.hasExtra(Intent.EXTRA_STREAM)) return
+    intent.setDataAndType(intent.data, "application/octet-stream")
+  }
+`;
+
+/**
+ * Returns the Kotlin source of MainActivity with the shared-text-file fix added: onCreate and onNewIntent relabel the
+ * incoming intent before calling super, which is where the share library first reads it. Throws if an anchor is missing.
+ */
+function keepSharedTextFiles(source) {
+  if (source.includes('private fun keepSharedTextFile(')) return source;
+  const insert = (text, anchor, replacement) => {
+    if (!anchor.test(text)) throw new Error(`withRfeAndroid: MainActivity has no match for ${anchor}`);
+    return text.replace(anchor, replacement);
+  };
+  let out = insert(source, /^([ \t]*)super\.onCreate\(/m, '$1keepSharedTextFile(intent)\n$&');
+  let added = SHARED_TEXT_FILE_HELPER;
+  const ownOnNewIntent = /override fun onNewIntent\(\s*(\w+)\s*:[^)]*\)[^{]*\{\n/;
+  if (ownOnNewIntent.test(out)) {
+    out = out.replace(ownOnNewIntent, '$&    keepSharedTextFile($1)\n');
+  } else {
+    added = `  override fun onNewIntent(intent: Intent) {
+    keepSharedTextFile(intent)
+    // The share library throws on a shared file whose URI gives no row; drop that share instead of closing the app.
+    try {
+      super.onNewIntent(intent)
+    } catch (e: RuntimeException) {
+      android.util.Log.w("RFE", "ignored an unreadable share", e)
+    }
+  }
+
+${added}`;
+  }
+  out = insert(out, /class MainActivity\b[^{]*\{\n/, `$&${added}\n`);
+  if (!/^import android\.content\.Intent$/m.test(out)) {
+    out = insert(out, /^package .+\n/m, '$&\nimport android.content.Intent');
+  }
+  return out;
+}
+
+function withSharedTextFiles(config) {
+  return withMainActivity(config, (cfg) => {
+    if (cfg.modResults.language !== 'kt') throw new Error('withRfeAndroid: expected a Kotlin MainActivity');
+    cfg.modResults.contents = keepSharedTextFiles(cfg.modResults.contents);
+    return cfg;
+  });
+}
+
 module.exports = function withRfeAndroid(config) {
-  return withFileProvider(withNetworkSecurityConfig(withSigningAndDebuggable(config)));
+  return withSharedTextFiles(withFileProvider(withNetworkSecurityConfig(withSigningAndDebuggable(config))));
 };
+module.exports.keepSharedTextFiles = keepSharedTextFiles;
+module.exports.FILE_PATHS = FILE_PATHS;

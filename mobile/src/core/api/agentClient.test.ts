@@ -1,4 +1,4 @@
-import { AgentClient, ERR_CERT_PIN_MISMATCH, ERR_CONNECTION, ERR_PATH_NOT_FOUND, PAIR_NONCE_HEADER, PAIR_NONCE_QUERY, type Transport } from './agentClient';
+import { AgentClient, ERR_CERT_PIN_MISMATCH, ERR_CONNECTION, ERR_PATH_NOT_FOUND, ERR_PIN_POLICY, PAIR_NONCE_HEADER, PAIR_NONCE_QUERY, type Transport } from './agentClient';
 import { canManageHost, hasAppCapabilities, hasFileCapabilities, parseAuditEntry, parseStatus } from './models';
 import { CertPinMismatch, MissingCertPin } from './pin';
 import type { Host } from '../models/host';
@@ -21,6 +21,22 @@ function fake(handler: (url: string, method: string) => unknown) {
   };
   return { transport, calls };
 }
+
+describe('AgentClient.appIconSpec', () => {
+  it('builds the pinned icon URL with the id encoded and the bearer header', () => {
+    const { transport } = fake(() => ok({}));
+    const c = new AgentClient(host, { transport, deviceToken: 'tok', pinnedFingerprint: PIN });
+    const spec = c.appIconSpec('app/a b');
+    expect(spec.url).toBe('https://192.168.1.2:8765/v1/apps/app%2Fa%20b/icon');
+    expect(spec.pin).toBe(PIN);
+    expect(spec.headers.Authorization).toBe('Bearer tok');
+  });
+
+  it('refuses without a pin', () => {
+    const { transport } = fake(() => ok({}));
+    expect(() => new AgentClient(host, { transport }).appIconSpec('a')).toThrow(MissingCertPin);
+  });
+});
 
 describe('AgentClient pin policy', () => {
   it('refuses a token without a pin at construction', () => {
@@ -88,6 +104,15 @@ describe('AgentClient route fallback', () => {
     );
     const c = new AgentClient(host, { transport, deviceToken: 't', pinnedFingerprint: PIN, probeLanFirst: true });
     await expect(c.drives()).rejects.toBeInstanceOf(CertPinMismatch);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('maps a pin policy error on the second route the same way as on the first', async () => {
+    const { transport, calls } = fake((url) =>
+      url.includes('192.168') ? coded(ERR_CONNECTION) : coded(ERR_PIN_POLICY),
+    );
+    const c = new AgentClient(host, { transport, deviceToken: 't', pinnedFingerprint: PIN, probeLanFirst: true });
+    await expect(c.drives()).rejects.toBeInstanceOf(MissingCertPin);
     expect(calls).toHaveLength(2);
   });
 });

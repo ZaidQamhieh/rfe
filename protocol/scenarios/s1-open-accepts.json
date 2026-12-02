@@ -1,0 +1,14 @@
+{
+  "id": "s1-open-accepts",
+  "title": "A pair request is accepted once the owner opens the dialog",
+  "requirement": "S1",
+  "steps": [
+    {
+      "do": "pair_request",
+      "dialog": "open",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

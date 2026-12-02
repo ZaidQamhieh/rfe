@@ -23,7 +23,7 @@
         "created": "<created>",
         "isDir": false,
         "isSymlink": false,
-        "mimeType": "text/markdown; charset=utf-8",
+        "mimeType": "<host mime>",
         "mode": "-rw-r--r--",
         "modified": "<modified>",
         "name": "notes.md",

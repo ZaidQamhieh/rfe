@@ -8,7 +8,7 @@ import { useScheme } from '../theme';
 import { Radii, Spacing } from '../tokens';
 import { Text } from './Text';
 
-export type MenuItem = { label: string; icon?: ReactNode; destructive?: boolean; onPress: () => void };
+type MenuItem = { label: string; icon?: ReactNode; destructive?: boolean; onPress: () => void };
 
 /** The popup card's edge: a 1 px ring in the theme's rule colour and a soft drop shadow (shared with ComputerMenu). */
 export const menuBoxShadow = (rule: string) => `0 0 0 1px ${rule}, 0 8px 24px rgba(0,0,0,0.08)`;

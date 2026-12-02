@@ -204,10 +204,14 @@ func startAgent(t *testing.T, bin string) *agentUnderTest {
 	t.Helper()
 	base := t.TempDir()
 	a := &agentUnderTest{bin: bin, home: filepath.Join(base, "home")}
-	for _, d := range []string{a.home, filepath.Join(base, "data"), filepath.Join(base, "root")} {
+	for _, d := range []string{a.home, filepath.Join(a.home, "stubbin"), filepath.Join(base, "data"), filepath.Join(base, "root")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatalf("mkdir %s: %v", d, err)
 		}
+	}
+	stub := "#!/bin/sh\necho '-- No entries --'\n"
+	if err := os.WriteFile(filepath.Join(a.home, "stubbin", "journalctl"), []byte(stub), 0o700); err != nil {
+		t.Fatalf("stub journalctl: %v", err)
 	}
 	// Resolve symlinks (a temp dir may sit behind one) so the path the agent
 	// reports for the root is the path the harness masks.
@@ -292,7 +296,8 @@ func startAgent(t *testing.T, bin string) *agentUnderTest {
 // HOME and data dir, and sidecars off so results do not depend on what is installed.
 func (a *agentUnderTest) env() []string {
 	return []string{
-		"PATH=" + os.Getenv("PATH"),
+		// A stub journalctl first on PATH: the log tail must not depend on this host's journal.
+		"PATH=" + filepath.Join(a.home, "stubbin") + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + a.home,
 		"RFE_DATA_DIR=" + a.dataDir,
 		"RFE_SIDECARS=off",

@@ -18,7 +18,6 @@ export const nativeSecureStore: SecureStore = {
   delete: (key) => Rfe.secureDelete(key),
 };
 
-export const readLegacyPrefs = () => Rfe.legacyPrefsReadAll();
 export const probeFingerprint = (url: string, timeoutMs?: number) => Rfe.probeFingerprint(url, timeoutMs);
 type TransferState = 'QUEUED' | 'RUNNING' | 'PAUSED' | 'DONE' | 'FAILED' | 'CANCELLED';
 export type TransferRecord = {
@@ -45,6 +44,8 @@ export type TransferRecord = {
   enqueuedAt?: number;
   /** Downloads: the name the published copy was saved under (a duplicate gets "(1)"). */
   savedName?: string | null;
+  /** Downloads: why the copy to the shared Downloads folder failed ('ERR_STORAGE_FULL' or an error message). Absent in older journals. */
+  publishError?: string | null;
 };
 
 const parseRecord = (s: string) => JSON.parse(s) as TransferRecord;
@@ -84,7 +85,15 @@ export const openPublicUri = (uri: string, mime: string) => Rfe.openPublicUri(ur
 export const openFileExternal = (path: string, mime: string) => Rfe.openFileExternal(path, mime);
 export const shareFileExternal = (path: string, mime: string) => Rfe.shareFileExternal(path, mime);
 export const appBuild = () => Rfe.appBuild();
-export const publicDownload = (id: string, url: string, destPath: string, offset: number) => Rfe.publicDownload(id, url, destPath, offset);
+/** Downloads to [destPath] from [offset]; when the server ignored the resume, the native side deletes the partial file, so this starts from 0. */
+export const publicDownload = async (id: string, url: string, destPath: string, offset: number) => {
+  try {
+    return await Rfe.publicDownload(id, url, destPath, offset);
+  } catch (e) {
+    if ((e as { code?: string }).code !== 'ERR_RANGE') throw e;
+    return Rfe.publicDownload(id, url, destPath, 0);
+  }
+};
 export const sha256File = (path: string) => Rfe.sha256File(path);
 export const canInstallPackages = () => Rfe.canInstallPackages();
 export const openInstallSettings = () => Rfe.openInstallSettings();

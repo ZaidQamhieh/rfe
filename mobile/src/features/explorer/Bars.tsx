@@ -19,9 +19,9 @@ export function ConnectionPill({ offline }: { offline?: boolean }) {
 }
 
 /** Mockup `.ib`: a 48x48 icon button. */
-function BarButton({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
+function BarButton({ label, onPress, children, disabled = false }: { label: string; onPress: () => void; children: React.ReactNode; disabled?: boolean }) {
   return (
-    <Pressable onPress={onPress} pressedScale={0.92} accessibilityLabel={label} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityState={{ disabled }} pressedScale={0.92} accessibilityLabel={label} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.4 : 1 }}>
       {children}
     </Pressable>
   );
@@ -32,9 +32,9 @@ function BarButton({ label, onPress, children }: { label: string; onPress: () =>
  * cut in the middle, then search and the "more" button that opens the actions sheet. Sits under the status bar.
  */
 export function BrowseHeader({
-  title, onBack, backLabel, isFav, isCurrentFolderPinned, canCreate, onSearch, onOverflow,
+  title, onBack, backLabel, isFav, isCurrentFolderPinned, canCreate, onSearch, searchDisabled = false, onOverflow,
 }: {
-  title: string; onBack?: () => void; backLabel?: string; isFav: boolean; isCurrentFolderPinned: boolean; canCreate: boolean; onSearch: () => void; onOverflow: (a: OverflowAction) => void;
+  title: string; onBack?: () => void; backLabel?: string; isFav: boolean; isCurrentFolderPinned: boolean; canCreate: boolean; onSearch: () => void; /** Search runs on the computer, so it is gray while that is offline (Home hides it). */ searchDisabled?: boolean; onOverflow: (a: OverflowAction) => void;
 }) {
   const c = useScheme();
   const insets = useSafeAreaInsets();
@@ -62,7 +62,7 @@ export function BrowseHeader({
         <Text numberOfLines={1} ellipsizeMode="middle" style={[LumenType.appbar, { flex: 1, minWidth: 0, paddingLeft: onBack ? 4 : 12 }]}>
           {title}
         </Text>
-        <BarButton label={t('searchTooltip')} onPress={onSearch}>
+        <BarButton label={t('searchTooltip')} onPress={onSearch} disabled={searchDisabled}>
           <DuoIcon icon={Search} />
         </BarButton>
         <BarButton label={t('moreTooltip')} onPress={() => setMenuOpen(true)}>
@@ -94,7 +94,7 @@ export function BrowseHeader({
 }
 
 /** An extra tool in the selection tools row (copy paths, move to, compare, ...). */
-export type SelectionChip = { key: string; label: string; icon: LucideIcon; onPress: () => void };
+export type SelectionChip = { key: string; label: string; icon: LucideIcon; onPress: () => void; disabled?: boolean };
 
 /**
  * Mockup `.bar.ctx`: close, "3 selected" with the size of the picked files below it (mono), and a "Select all" /
@@ -133,7 +133,7 @@ export function SelectionTools({ count, canModify, extras = [], onInvertSelectio
       {canModify && count === 1 ? <Chip label={t('renameButton')} icon={icon(FilePen)} onPress={onRename} /> : null}
       {canModify && count > 1 ? <Chip label={t('batchRenameTooltip')} icon={icon(FilePen)} onPress={onBatchRename} /> : null}
       {extras.map((x) => (
-        <Chip key={x.key} label={x.label} icon={icon(x.icon)} onPress={x.onPress} />
+        <Chip key={x.key} label={x.label} icon={icon(x.icon)} onPress={x.onPress} disabled={x.disabled} />
       ))}
       {count === 1 ? <Chip label={t('detailsButton')} icon={icon(Info)} onPress={onDetails} /> : null}
       {count === 1 ? <Chip label={t('bookmarkButton')} icon={icon(Bookmark)} onPress={onBookmark} /> : null}
@@ -162,17 +162,18 @@ function ActCell({ label, icon, onPress, disabled, danger = false }: { label: st
  * caller passes [onExtract], for one selected archive), download and delete as an icon over a label, each shown only
  * when the device's permissions allow it. Delete is the one red action.
  */
-export function SelectionBar({ count, onCut, onCopy, onCompress, onExtract, onDownload, onDelete, caps }: { count: number; onCut: () => void; onCopy: () => void; onCompress: () => void; onExtract?: () => void; onDownload: () => void; onDelete: () => void; caps?: Record<FileCapability, boolean> }) {
+export function SelectionBar({ count, onCut, onCopy, onCompress, onExtract, onDownload, onDelete, caps, offline = false }: { /** Grays what needs the computer now; download and delete are queued instead. */ offline?: boolean; count: number; onCut: () => void; onCopy: () => void; onCompress: () => void; onExtract?: () => void; onDownload: () => void; onDelete: () => void; caps?: Record<FileCapability, boolean> }) {
   const c = useScheme();
   // Nothing the device may do with a selection: no empty strip.
   if (!can(caps, 'modify') && !can(caps, 'download') && !can(caps, 'delete')) return null;
   const off = count === 0;
+  const needsPc = off || offline;
   return (
     <View style={{ height: 76, flexDirection: 'row', backgroundColor: c.surfaceContainerLowest, borderTopWidth: 1, borderTopColor: c.rule }}>
-      {can(caps, 'modify') && can(caps, 'delete') && <ActCell label={t('cutButton')} icon={Scissors} disabled={off} onPress={onCut} />}
-      {can(caps, 'modify') && <ActCell label={t('copyButton')} icon={Copy} disabled={off} onPress={onCopy} />}
-      {can(caps, 'modify') && <ActCell label={t('compressButton')} icon={Archive} disabled={off} onPress={onCompress} />}
-      {can(caps, 'modify') && onExtract && <ActCell label={t('extractButton')} icon={PackageOpen} disabled={off} onPress={onExtract} />}
+      {can(caps, 'modify') && can(caps, 'delete') && <ActCell label={t('cutButton')} icon={Scissors} disabled={needsPc} onPress={onCut} />}
+      {can(caps, 'modify') && <ActCell label={t('copyButton')} icon={Copy} disabled={needsPc} onPress={onCopy} />}
+      {can(caps, 'modify') && <ActCell label={t('compressButton')} icon={Archive} disabled={needsPc} onPress={onCompress} />}
+      {can(caps, 'modify') && onExtract && <ActCell label={t('extractButton')} icon={PackageOpen} disabled={needsPc} onPress={onExtract} />}
       {can(caps, 'download') && <ActCell label={t('downloadButton')} icon={Download} disabled={off} onPress={onDownload} />}
       {can(caps, 'delete') && <ActCell label={t('deleteButton')} icon={Trash2} danger disabled={off} onPress={onDelete} />}
     </View>

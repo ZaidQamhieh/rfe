@@ -112,14 +112,14 @@ const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 25
 const DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 const FIXED_LIT_SYMBOLS = 288;
-const FIXED_DIST_SYMBOLS = 30;
+const MAX_DIST_CODES = 30;
 const END_OF_BLOCK = 256;
 
 let fixedTables: { lit: Huffman; dist: Huffman } | null = null;
 function fixedHuffman() {
   if (!fixedTables) {
     const lit = new Uint8Array(FIXED_LIT_SYMBOLS).fill(8, 0, 144).fill(9, 144, 256).fill(7, 256, 280).fill(8, 280);
-    fixedTables = { lit: buildHuffman(lit, FIXED_LIT_SYMBOLS), dist: buildHuffman(new Uint8Array(FIXED_DIST_SYMBOLS).fill(5), FIXED_DIST_SYMBOLS) };
+    fixedTables = { lit: buildHuffman(lit, FIXED_LIT_SYMBOLS), dist: buildHuffman(new Uint8Array(MAX_DIST_CODES).fill(5), MAX_DIST_CODES) };
   }
   return fixedTables;
 }
@@ -214,7 +214,7 @@ export function inflateRaw(src: Uint8Array, maxOut: number): Uint8Array {
       const nlen = bits(5) + 257;
       const ndist = bits(5) + 1;
       const ncode = bits(4) + 4;
-      if (nlen > 286 || ndist > FIXED_DIST_SYMBOLS) fail();
+      if (nlen > 286 || ndist > MAX_DIST_CODES) fail();
       const lengths = new Uint8Array(nlen + ndist);
       const meta = new Uint8Array(19);
       for (let i = 0; i < ncode; i++) meta[CODE_LENGTH_ORDER[i]] = bits(3);

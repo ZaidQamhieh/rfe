@@ -1,24 +1,37 @@
-//! Generating a pairing code for a phone from the app: an account (admin) session gets a usable
-//! one-time code, any other session gets the "not allowed" state, and a code never reaches
-//! `state.json` or a `{:?}`. Run against a throwaway agent. The log is checked in its own test
-//! binary (`pairing_codes_log.rs`), because the log is process-wide.
+//! Generating a pairing code for a phone from the app, over the agent's local socket (SR-7: only the local
+//! owner may, and needs no login): the owner gets a usable one-time code, an agent that refuses gets the
+//! "not allowed" state, closing the pairing dialog ends the live QR, and a code never reaches `state.json`
+//! or a `{:?}`. Run against a throwaway agent. The log is checked in its own test binary
+//! (`pairing_codes_log.rs`), because the log is process-wide.
 
 mod common;
 
+#[path = "support/fake_agent.rs"]
+mod fake_agent;
 #[path = "support/ui.rs"]
 mod ui;
 use common::{free_port, Agent};
+use fake_agent::{health_with, FakeLocalAgent};
 use rfe_desktop_lib::agent_client::{capture_fingerprint, AgentError};
 use rfe_desktop_lib::flows;
+use rfe_desktop_lib::local_transport::{LOCAL_API_FEATURE, MSG_NO_SOCKET};
 use rfe_desktop_lib::pairing_codes::{self, TTL_SECONDS};
 use rfe_desktop_lib::secrets::{MemoryStore, Offloaded};
 use std::path::Path;
 use tempfile::TempDir;
 
 const PW: &str = "pw-for-pairing-codes-test";
-/// The characters the agent's codes are made of (agent/internal/pairing).
-const ALPHABET: &str = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+/// What the agent's pairing code now is: the QR secret, 128 random bits in hex (FR-17), not 8 letters.
+const CODE_LEN: usize = 32;
+/// The longest a QR secret lives on the agent, whatever the window asks for.
+const AGENT_MAX_SECONDS: u64 = 300;
 
+/// The folder the owner's window finds the local socket in.
+fn agent_dir(a: &Agent) -> &Path {
+    Path::new(a.dir())
+}
+
+/// An app data folder holding a saved login, so there is a `state.json` to look for a code in.
 async fn admin(a: &Agent, fp: &str, dir: &Path, store: &Offloaded) -> flows::Saved {
     flows::login(dir, &a.host, fp, "owner", PW, "Admin", store)
         .await
@@ -28,17 +41,18 @@ async fn admin(a: &Agent, fp: &str, dir: &Path, store: &Offloaded) -> flows::Sav
 #[tokio::test]
 async fn an_account_session_gets_a_code_that_pairs_a_device_exactly_once() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
-    let dir = TempDir::new().unwrap();
-    admin(&a, &fp, dir.path(), &store).await;
 
-    let made = pairing_codes::generate(dir.path(), &store).await.unwrap();
+    let made = pairing_codes::generate(agent_dir(&a)).await.unwrap();
     assert_eq!(made.status, "ok", "{made:?}");
-    assert_eq!(made.code.len(), 8, "{made:?}");
-    assert!(made.code.chars().all(|c| ALPHABET.contains(c)), "{made:?}");
-    assert_eq!(made.expires_in_seconds, TTL_SECONDS);
+    assert_eq!(made.code.len(), CODE_LEN, "{made:?}");
+    assert!(made.code.chars().all(|c| c.is_ascii_hexdigit()), "{made:?}");
+    assert_eq!(made.expires_in_seconds, TTL_SECONDS.min(AGENT_MAX_SECONDS));
 
     // The code is a real one: a phone (here, another app data folder) pairs with it, once.
     let phone = TempDir::new().unwrap();
@@ -59,14 +73,15 @@ async fn an_account_session_gets_a_code_that_pairs_a_device_exactly_once() {
 #[tokio::test]
 async fn generating_again_makes_a_different_code_and_the_agent_accepts_it() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
-    let dir = TempDir::new().unwrap();
-    admin(&a, &fp, dir.path(), &store).await;
 
-    let first = pairing_codes::generate(dir.path(), &store).await.unwrap();
-    let second = pairing_codes::generate(dir.path(), &store).await.unwrap();
+    let first = pairing_codes::generate(agent_dir(&a)).await.unwrap();
+    let second = pairing_codes::generate(agent_dir(&a)).await.unwrap();
     assert_ne!(first.code, second.code);
     flows::pair(
         TempDir::new().unwrap().path(),
@@ -81,8 +96,11 @@ async fn generating_again_makes_a_different_code_and_the_agent_accepts_it() {
 }
 
 #[tokio::test]
-async fn a_code_paired_session_gets_the_not_allowed_state_and_keeps_its_login() {
+async fn a_device_paired_with_a_code_does_not_limit_the_owner_and_keeps_its_own_login() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
     let dir = TempDir::new().unwrap();
@@ -90,14 +108,11 @@ async fn a_code_paired_session_gets_the_not_allowed_state_and_keeps_its_login() 
         .await
         .unwrap();
 
-    let made = pairing_codes::generate(dir.path(), &store).await.unwrap();
-    assert_eq!(made.status, "forbidden", "{made:?}");
-    assert!(
-        made.code.is_empty() && made.expires_in_seconds == 0,
-        "{made:?}"
-    );
+    // The window asks the agent as its local owner, so that device's grants do not matter.
+    let made = pairing_codes::generate(agent_dir(&a)).await.unwrap();
+    assert_eq!(made.status, "ok", "{made:?}");
 
-    // Being refused is not being signed out: the login is still there and still works.
+    // Nothing about the device's own login changed.
     let saved = flows::load_saved(dir.path(), &store).unwrap();
     assert_eq!(saved.token, ordinary.token);
     assert_eq!(
@@ -107,55 +122,93 @@ async fn a_code_paired_session_gets_the_not_allowed_state_and_keeps_its_login() 
 }
 
 #[tokio::test]
-async fn without_a_login_nothing_is_sent() {
-    let a = Agent::start(free_port());
-    let store = Offloaded::new(MemoryStore::default());
-    let dir = TempDir::new().unwrap();
-    let err = pairing_codes::generate(dir.path(), &store)
-        .await
-        .unwrap_err();
+async fn with_no_agent_running_nothing_is_sent_and_the_error_says_so() {
+    let nobody = TempDir::new().unwrap();
+    let err = pairing_codes::generate(nobody.path()).await.unwrap_err();
     assert!(
-        matches!(&err, AgentError::Local(m) if m == "not signed in"),
+        matches!(&err, AgentError::Local(m) if m == MSG_NO_SOCKET),
         "{err:?}"
-    );
-    assert!(
-        !a.devices_cli().contains("Admin"),
-        "the agent was never asked"
     );
 }
 
 #[tokio::test]
-async fn a_revoked_login_is_refused_and_dropped_so_the_window_returns_to_sign_in() {
+async fn an_agent_that_refuses_gets_the_not_allowed_state_not_an_error() {
+    let fake = FakeLocalAgent::start(|line| {
+        if line.starts_with("GET /v1/health ") {
+            Some((200, health_with(&[LOCAL_API_FEATURE])))
+        } else {
+            Some((403, r#"{"code":"FORBIDDEN","message":"no"}"#.to_string()))
+        }
+    });
+    let made = pairing_codes::generate(fake.dir()).await.unwrap();
+    assert_eq!(made.status, "forbidden", "{made:?}");
+    assert!(
+        made.code.is_empty() && made.expires_in_seconds == 0,
+        "{made:?}"
+    );
+}
+
+/// Closing the pairing dialog ends the live QR on the agent (`DELETE /pairing/qr`, FR-17): the code it showed
+/// stops pairing a device, while a code made afterwards still does.
+#[tokio::test]
+async fn closing_the_dialog_ends_the_live_qr_so_its_code_no_longer_pairs() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
-    let dir = TempDir::new().unwrap();
-    let saved = admin(&a, &fp, dir.path(), &store).await;
-    a.revoke_cli(&saved.device_id);
 
-    let err = pairing_codes::generate(dir.path(), &store)
+    let shown = pairing_codes::generate(agent_dir(&a)).await.unwrap();
+    assert_eq!(shown.status, "ok", "{shown:?}");
+    pairing_codes::close_qr(agent_dir(&a)).await.unwrap();
+    let phone = TempDir::new().unwrap();
+    let late = flows::pair(phone.path(), &a.host, &fp, &shown.code, "Phone", &store)
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::Server { status: 401, .. }),
-        "{err:?}"
+        matches!(&late, AgentError::Server { code, .. } if code == "INVALID_CODE"),
+        "{late:?}"
     );
-    let after = flows::load_saved(dir.path(), &store).unwrap();
-    assert!(after.token.is_empty(), "the dead token was dropped");
-    assert_eq!(after.host, a.host, "the pin and address are kept");
+
+    // Control: closing is about that dialog's QR, not about pairing as such.
+    let next = pairing_codes::generate(agent_dir(&a)).await.unwrap();
+    flows::pair(phone.path(), &a.host, &fp, &next.code, "Phone", &store)
+        .await
+        .expect("a code made after the close pairs");
+}
+
+/// What the close sends: a `DELETE` of `/v1/pairing/qr`, after the feature check, and nothing else.
+#[tokio::test]
+async fn the_dialog_close_sends_delete_pairing_qr_and_nothing_else() {
+    let fake = FakeLocalAgent::start(|line| {
+        if line.starts_with("GET /v1/health ") {
+            Some((200, health_with(&[LOCAL_API_FEATURE])))
+        } else {
+            Some((204, String::new()))
+        }
+    });
+    pairing_codes::close_qr(fake.dir()).await.unwrap();
+    assert_eq!(
+        fake.seen(),
+        ["GET /v1/health HTTP/1.1", "DELETE /v1/pairing/qr HTTP/1.1"]
+    );
 }
 
 #[tokio::test]
 async fn a_code_is_in_no_file_and_no_debug_output() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
     let dir = TempDir::new().unwrap();
     admin(&a, &fp, dir.path(), &store).await;
 
-    let made = pairing_codes::generate(dir.path(), &store).await.unwrap();
+    let made = pairing_codes::generate(agent_dir(&a)).await.unwrap();
     assert_eq!(made.status, "ok");
 
     let debug = format!("{made:?}");
@@ -211,20 +264,19 @@ fn every_message_of_this_feature_is_explained_and_still_in_the_app() {
 #[tokio::test]
 async fn the_lifetime_from_the_settings_is_what_the_agent_gives_the_code() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", PW);
-    let fp = capture_fingerprint(&a.host).await.unwrap();
-    let store = Offloaded::new(MemoryStore::default());
-    let dir = TempDir::new().unwrap();
-    admin(&a, &fp, dir.path(), &store).await;
 
     for (asked, got) in [
         (120, 120),
         (300, 300),
-        (600, 600),
-        (7, TTL_SECONDS),
-        (86_400, TTL_SECONDS),
+        (600, AGENT_MAX_SECONDS),
+        (7, AGENT_MAX_SECONDS),
+        (86_400, AGENT_MAX_SECONDS),
     ] {
-        let made = pairing_codes::generate_for(dir.path(), &store, asked)
+        let made = pairing_codes::generate_for(agent_dir(&a), asked)
             .await
             .unwrap();
         assert_eq!(made.status, "ok", "{made:?}");

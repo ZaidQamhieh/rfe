@@ -47,6 +47,13 @@ describe('transfer logic', () => {
     expect(isFinished(rec({ state: 'FAILED' }))).toBe(false);
   });
 
+  it('names the direction when the computer refuses a transfer', () => {
+    expect(transferErrorMessage('FORBIDDEN', 'DOWNLOAD')).toMatch(/download/);
+    expect(transferErrorMessage('READ_ONLY', 'DOWNLOAD')).toMatch(/download/);
+    expect(transferErrorMessage('FORBIDDEN', 'UPLOAD')).toMatch(/upload/);
+    expect(transferErrorMessage('FORBIDDEN')).toMatch(/not allowed/);
+  });
+
   it('explains agent and engine errors', () => {
     expect(transferErrorMessage('CONFLICT')).toMatch(/already exists/);
     expect(transferErrorMessage('READ_ONLY')).toMatch(/not allowed/);

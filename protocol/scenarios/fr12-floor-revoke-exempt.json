@@ -1,0 +1,29 @@
+{
+  "id": "fr12-floor-revoke-exempt",
+  "title": "Below a raised client floor a request is refused, and a device can still revoke itself (FR-12)",
+  "requirement": "FR-12",
+  "setup": [
+    "floor:3"
+  ],
+  "steps": [
+    {
+      "do": "call",
+      "method": "GET",
+      "path": "/status",
+      "as": "admin",
+      "expect": {
+        "status": 426,
+        "code": "CLIENT_TOO_OLD"
+      }
+    },
+    {
+      "do": "call",
+      "method": "DELETE",
+      "path": "/devices/{admin_id}",
+      "as": "admin",
+      "expect": {
+        "status": 204
+      }
+    }
+  ]
+}

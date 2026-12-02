@@ -5,8 +5,8 @@ const e = (name: string, isDir: boolean): Entry => ({ name, path: '/' + name, is
 
 describe('dual pane logic', () => {
   it('uses the agent copy on one computer and the relay between two', () => {
-    expect(copyRoute('a', 'a')).toBe('same');
-    expect(copyRoute('a', 'b')).toBe('relay');
+    expect(copyRoute('a', 'a')).toBe(true);
+    expect(copyRoute('a', 'b')).toBe(false);
   });
   it('relays only files', () => {
     const list = [e('x', false), e('d', true)];

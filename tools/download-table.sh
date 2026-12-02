@@ -4,10 +4,11 @@
 # release workflows), so they always serve the newest version and the README never needs a per-release edit. Run this
 # only when the table layout changes.
 #
-#   tools/download-table.sh [repo]        # default ZaidQamhieh/rfe
+#   tools/download-table.sh [repo]        # default RFE_GITHUB_REPO from tools/repo.env
 set -euo pipefail
 
-repo="${1:-ZaidQamhieh/rfe}"
+. "$(dirname "$0")/repo.env"
+repo="${1:-$RFE_GITHUB_REPO}"
 readme="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)/README.md"
 base="https://github.com/$repo/releases/download/downloads"
 
@@ -16,7 +17,7 @@ cell() { printf '<td align="center">%s</td>' "$1"; }
 row() { # row <platform> <cell for amd64> <cell for arm64>
   printf '<tr>\n<th align="left">%s</th>\n%s\n%s\n</tr>\n' "$1" "$(cell "$2")" "$(cell "$3")"
 }
-agent() { link "rfe-agent-$1" Agent; }
+agent() { link "rfe-$1" Agent; }
 both() { printf '%s · %s' "$(agent "$1")" "$(link "$2" Desktop)"; } # both <agent file suffix> <desktop file>
 
 table="$(

@@ -82,3 +82,17 @@ func TestMaxKeysIsAtLeastOne(t *testing.T) {
 		t.Fatal("a second key was admitted with a table of one")
 	}
 }
+
+func TestRetryAfterIsTheTimeLeftInTheWindow(t *testing.T) {
+	l := New(testOneShot, testWindow, testMaxKeys)
+	if got := l.RetryAfter("a", testStart); got != 0 {
+		t.Fatalf("unknown key RetryAfter = %v, want 0", got)
+	}
+	l.Allow("a", testStart)
+	if got := l.RetryAfter("a", testStart.Add(20*time.Second)); got != 40*time.Second {
+		t.Fatalf("RetryAfter = %v, want 40s", got)
+	}
+	if got := l.RetryAfter("a", testStart.Add(testWindow)); got != 0 {
+		t.Fatalf("RetryAfter after the window = %v, want 0", got)
+	}
+}

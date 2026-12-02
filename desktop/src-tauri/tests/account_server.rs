@@ -6,7 +6,7 @@
 mod common;
 
 use common::{free_port, Agent};
-use rfe_desktop_lib::account_server::{self, clean_name, key_fingerprint};
+use rfe_desktop_lib::account_server::{self, clean_name, key_fingerprint, ChangeTarget};
 use rfe_desktop_lib::agent_client::{capture_fingerprint, AgentError};
 use rfe_desktop_lib::flows;
 use rfe_desktop_lib::secrets::{MemoryStore, Offloaded};
@@ -88,18 +88,40 @@ async fn trusting_a_key_with_another_fingerprint_sends_nothing() {
     let dir = std::env::temp_dir().join("rfe-account-server-test-never-created");
     let store = Offloaded::new(MemoryStore::default());
     let wrong = "0f".repeat(32);
-    let e = account_server::trust(&dir, &store, "Office PC", ZERO_KEY, &wrong, "pw")
-        .await
-        .unwrap_err();
+    let e = account_server::trust(
+        &dir,
+        &store,
+        &ChangeTarget {
+            host: None,
+            agent_dir: &dir,
+        },
+        "Office PC",
+        ZERO_KEY,
+        &wrong,
+        "pw",
+    )
+    .await
+    .unwrap_err();
     assert!(e.to_string().contains(account_server::KEY_CHANGED), "{e}");
     assert!(!dir.exists(), "no session or file was touched");
 }
 
 const OWNER_PASSWORD: &str = "pw-for-account-server-test";
 
+/// A change aimed at this computer: the throwaway agent's own data folder stands for it.
+fn here(a: &Agent) -> ChangeTarget<'_> {
+    ChangeTarget {
+        host: None,
+        agent_dir: std::path::Path::new(a.dir()),
+    }
+}
+
 /// A throwaway agent with one account, and a desktop login to it as that account.
-async fn signed_in() -> (Agent, Offloaded, TempDir) {
+async fn signed_in() -> Option<(Agent, Offloaded, TempDir)> {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return None;
+    }
     a.add_user("owner", OWNER_PASSWORD);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
@@ -115,47 +137,32 @@ async fn signed_in() -> (Agent, Offloaded, TempDir) {
     )
     .await
     .unwrap();
-    (a, store, dir)
-}
-
+    Some((a, store, dir))
+} // S1 (rfe-6rgz.12): the agent takes a change to the account-server role or the trusted server only over
+  // the local socket, and its local owner needs no account password. This replaces
+  // `trusting_a_server_needs_the_account_password_and_with_it_succeeds`, which expected PASSWORD_NEEDED and
+  // WRONG_PASSWORD from the old HTTPS rule. Another computer is refused before any request: see
+  // `a_change_aimed_at_another_computer_is_refused_before_any_request` in account_server_local.rs.
 #[tokio::test]
-async fn trusting_a_server_needs_the_account_password_and_with_it_succeeds() {
+async fn this_computer_trusts_a_server_through_the_local_socket_without_a_password() {
     if !common::modern("account server controls") {
         return;
     }
-    let (_a, store, dir) = signed_in().await;
-
-    let e = account_server::trust(dir.path(), &store, "Office PC", ZERO_KEY, ZERO_FP, "")
-        .await
-        .unwrap_err();
-    assert_eq!(
-        account_server::explain(&e),
-        account_server::PASSWORD_NEEDED,
-        "{e}"
-    );
-
-    let e = account_server::trust(dir.path(), &store, "Office PC", ZERO_KEY, ZERO_FP, "not it")
-        .await
-        .unwrap_err();
-    assert_eq!(
-        account_server::explain(&e),
-        account_server::WRONG_PASSWORD,
-        "{e}"
-    );
+    let Some((a, store, dir)) = signed_in().await else {
+        return;
+    };
 
     let before = account_server::status(dir.path(), &store).await.unwrap();
-    assert!(
-        before.settings.trusted_server.is_none(),
-        "nothing was pinned by the refusals"
-    );
+    assert!(before.settings.trusted_server.is_none());
 
     let after = account_server::trust(
         dir.path(),
         &store,
+        &here(&a),
         "Office PC",
         ZERO_KEY,
         ZERO_FP,
-        OWNER_PASSWORD,
+        "",
     )
     .await
     .unwrap();
@@ -169,14 +176,17 @@ async fn turning_the_role_on_and_unpinning_need_no_password() {
     if !common::modern("account server controls") {
         return;
     }
-    let (_a, store, dir) = signed_in().await;
-    let on = account_server::set_enabled(dir.path(), &store, true)
+    let Some((a, store, dir)) = signed_in().await else {
+        return;
+    };
+    let on = account_server::set_enabled(dir.path(), &store, &here(&a), true)
         .await
         .unwrap();
     assert!(on.settings.enabled);
     account_server::trust(
         dir.path(),
         &store,
+        &here(&a),
         "Office PC",
         ZERO_KEY,
         ZERO_FP,
@@ -184,44 +194,41 @@ async fn turning_the_role_on_and_unpinning_need_no_password() {
     )
     .await
     .unwrap();
-    let off = account_server::untrust(dir.path(), &store).await.unwrap();
+    let off = account_server::untrust(dir.path(), &store, &here(&a))
+        .await
+        .unwrap();
     assert!(off.settings.trusted_server.is_none());
 }
-
+// S1 (rfe-6rgz.12): this replaces `too_many_wrong_passwords_are_refused_in_words_even_for_the_right_one`.
+// A change for this computer goes over the local socket, which checks no account password, so there is no
+// failed-password budget to spend: wrong passwords are ignored and never end in a 429.
 #[tokio::test]
-async fn too_many_wrong_passwords_are_refused_in_words_even_for_the_right_one() {
+async fn a_change_for_this_computer_checks_no_password_so_it_is_never_rate_limited() {
     if !common::modern("account server controls") {
         return;
     }
-    let (_a, store, dir) = signed_in().await;
-    let mut refused = None;
+    let Some((a, store, dir)) = signed_in().await else {
+        return;
+    };
     for _ in 0..40 {
-        let e = account_server::trust(dir.path(), &store, "Office PC", ZERO_KEY, ZERO_FP, "wrong")
-            .await
-            .unwrap_err();
-        if let AgentError::Server { status: 429, .. } = e {
-            refused = Some(e);
-            break;
-        }
+        let status = account_server::trust(
+            dir.path(),
+            &store,
+            &here(&a),
+            "Office PC",
+            ZERO_KEY,
+            ZERO_FP,
+            "wrong",
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            status
+                .settings
+                .trusted_server
+                .expect("pinned")
+                .key_fingerprint,
+            ZERO_FP
+        );
     }
-    let e = refused.expect("the agent stops checking passwords after a few wrong ones");
-    assert_eq!(
-        account_server::explain(&e),
-        account_server::TOO_MANY_PASSWORDS
-    );
-    let e = account_server::trust(
-        dir.path(),
-        &store,
-        "Office PC",
-        ZERO_KEY,
-        ZERO_FP,
-        OWNER_PASSWORD,
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(
-        account_server::explain(&e),
-        account_server::TOO_MANY_PASSWORDS,
-        "{e}"
-    );
 }

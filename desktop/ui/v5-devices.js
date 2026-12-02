@@ -1,8 +1,7 @@
 /* RFE v5 - the "Devices on this computer" section of the Computers page, and the History page (the v5 mockup's list + right panel), drawn over the existing logic.
    Nothing here talks to a computer by itself: the lists come from the data the app already loads (A.X.devices, A.X.inbox,
    A.X.audit, E.history), and every action goes through the existing handlers (data-fx="dev.approve|0", "dev.deny|0",
-   "dev.revoke|id", "dev.remove|id", "hist.audit"; A.bindGrants for the permission switches; A.pairDialog to pair a phone).
-   It is used only while the window wears the v5 wrapper (class "d5" on #app); otherwise the old pages stay. */
+   "dev.revoke|id", "dev.remove|id", "hist.audit"; A.bindGrants for the permission switches; A.pairDialog to pair a phone). */
 rfeModule('v5-devices', ['fpages'], function () {
   'use strict';
   const A = window.A; if (!A) return;
@@ -15,10 +14,9 @@ rfeModule('v5-devices', ['fpages'], function () {
   const T = (A.v5Devices = { sel: null, hsel: null, open: null, focus: false, f: { q: '', Kind: 'Kind', When: 'When', Computer: 'Computer', Device: 'Device', Outcome: 'Outcome' } });
   const two = (n) => String(n).padStart(2, '0');
 
-  T.on = A.v5on; /* true while the v5 wrapper is on the window (v5-shell.js) */
   const hostName = (h) => (h ? A.hostName(h) : '');
   const devIcon = (d) => (/desktop|laptop|windows|linux|mac|thinkpad|book/i.test(d.name) && !/phone|pixel|galaxy|tab/i.test(d.name) ? 'laptop' : 'phone');
-  const em = A.v5em; /* a mockup colour picture, n pixels wide (v5-shell.js) */
+  const em = A.v5em; /* a mockup colour picture, n pixels wide */
   const devPic = (d, n) => em(devIcon(d) === 'laptop' ? 'laptop' : 'mobile_phone', n);
   const isOnline = E.isOnline;
   /* "09:01" for today, "Tue" within the last week, else "12 Oct". */
@@ -43,7 +41,6 @@ rfeModule('v5-devices', ['fpages'], function () {
 
   /* True when the right panel has something to show for the current view (the layout in pages.js asks this). */
   T.rail = () => {
-    if (!T.on()) return false;
     if (st.view === 'history') return !!(E.servers.length && E.history.length);
     return false;
   };
@@ -62,7 +59,7 @@ rfeModule('v5-devices', ['fpages'], function () {
     return '<div class="rail cdd" id="v5rail">' + devPic(d, 40) + '<h2><span class="dnt">' + esc(d.name) + '</span>' + (d.current ? ' <em class="k-pill">This app</em>' : '') + '</h2><p class="k-sub">' + how + ' · seen ' + (isOnline(d) ? 'now' : d.last ? F.rel(d.last) : 'never') + '</p>' +
       (a || d.revoked ? '' : '<p class="k-note">' + ic('info', { size: 14 }) + 'What it may do needs the owner sign-in.</p>') +
       '<div class="k-perms" data-v5perms>' + rows + '</div>' +
-      '<div class="b-fl v5-lim"><small>Only this folder (leave blank for every shared folder)</small><span class="b-f">' + ic('folder', { size: 16 }) + '<input data-v5lim readonly value="' + esc(a && a.jailRoot || '') + '" placeholder="Every shared folder" aria-label="Only this folder" title="Pick the folder with Choose folder" spellcheck="false"' + (off ? ' disabled' : '') + '></span><span class="k-row">' + btn('Choose folder…', 'folder', 'sm', 'data-v5limpick' + (off ? ' disabled' : '')) + (a && a.jailRoot ? btn('No limit', '', 'ghost sm', 'data-v5limclear' + (off ? ' disabled' : '')) : '') + '</span><span class="err" data-v5err role="alert"></span></div>' +
+      '<div class="b-fl v5-lim"><small>Only this folder (leave blank for every shared folder)</small><span class="b-f">' + ic('folder', { size: 16 }) + '<input data-v5lim readonly value="' + esc(a && a.jailRoot || '') + '" placeholder="Every shared folder" aria-label="Only this folder" title="Pick the folder with Choose folder" spellcheck="false"' + (off ? ' disabled' : '') + '></span><span class="k-row">' + btn('Choose folder…', 'folder', 'sm', 'data-v5limpick' + (off ? ' disabled' : '')) + (a && a.jailRoot ? btn('No limit', '', 'ghost sm', 'data-v5limclear' + (off ? ' disabled' : '')) : '') + '</span><span class="err" data-v5err role="alert">' + esc(T.limErr && T.limErr[T.limKey(d)] && T.limErr[T.limKey(d)].root === (a && a.jailRoot || '') ? T.limErr[T.limKey(d)].msg : '') + '</span></div>' +
       '<div class="k-dact">' + btn('What it did', 'history', '', 'data-fx="hist.audit"') + btn(d.revoked ? 'Remove from list…' : 'Remove access…', 'trash', 'warn', 'data-fx="' + (d.revoked ? 'dev.remove' : 'dev.revoke') + '|' + esc(d.id) + '"') + '</div>' +
       tech([['Address', d.addr], ['Version', d.ver], ['Device id', d.id]]) + '</div>';
   }
@@ -72,11 +69,11 @@ rfeModule('v5-devices', ['fpages'], function () {
     const left = (q) => (typeof q.expiresInSeconds === 'number' ? Math.floor(Math.max(0, q.expiresInSeconds) / 60) + ':' + String(Math.max(0, q.expiresInSeconds) % 60).padStart(2, '0') : Number(q.ageSeconds) < 10 ? 'just now' : (Number(q.ageSeconds) || 0) + ' s ago');
     const denied = X.inboxDenied && X.inboxDenied.has(s.id);
     const errored = !!(X.inboxErr && X.inboxErr.size);
-    const rows = reqs.map((q, i) => '<tr><td><div class="b-rqd prw">' + em('mobile_phone', 24) + '<div><b>' + esc(q.label) + '</b><small>' + (q.replaces ? 'Replace <b>' + esc(q.replaces) + '</b>, access starts over' : 'See files on ' + esc(s.name)) + '</small></div></div></td><td class="mono b-rqn prc" title="The number on ' + esc(q.label) + '">' + esc(q.matchCode) + '</td><td class="b-rqt prl">' + left(q) + '</td><td class="b-rqa pra">' + btn('Allow…', 'check', 'pri sm', 'data-fx="dev.approve|' + i + '"') + btn('Refuse', 'x', 'warn sm','data-fx="dev.deny|' + i + '"') + '</td></tr>').join('');
+    const rows = reqs.map((q, i) => '<tr><td><div class="b-rqd prw">' + em('mobile_phone', 24) + '<div><b>' + esc(q.label) + '</b><small>' + (q.replaces ? 'Replace <b>' + esc(q.replaces) + '</b>, access starts over' : 'See files on ' + esc(s.name)) + '</small></div></div></td><td class="b-rqt prl">' + left(q) + '</td><td class="b-rqa pra">' + btn('Allow…', 'check', 'pri sm', 'data-fx="dev.approve|' + i + '"') + btn('Refuse', 'x', 'warn sm','data-fx="dev.deny|' + i + '"') + '</td></tr>').join('');
     const fold = reqs.length ? A.v5tech(reqs.map((q) => [q.label, q.address || 'address unknown']), '', false, 'prd') : '';
-    const note = denied ? 'This login cannot answer pairing requests. Sign in with the account, or answer on the PC.' : reqs.length >= 3 ? 'The PC holds at most 3 waiting requests. Answer one to let the next device ask.' : 'Allow a device only if it shows the same number.';
+    const note = denied ? 'This login cannot answer pairing requests. Sign in with the account, or answer on the PC.' : reqs.length >= 3 ? 'The PC holds at most 3 waiting requests. Answer one to let the next device ask.' : 'To allow a device, type the code it shows.';
     return '<section class="k-card prq"><div class="k-ch"><h2>Asking to join <span class="k-count">' + reqs.length + '</span></h2></div>' +
-      (reqs.length ? '<table class="b-rq prt"><thead><tr><th>Device</th><th>Number</th><th>Time left</th><th><span class="prs srOnly">Actions</span></th></tr></thead><tbody>' + rows + '</tbody></table>' : denied || errored ? '' /* a login that cannot answer, or a look that failed, cannot tell whether anyone is asking: only the note below */ : '<div class="b-rqe"><b>Nobody is asking to join</b><small>When a phone or computer scans your code, it shows up here with a number to check.</small></div>') +
+      (reqs.length ? '<table class="b-rq prt"><thead><tr><th>Device</th><th>Time left</th><th><span class="prs srOnly">Actions</span></th></tr></thead><tbody>' + rows + '</tbody></table>' : denied || errored ? '' /* a login that cannot answer, or a look that failed, cannot tell whether anyone is asking: only the note below */ : '<div class="b-rqe"><b>Nobody is asking to join</b><small>When a phone or computer scans your code, it shows up here; allow it by typing the code it shows.</small></div>') +
       A.inboxErrHtml(btn('Try again', 'refresh', 'sm', 'data-fx="inbox.retry"')) + '<p class="k-note prn">' + ic('info', { size: 14 }) + note + '</p>' + fold + '</section>';
   }
 
@@ -93,7 +90,7 @@ rfeModule('v5-devices', ['fpages'], function () {
   };
   /* The section for computer cur: its devices when it is online (pairing is pointed at it first), else a note that says why there are none. */
   T.sectionFor = (cur) => {
-    if (!T.on() || !cur) return '';
+    if (!cur) return '';
     if (cur.state !== 'online') return '<section class="k-card cdv off"><div class="k-ch"><h2>Devices on ' + esc(cur.name) + '</h2></div><p class="k-note">' + ic('info', { size: 14 }) + 'Connect this computer to see the phones paired with it.</p></section>';
     /* Pairing is pointed at cur only when the shown computer changed, or the pairing server in use is no longer valid
        (pairServer fell back to another one); a computer picked in the pairing dialog is otherwise left alone. */
@@ -106,7 +103,7 @@ rfeModule('v5-devices', ['fpages'], function () {
   /* Reads the lists the section shows when they are stale (devices and security events) and makes sure a pairing code is ready;
      a folded section reads nothing, so a visit to Computers costs no extra requests. */
   T.loads = () => {
-    const s = A.pairServer(); if (!s || !T.on() || !T.isOpen()) return;
+    const s = A.pairServer(); if (!s || !T.isOpen()) return;
     if (E.now() - X.devAt > A.T.stale && !X.devBusy) A.loadDevices();
     if (E.now() - X.auditAt > A.T.stale) A.loadAudit();
     A.ensureCode();
@@ -176,8 +173,8 @@ rfeModule('v5-devices', ['fpages'], function () {
     T.cur = cur;
   };
 
-  /* True when the view is one this file draws and the wrapper is on. */
-  T.owns = (v) => T.on() && (v === 'servers' || v === 'history');
+  /* True when the view is one this file draws. */
+  T.owns = (v) => v === 'servers' || v === 'history';
 
   /* ---------------- actions (clicks and filter changes) ---------------- */
   const redraw = () => (st.view === 'history' ? T.history() : T.devices());
@@ -212,6 +209,14 @@ rfeModule('v5-devices', ['fpages'], function () {
   /* The folder to limit a device to, from the answer of the system's folder dialog: the path as chosen (the root is fine), or null
      when the person cancelled or the answer is not a usable path. */
   T.limitFromPick = (picked) => (typeof picked === 'string' && picked.trim() ? picked.trim() : null);
+  /* A refusal shown for a device is forgotten when the person goes to another page (it would come back as a stale alert on return). */
+  T.limKey = (d) => { const s = A.pairServer(); return (s ? s.id : '') + ':' + d.id; };
+  A.beforeGo.push((v) => {
+    if ((v === 'devices' || v === 'computers' ? 'servers' : v) === st.view) return;
+    T.limErr = null;
+    /* a save still in flight must not bring its refusal back after the person has left */
+    for (const k of Object.keys(T.limSeq || {})) T.limSeq[k]++;
+  });
   /* Opens the system's folder dialog (on this computer) and, only if a folder was chosen, saves it as the shown device's folder limit. */
   function pickLimit() {
     const d = selDev(); if (!d) return;
@@ -221,11 +226,16 @@ rfeModule('v5-devices', ['fpages'], function () {
   }
   /* Saves the folder limit of the shown device ('' removes it) and shows the agent's reason in the panel when it refuses. */
   function setLimit(v) {
-    const d = selDev(), s = A.pairServer(); if (!d || !s) return; const err = $('[data-v5err]', $('#stage'));
-    if (v === (d.a && d.a.jailRoot || '')) return; if (err) err.textContent = '';
+    const d = selDev(), s = A.pairServer(); if (!d || !s) return;
+    if (v === (d.a && d.a.jailRoot || '')) return;
+    /* Kept on T as well as in the page: a refresh rebuilds the panel. */
+    const was = (d.a && d.a.jailRoot) || '', key = T.limKey(d), seq = T.limSeq || (T.limSeq = {}), mine = (seq[key] = (seq[key] || 0) + 1);
+    /* An answer to an older save is ignored; the message is shown only while the limit is still the one it was refused against. */
+    const say = (msg) => { if (mine !== seq[key]) return; (T.limErr || (T.limErr = {}))[key] = msg ? { msg, root: was } : null; const cur = selDev(), err = $('[data-v5err]', $('#stage')); if (err && cur && cur.id === d.id) err.textContent = msg; };
+    say('');
     E.call('set_device_access', { host: s.id, id: d.id, patch: { jailRoot: v }, confirmSelf: !!d.current })
-      .then(() => { A.snack(v ? d.name + ' is limited to ' + v : d.name + ' has no folder limit'); A.loadDevices(); })
-      .catch((x) => { if (err) err.textContent = (x && x.message) || String(x); A.snack((x && x.message) || String(x), { error: true }); });
+      .then(() => { say(''); A.snack(v ? d.name + ' is limited to ' + v : d.name + ' has no folder limit'); A.loadDevices(); })
+      .catch((x) => { const msg = (x && x.message) || String(x); say(msg); A.snack(msg, { error: true }); });
   }
   document.addEventListener('input', (e) => {
     const f = e.target.closest && e.target.closest('[data-v5f="q"]'); if (!f || !T.owns(st.view)) return;
@@ -236,9 +246,8 @@ rfeModule('v5-devices', ['fpages'], function () {
     T.f[f.dataset.v5f] = f.dataset.v5f === 'Kind' ? f.value.split(' · ')[0] : f.value; T.history(); /* the Kind option text carries a count that changes; keep only the kind */
   });
 
-  /* The Devices page keeps its old name: when the wrapper is on, the v5 page is drawn instead of the old one. */
-  const old = A.pageDevices;
-  A.pageDevices = () => { if (T.on()) { const a = document.activeElement; const key = a && a.closest ? (a.closest('[data-v5pick]') ? 'pick' : '') : ''; T.devices(); if (key) { const n = $('.ro.sel', $('#stage')); if (n) n.focus({ preventScroll: true }); } } else old(); };
+  /* Redraws the Devices page and keeps focus on the picked row. */
+  A.pageDevices = () => { const a = document.activeElement; const key = a && a.closest ? (a.closest('[data-v5pick]') ? 'pick' : '') : ''; T.devices(); if (key) { const n = $('.ro.sel', $('#stage')); if (n) n.focus({ preventScroll: true }); } };
   /* The open/closed choice of the devices section is kept across redraws (it opens by itself only while a phone is asking). */
   $('#stage').addEventListener('toggle', (e) => {
     const n = e.target; if (!n.matches || !n.matches('[data-cdv]')) return;

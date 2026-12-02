@@ -1,7 +1,7 @@
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { Check, Music, Pause, Play, Settings, Video as VideoIcon } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import type { Entry, Health } from '../../../core/api/models';
@@ -12,7 +12,7 @@ import { useScheme } from '../../../design/theme';
 import { FontFamily, Radii, Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
 import { clientForHost } from '../../../services';
-import { hashKey } from '../../explorer/thumbnails';
+import { hashKey } from '../../../core/hash';
 import { humanizeError } from '../../../core/humanizeError';
 import { ignoreError } from '../../../core/log';
 import { fullscreenOrientationFor, type VideoSize } from '../fullscreenOrientation';
@@ -47,6 +47,8 @@ function VideoStream({ host, entry }: { host: Host; entry: Entry }) {
   const [attempt, setAttempt] = useState(0);
   const [quality, setQuality] = useState<VideoQualityChoice>('original');
   const [startAt, setStartAt] = useState(0);
+  // Mirrors startAt for the load effect, which reads it without depending on it.
+  const startAtRef = useRef(0);
   const [health, setHealth] = useState<Pick<Health, 'features'> | null>(null);
 
   // The quality menu depends on what the agent advertises; a failed reading leaves only Original.
@@ -63,18 +65,25 @@ function VideoStream({ host, entry }: { host: Host; entry: Entry }) {
     };
   }, [host]);
 
-  // Back to the direct source at `position`, telling the viewer why.
-  const fallBackToOriginal = (error: unknown, position: number | undefined) => {
-    toast.error(t('qualityFellBack', { reason: transcodeErrorMessage(error) }));
-    setStartAt(resumePosition(position));
+  // Loads `next` from `position`: the source is reset and playback resumes there.
+  const switchSource = useCallback((next: VideoQualityChoice, position: number | undefined) => {
+    const resume = resumePosition(position);
+    startAtRef.current = resume;
+    setStartAt(resume);
     setSrc(null);
-    setQuality('original');
-  };
+    setQuality(next);
+  }, []);
+  // Back to the direct source at `position`, telling the viewer why.
+  const fallBackToOriginal = useCallback(
+    (error: unknown, position: number | undefined) => {
+      toast.error(t('qualityFellBack', { reason: transcodeErrorMessage(error) }));
+      switchSource('original', position);
+    },
+    [toast, switchSource],
+  );
   const pickQuality = (choice: VideoQualityChoice, position: number | undefined) => {
     if (choice === quality) return;
-    setStartAt(resumePosition(position));
-    setSrc(null);
-    setQuality(choice);
+    switchSource(choice, position);
   };
 
   useEffect(() => {
@@ -89,16 +98,14 @@ function VideoStream({ host, entry }: { host: Host; entry: Entry }) {
       (error) => {
         if (!live) return;
         if (quality === 'original') setSrc({ error });
-        else fallBackToOriginal(error, startAt);
+        else fallBackToOriginal(error, startAtRef.current);
       },
     );
     return () => {
       live = false;
       lease.release();
     };
-    // fallBackToOriginal and startAt are read only when the lease fails for the quality this effect started with.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [host, entry.path, attempt, quality]);
+  }, [host, entry.path, attempt, quality, fallBackToOriginal]);
 
   if (src === null) return <PreviewLoading onDark message={t('preparingVideo')} />;
   if ('error' in src) {

@@ -1,32 +1,43 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { FolderOpen, MoreVertical, RotateCw, Trash2 } from 'lucide-react-native';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useStore } from 'zustand';
 
 import { humanizeError } from '../../core/humanizeError';
 import { ignoreError } from '../../core/log';
-import type { Host } from '../../core/models/host';
+import { hostDisplayName, type Host } from '../../core/models/host';
 import { transfers, type TransferRecord } from '../../core/native';
+import { connectivityOf, reachabilityStore, type HostSnapshot } from '../../core/reachability';
 import { AppBarIconButton, Button, DuoIcon, Text, useDialogs, useToast } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { ExplainerText, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { hostStore } from '../../services';
-import { restartAutoRetry } from './useAutoRetry';
+import { hasAutoRetryLeft, restartAutoRetry } from './useAutoRetry';
 import { NameClashRow } from './NameClashRow';
+import { PendingChangesSection } from './PendingChangesSection';
+import { pendingChanges } from './pendingStore';
 import { SpeedTracker } from './speedTracker';
 import { BackupSummaryRow, FinishedRow, MovingRow } from './TransferRows';
 import { forgetTransfers } from './forgetTransfers';
-import { applyTransferUpdate, markRetrying, mergeSnapshot, retryableFailures } from './transferLogic';
-import { pauseAllTarget, sectionTransfers, splitBackupDone } from './transferSections';
+import { applyTransferUpdate, isWaitingForComputer, markRetrying, mergeSnapshot, retryableFailures } from './transferLogic';
+import { pauseAllTarget, sectionTransfers, splitAwaitingComputer, splitBackupDone } from './transferSections';
 
 type Tone = 'wait' | 'stop' | 'plain';
+type Section = 'waiting' | 'moving' | 'awaiting' | 'failed' | 'done';
 type Item =
   | { kind: 'head'; key: string; title: string; tone: Tone; clear?: TransferRecord[] }
-  | { kind: 'row'; key: string; section: 'waiting' | 'moving' | 'failed' | 'done'; r: TransferRecord }
+  | { kind: 'row'; key: string; section: Section; r: TransferRecord }
   | { kind: 'backup'; key: string; count: number };
+
+/** The ids of the computers whose last check got an answer, as one string so a screen redraws only when that set changes. */
+const answeringHosts = (all: Readonly<Record<string, HostSnapshot>>) =>
+  Object.keys(all)
+    .filter((id) => !['unknown', 'offline'].includes(connectivityOf(all[id])))
+    .join('\n');
 
 /** `.sec`: a 14/500 sentence-case label; amber when something waits for the owner, red when it failed. */
 function SectionHead({ title, tone, trailing }: { title: string; tone: Tone; trailing?: ReactNode }) {
@@ -57,8 +68,9 @@ function EmptyMoves() {
 }
 
 /**
- * Every transfer the native engine knows, as flat rows in four groups: waiting for the owner (a name clash, with a
- * this-one-or-that-one compare), moving now, couldn't finish, and done. The engine and its queue are untouched.
+ * Every transfer the native engine knows, as flat rows in five groups: waiting for the owner (a name clash, with a
+ * this-one-or-that-one compare), moving now, waiting for its computer, couldn't finish, and done. The engine and its
+ * queue are untouched.
  */
 export function TransfersScreen() {
   const router = useRouter();
@@ -68,14 +80,21 @@ export function TransfersScreen() {
   const toast = useToast();
   const [items, setItems] = useState<TransferRecord[] | null>(null);
   const [speeds, setSpeeds] = useState<Record<string, number>>({});
-  const [hosts, setHosts] = useState<Host[]>([]);
+  // Null until the first read, so no computer counts as forgotten before the list is known.
+  const [hosts, setHosts] = useState<Host[] | null>(null);
+
+  // Read again on every visit: a computer may have been paired or forgotten on another screen meanwhile.
+  useFocusEffect(
+    useCallback(() => {
+      void hostStore.listHosts().then(setHosts).catch(ignoreError('transfers: hosts'));
+    }, []),
+  );
 
   useEffect(() => {
     let live = true;
     const tracker = new SpeedTracker();
     // Events can arrive before the list answers: the snapshot must not overwrite them.
     void transfers.list().then((l) => live && setItems((cur) => mergeSnapshot(l, cur))).catch(ignoreError('transfers: list'));
-    void hostStore.listHosts().then((hs) => live && setHosts(hs)).catch(ignoreError('transfers: hosts'));
     const off = transfers.subscribe((r) => {
       const speed = tracker.sample(r.id, r.received, r.state === 'RUNNING');
       setSpeeds((cur) => {
@@ -102,12 +121,19 @@ export function TransfersScreen() {
     transfers.resume(id).catch(() => transfers.list().then((l) => setItems(l)).catch(ignoreError('transfers: list')));
   };
 
-  const sections = useMemo(() => sectionTransfers(items ?? []), [items]);
+  const answering = useStore(reachabilityStore, answeringHosts);
+  const sections = useMemo(() => {
+    const all = sectionTransfers(items ?? []);
+    const up = new Set(answering.split('\n'));
+    const paired = (id: string) => hosts === null || hosts.some((h) => h.id === id);
+    return { ...all, ...splitAwaitingComputer(all.failed, (r) => paired(r.hostId) && isWaitingForComputer(r, up.has(r.hostId), hasAutoRetryLeft(r.id))) };
+  }, [items, answering, hosts]);
+  const hasChanges = useStore(pendingChanges.store, (s) => s.changes.length > 0);
   const pauseAll = pauseAllTarget(sections.moving);
-  const hostById = useMemo(() => new Map(hosts.map((h) => [h.id, h])), [hosts]);
+  const hostById = useMemo(() => new Map((hosts ?? []).map((h) => [h.id, h])), [hosts]);
   const nameOf = (id: string) => {
     const h = hostById.get(id);
-    return h ? h.label || h.address : undefined;
+    return h ? hostDisplayName(h) : undefined;
   };
 
   const forget = async (rs: TransferRecord[]) => {
@@ -117,13 +143,14 @@ export function TransfersScreen() {
 
   const data = useMemo<Item[]>(() => {
     const out: Item[] = [];
-    const add = (section: 'waiting' | 'moving' | 'failed' | 'done', title: string, tone: Tone, rows: TransferRecord[], clear?: TransferRecord[]) => {
+    const add = (section: Section, title: string, tone: Tone, rows: TransferRecord[], clear?: TransferRecord[]) => {
       if (rows.length === 0) return;
       out.push({ kind: 'head', key: `h-${section}`, title, tone, clear });
       for (const r of rows) out.push({ kind: 'row', key: r.id, section, r });
     };
     add('waiting', t('trWaiting'), 'wait', sections.waiting);
     add('moving', t('trMoving'), 'plain', sections.moving);
+    add('awaiting', t('trWaitingForComputer'), 'wait', sections.awaiting);
     add('failed', t('trFailed'), 'stop', sections.failed);
     if (sections.done.length > 0) {
       const finished = splitBackupDone(sections.done);
@@ -136,7 +163,7 @@ export function TransfersScreen() {
 
   const more = async () => {
     const options: { value: string; label: string; icon: ReactNode }[] = [];
-    const retryable = retryableFailures(sections.failed);
+    const retryable = retryableFailures([...sections.awaiting, ...sections.failed]);
     if (retryable.length > 0) options.push({ value: 'retryAll', label: t('retryAllFailed', { count: retryable.length }), icon: <RotateCw size={20} color={c.onSurface} /> });
     if (sections.done.length > 0) options.push({ value: 'clear', label: t('trClearCompleted'), icon: <Trash2 size={20} color={c.onSurface} /> });
     if (sections.failed.length > 0) options.push({ value: 'clearFailed', label: t('trClearFailed'), icon: <Trash2 size={20} color={c.onSurface} /> });
@@ -166,12 +193,13 @@ export function TransfersScreen() {
           <DuoIcon icon={MoreVertical} size={24} />
         </AppBarIconButton>
       </View>
-      {items === null ? null : items.length === 0 ? (
+      {items === null ? null : items.length === 0 && !hasChanges ? (
         <EmptyMoves />
       ) : (
         <FlatList
           data={data}
           keyExtractor={(i) => i.key}
+          ListHeaderComponent={<PendingChangesSection nameOf={nameOf} />}
           contentContainerStyle={{ paddingBottom: Spacing.lg }}
           renderItem={({ item }) => {
             if (item.kind === 'head')
@@ -180,7 +208,7 @@ export function TransfersScreen() {
             const r = item.r;
             if (item.section === 'waiting') return <NameClashRow r={r} host={hostById.get(r.hostId)} />;
             if (item.section === 'moving') return <MovingRow r={r} hostName={nameOf(r.hostId)} speed={speeds[r.id]} />;
-            return <FinishedRow r={r} hostName={nameOf(r.hostId)} onForget={() => void forget([r])} onRetry={() => retryNow(r.id)} />;
+            return <FinishedRow r={r} awaiting={item.section === 'awaiting'} hostName={nameOf(r.hostId)} onForget={() => void forget([r])} onRetry={() => retryNow(r.id)} />;
           }}
         />
       )}

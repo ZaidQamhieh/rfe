@@ -1,25 +1,15 @@
 import { Check, Plus, Power } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { sendWakeOnLan } from '../../core/native';
-import { sleep } from '../../core/sleep';
+import { useWaking, wakeHost } from './useWorkspaces';
 import type { Host } from '../../core/models/host';
 import { BottomSheet, Button, DuoIcon, Emoji, Row, SheetHead, SheetScroll, useToast } from '../../design/components';
 import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
-import { clientForHost } from '../../services';
 import { pairAgainAddress, switcherRowState } from './switcherLogic';
 import { useHostStatus } from './useHostStatus';
-import { wakeThenOpen } from './wakeThenOpen';
 import { Spacing } from '../../design/tokens';
 import { useAppDensity } from '../../state/density';
-
-/** How long a Wake waits for the computer to answer, and how often it asks. */
-const WAKE_TIMEOUT_MS = 90_000;
-const WAKE_POLL_MS = 3_000;
-/** One quick "are you there" check while waiting for a wake. */
-const WAKE_PING_MS = 3_000;
 
 /**
  * One computer in the switcher: its picture (grey when asleep or unreachable), name, a plain state phrase and, when it
@@ -31,41 +21,11 @@ function SwitcherRow({ host, selected, onSelect, onReview, onPair, onChanged }: 
   const toast = useToast();
   const st = useHostStatus(host, onChanged);
   const state = switcherRowState(st, host);
-  const [waking, setWaking] = useState(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  // Sends the magic packet, then waits for the computer to answer; the row refreshes its state when it does.
-  const wake = async () => {
-    setWaking(true);
-    try {
-      const result = await wakeThenOpen({
-        mac: host.macAddress,
-        isUp: () => clientForHost(host, false, WAKE_PING_MS).then((cl) => cl.health()).then(() => true, () => false),
-        wake: (mac) => sendWakeOnLan(mac).catch(() => false),
-        sleep,
-        now: Date.now,
-        timeoutMs: WAKE_TIMEOUT_MS,
-        intervalMs: WAKE_POLL_MS,
-        isCancelled: () => !mounted.current,
-        onWaking: () => toast.info(t('wakingHost', { hostname: host.label })),
-      });
-      if (result === 'timeout') toast.error(t('switcherWakeTimedOut', { hostname: host.label }));
-      else if (result === 'send-failed' || result === 'cannot-wake') toast.error(t('wolPacketFailed'));
-      if (mounted.current) st.refresh();
-    } finally {
-      if (mounted.current) setWaking(false);
-    }
-  };
+  const waking = useWaking(host.id);
 
   const trailing =
     state.action === 'wake' ? (
-      <Button size="s" kind="neutral" label={t('switcherWake')} busy={waking} renderIcon={(k) => <Power size={18} color={k} />} onPress={() => void wake()} />
+      <Button size="s" kind="neutral" label={t('switcherWake')} busy={waking} renderIcon={(k) => <Power size={18} color={k} />} onPress={() => void wakeHost(host, toast)} />
     ) : state.action === 'review' ? (
       <Button size="s" kind="neutral" label={t('switcherReview')} onPress={onReview} />
     ) : state.action === 'pair' ? (

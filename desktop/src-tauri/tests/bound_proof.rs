@@ -27,6 +27,9 @@ async fn advertises_v2(raw: &Raw) -> bool {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_proof_made_for_another_agent_is_refused_and_one_for_this_agent_is_accepted() {
     let agent = Agent::start(free_port());
+    if agent.skip_without_local_socket() {
+        return;
+    }
     agent.add_user("owner", PW);
     let raw = Raw::new(&agent.host);
     if !advertises_v2(&raw).await {
@@ -57,6 +60,8 @@ async fn a_proof_made_for_another_agent_is_refused_and_one_for_this_agent_is_acc
         "a proof for another certificate must be refused: {e:?}"
     );
 
+    // The same account is checked at most once every 2 s (FR-20 gate), so the right proof waits its turn.
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     // The same request with this agent's own fingerprint signs in.
     let n = raw.nonce().await;
     let mine = agent.status_fingerprint();
@@ -73,6 +78,9 @@ async fn a_proof_made_for_another_agent_is_refused_and_one_for_this_agent_is_acc
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_without_the_bound_proof_is_refused_before_a_password_is_sent() {
     let agent = Agent::start(free_port());
+    if agent.skip_without_local_socket() {
+        return;
+    }
     agent.add_user("owner", PW);
     let raw = Raw::new(&agent.host);
     if advertises_v2(&raw).await {

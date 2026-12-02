@@ -1,15 +1,13 @@
 /* RFE v5 - the Computers page, the "Add a computer" first step and the "PC changed" dialog (the v5 mockup's markup),
    drawn over the existing logic: the engine's computers (E.servers), E.connect/E.retryNow, A.diagnose, A.rootsDialog,
    the trust question (A.trustDialog: the key check stays, nothing here trusts or pins a key), E.forget.
-   Everything technical (address, port, key, raw errors) sits in a closed "Technical details" fold.
-   It is used only while the window wears the v5 wrapper (class "d5" on #app); otherwise the old pages stay. */
+   Everything technical (address, port, key, raw errors) sits in a closed "Technical details" fold. */
 rfeModule('v5-computers', ['fx6'], function () {
   'use strict';
   const A = window.A, E = A.E, $ = A.$, esc = A.esc, ic = A.ic;
   const T = (A.v5Computers = { pick: null });
 
-  T.on = A.v5on; /* true while the v5 wrapper is on the window (v5-shell.js) */
-  const em = A.v5em; /* a mockup colour picture, n pixels wide (v5-shell.js) */
+  const em = A.v5em; /* a mockup colour picture, n pixels wide */
   const pic = (s, n) => em(s && /^(Windows|macOS|Darwin)/i.test(s.os || '') ? 'laptop' : 'desktop_computer', n);
   const dot = (k) => '<i class="k-dot ' + k + '"></i>';
   /* A mockup button; `a` is the data-pa action the page handles. */
@@ -75,9 +73,7 @@ rfeModule('v5-computers', ['fx6'], function () {
 
   /* "Changed lately": the files moved to or from a computer by this app, in the mockup's list (Engine.recentFiles, the same
      source as the old dialog, never a scan of the computer's disk); choosing a row opens that file or folder in Files. */
-  const oldRecent = A.recentOnServer;
   A.recentOnServer = (id) => {
-    if (!T.on()) return oldRecent(id);
     const s = E.server(id); if (!s || s.state !== 'online') { A.snack('Connect to a computer first.', { error: true }); return; }
     Promise.resolve(E.recentFiles(id, { limit: 40 })).then((list) => {
       const rows = list.map((e, i) => '<div class="k-lrow b-rc" role="button" tabindex="0" data-ri="' + i + '">' + ic(e.isDir ? 'folder' : 'file', { size: 18 }) + '<span><b>' + esc(e.name) + '</b><small class="mut">in ' + esc(String(e.path || '').replace(/[\\/][^\\/]*$/, '') || '/') + '</small></span><span class="t2">' + (e.modified ? esc(A.fx.rel(Date.parse(e.modified))) : '') + '</span></div>').join('');
@@ -87,9 +83,8 @@ rfeModule('v5-computers', ['fx6'], function () {
     }).catch((e) => A.snack(e.message, { error: true }));
   };
 
-  /* One message of the key check says "fingerprints"; in the v5 window it uses the plain word. */
-  const snack0 = A.snack;
-  A.snack = (m, o) => snack0(T.on() && m === 'Tick the box to confirm you compared the fingerprints.' ? 'Tick the box to confirm it matches.' : m, o);
+  /* The key check's "compared the fingerprints" message is shown as "it matches". */
+  A.snackHooks.push((m) => (m === 'Tick the box to confirm you compared the fingerprints.' ? 'Tick the box to confirm it matches.' : m));
 
   /* Clicks and Enter/Space on the page: pick a row, or run an action of the details column. */
   const act = (el) => {
@@ -125,7 +120,7 @@ rfeModule('v5-computers', ['fx6'], function () {
     return c;
   }
 
-  const STEPS = [['Find your PC', 'on this network or by its address'], ['Allow it on the PC', 'the same number on both'], ['Ready', 'name it, open its files']];
+  const STEPS = [['Find your PC', 'on this network or by its address'], ['Allow it on the PC', 'type this code on it'], ['Ready', 'name it, open its files']];
   /* The title of the add dialog on step n: "Add a computer" on the first, then what the step does (about `name` when it is known). */
   const stepTitle = (n, name) => (n === 1 ? 'Add a computer' : n === 2 ? 'Allow it on ' + (name || 'the PC') : STEPS[2][0]);
   /* The left column of the add dialog: the three steps, step n marked. */
@@ -173,8 +168,8 @@ rfeModule('v5-computers', ['fx6'], function () {
       actions: [{ label: 'Leave it for now', kind: 'tx' }, { label: 'Reconnect', kind: 'f', cb: () => { A.defer(() => confirm(id)); } }] }), { width: 540 });
     return c;
   };
-  const oldReverify = A.reverifyDialog;
-  A.reverifyDialog = (id) => (T.on() ? keyChanged(id, oldReverify) : oldReverify(id));
+  /* Opens the "looks different" notice for a computer whose key changed; its Reconnect button goes on to the confirmation. */
+  A.reverifyDialog = (id) => keyChanged(id, A.reverifyConfirm);
 
   /* Steps 2 and 3 of adding a computer are the existing dialogs (waiting for the computer, the key check, signing in); in the v5
      window they sit in the same box as step 1: the mockup's step column on the left, their content in .b-pane. Whenever the dialog
@@ -327,7 +322,7 @@ rfeModule('v5-computers', ['fx6'], function () {
     });
   }
 
-  /* The confirmation after "Reconnect" on a changed computer (A.reverifyDialog of fx2), in the mockup's box and words. The
+  /* The confirmation after "Reconnect" on a changed computer in the mockup's box and words. The
      tick-box and the typed name stay (they are what lets the new key be trusted); the two keys sit in the closed fold. */
   function reconnectBox(c, name) {
     const db = $('.db', c.el), h2 = $('h2', c.el); if (!db) return;
@@ -339,14 +334,13 @@ rfeModule('v5-computers', ['fx6'], function () {
     const box = document.createElement('details'); box.className = 'b-tech'; box.innerHTML = '<summary>Technical details</summary>'; if (keep[2]) box.appendChild(keep[2]); box.insertAdjacentHTML('beforeend', '<p class="b-tn">RFE remembers the new key and warns you if it ever changes again.</p>'); pane.appendChild(box);
     relabel($('.df', c.el), /^Keep it blocked/, 'Cancel');
   }
-  const dialog0 = A.dialog;
-  A.dialog = (o) => {
-    const c = dialog0(o);
-    if (T.on() && o.cls === 'danger' && /^Trust the new key for /.test(o.title || '') && c && c.el && !c.el.classList.contains('k-dlg')) { skin(c, { width: 560 }); reconnectBox(c, o.title.replace(/^Trust the new key for /, '').replace(/\?$/, '')); }
-    if (T.on() && /\bconn\b/.test(o.cls || '') && c && c.el && !c.el.classList.contains('k-dlg')) {
+  /* Gives the old connect, trust, diagnose, roots and sign-in dialogs of this page their new look. */
+  A.dialogHooks.push((c, o) => {
+    if (o.cls === 'danger' && /^Trust the new key for /.test(o.title || '') && c && c.el && !c.el.classList.contains('k-dlg')) { skin(c, { width: 560 }); reconnectBox(c, o.title.replace(/^Trust the new key for /, '').replace(/\?$/, '')); }
+    if (/\bconn\b/.test(o.cls || '') && c && c.el && !c.el.classList.contains('k-dlg')) {
       skin(c, { width: 720, k: 'b-add' }); const db = $('.db', c.el);
       if (db) { addBox(c); new MutationObserver(() => addBox(c)).observe(db, { childList: true }); }
-    } else if (T.on() && c && c.el && !c.el.classList.contains('k-dlg')) {
+    } else if (c && c.el && !c.el.classList.contains('k-dlg')) {
       /* the other old dialogs of this page, found by their titles: check the connection, folders it shares, and the key check and sign-in on their own */
       const t = o.title || '';
       if (/^Diagnose /.test(t)) diagBox(c, t.replace(/^Diagnose /, ''));
@@ -354,8 +348,7 @@ rfeModule('v5-computers', ['fx6'], function () {
       else if (/^Sign in to /.test(t)) soloBox(c, 'signin', t.replace(/^Sign in to /, ''));
       else if (/^Trust .+\?$/.test(t) && c.el.querySelector('#tfm')) soloBox(c, 'trust', t.replace(/^Trust /, '').replace(/\?$/, ''));
     }
-    return c;
-  };
+  });
 
   /* Settings for one computer, as the mockup draws them: its name, what it does when RFE starts, where its downloads go, speed, waking it and
      signing out. Speed, same-time transfers, the replace question and hidden files are the app's own settings (the core keeps one set for every
@@ -458,5 +451,5 @@ rfeModule('v5-computers', ['fx6'], function () {
 
   /* The add dialog is the mockup's three-step box in the v5 window; a saved computer (rename) keeps its dialog. */
   const oldServerDialog = A.serverDialog;
-  A.serverDialog = (s, pre) => (T.on() && !s ? addStep1(pre) : oldServerDialog(s, pre));
+  A.serverDialog = (s, pre) => (!s ? addStep1(pre) : oldServerDialog(s, pre));
 });

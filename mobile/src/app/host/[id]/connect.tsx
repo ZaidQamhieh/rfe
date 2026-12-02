@@ -1,9 +1,8 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Activity, Globe, Network, Power, RefreshCw, Settings, Shield, ShieldCheck } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
-import { sendWakeOnLan } from '../../../core/native';
 import type { Host } from '../../../core/models/host';
 import { Button, DuoIcon, Loading, Row, SectionLabel, Text, useDialogs, useToast } from '../../../design/components';
 import { LumenType } from '../../../design/lumen';
@@ -13,9 +12,10 @@ import { ConnectionDiagnosticsSheet } from '../../../features/hosts/ConnectionDi
 import { Nameplate } from '../../../features/hosts/Nameplate';
 import { HostGone } from '../../../features/hosts/HostGone';
 import { useHostById } from '../../../features/hosts/useHostById';
+import { useHostStatus } from '../../../features/hosts/useHostStatus';
 import { useRouteProbe } from '../../../features/hosts/useRouteProbe';
+import { wakeHost } from '../../../features/hosts/useWorkspaces';
 import { t } from '../../../i18n';
-import { hostStore } from '../../../services';
 import { Spacing } from '../../../design/tokens';
 
 /** Connect: every route this phone can use to reach a computer (local network, Tailscale, direct HTTPS) with what the last check found. */
@@ -38,27 +38,13 @@ function Connect({ host }: { host: Host }) {
   const toast = useToast();
   const probe = useRouteProbe(host);
   const [sheet, setSheet] = useState(false);
-  const [lastSeen, setLastSeen] = useState<Date | null>(null);
-  useEffect(() => {
-    let live = true;
-    void hostStore.getLastSeen(host.id).then((d) => live && setLastSeen(d));
-    return () => {
-      live = false;
-    };
-  }, [host.id, probe.checkedAt]);
+  const { lastSeen } = useHostStatus(host);
 
   const rows = buildRouteRows(host, probe.results, probe.current);
   const summary = summarize(rows);
   const head = connectHeadline(summary, host.label, lastSeen);
   const openSettings = () => router.push({ pathname: '/host/[id]/settings', params: { id: host.id } });
   const recheck = probe.running ? () => {} : probe.rerun;
-  const wake = async () => {
-    if (!host.macAddress) return;
-    const sent = await sendWakeOnLan(host.macAddress).catch(() => false);
-    if (sent) toast.info(t('wolPacketSent', { hostname: host.label }));
-    else toast.error(t('wolPacketFailed'));
-  };
-
   const more = async () => {
     const picked = await dialogs.choose<'check' | 'details' | 'wake' | 'trust' | 'settings'>({
       title: host.label,
@@ -72,7 +58,7 @@ function Connect({ host }: { host: Host }) {
     });
     if (picked === 'check') probe.rerun();
     else if (picked === 'details') setSheet(true);
-    else if (picked === 'wake') await wake();
+    else if (picked === 'wake') await wakeHost(host, toast);
     else if (picked === 'trust') router.push({ pathname: '/host/[id]/trust', params: { id: host.id } });
     else if (picked === 'settings') openSettings();
   };

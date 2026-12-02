@@ -1,49 +1,52 @@
 import { AgentApiError, errCode, HTTP_UNAUTHORIZED, isBareHttpStatusMessage } from "./api/agentClient";
 import { t } from "../i18n";
 import { CertPinMismatch, MissingCertPin } from "./api/pin";
+import { offlineLine, snapshotOf } from "./reachability";
 
-/** The agent's code for a phone whose saved identity no longer matches the one this computer has on record. */
+/** Agent error code: the phone's saved key no longer matches the computer's record. */
 const DEVICE_KEY_MISMATCH = 'DEVICE_KEY_MISMATCH';
 
-/** The agent's code for a pairing code that would replace the key of a phone it already knows (409 from POST /pair). */
+/** Agent error code: a pairing would replace the key of a phone already known. */
 const PAIR_REPLACES = 'PAIR_REPLACES';
 
-/** The agent's code for a missing, revoked or unknown token (its JSON 401 body). */
+/** Agent error code: the token is missing, revoked or unknown. */
 const UNAUTHORIZED = 'UNAUTHORIZED';
 
-/** What a phone is told when its computer no longer accepts it. Read at call time, so the locale is not fixed at import. */
+/** Returns the message for a phone its computer no longer accepts. */
 export function phoneRemovedMessage(): string {
   return t('phoneRemovedMessage');
 }
 
-/** Message shown for a failed call (port of humanizeError). */
+/** Returns a user-facing message for an error. */
 export function humanizeError(e: unknown): string {
   if (e instanceof CertPinMismatch) return t('certPinMismatchMessage');
   if (e instanceof MissingCertPin) return e.message;
   if (e instanceof AgentApiError) {
-    // A streamed download only knows the status; the agent's own message (when there is one) already says what is missing.
+    // The agent denied this action.
     if (e.code === 'CAPABILITY_DENIED' || (e.statusCode === 403 && isBareHttpStatusMessage(e.message))) {
-      // A streamed download carries only the status, so this cannot tell a missing grant from a path outside the shared folders (audit F-34).
       return t('capabilityDeniedMessage');
     }
-    // A revoked phone gets a bare 401 from a streamed call (audit F-33), or the agent's coded 401 from a normal call.
+    // Unauthorized: the phone was removed from the computer.
     if (e.statusCode === HTTP_UNAUTHORIZED && (e.code === UNAUTHORIZED || isBareHttpStatusMessage(e.message))) {
       return phoneRemovedMessage();
     }
-    // The agent's own text names a "device id" and a "key": replace it with the plain wording.
+    // Replaces the key-mismatch error with plain wording.
     if (e.code === DEVICE_KEY_MISMATCH) return t('deviceKeyMismatch');
-    // The agent's own text suggests a CLI command; the phone's way out is the approve-on-computer pairing screen.
+    // Accounts are disabled on the computer.
+    if (e.code === 'ACCOUNTS_DISABLED') return t('accountsOffNotice');
+    // A pairing that would replace an existing phone's key.
     if (e.code === PAIR_REPLACES) return t('pairReplaces');
-    // A dropped connection says only "lost": show the same plain wording as a failed first contact.
-    if (e.code === 'CONNECTION') return t('connectionFailedMessage');
+    // Pairing is locked after too many wrong codes; the owner can clear it on the computer.
+    if (e.code === 'RATE_LIMITED') return t('pairLocked');
+    // The connection failed. A paired computer is just offline; the address advice is for adding one.
+    if (e.code === 'CONNECTION') return e.pairedHostId ? offlineLine(snapshotOf(e.pairedHostId).lastSeen) : t('connectionFailedMessage');
     return e.message;
   }
-  // A raw native failure before any agent answered (the first-contact certificate probe): its message is often only the
-  // host name ("Could not ask the computer: myhost"), which says nothing about what to fix.
+  // Maps raw native connection and TLS errors to plain messages.
   const code = errCode(e);
   if (code === 'ERR_CONNECTION') return t('connectionFailedMessage');
   if (code === 'ERR_TLS') return t('tlsFailedMessage');
   const message = e instanceof Error ? e.message : String(e);
-  // A native module rejection wraps the real reason: "Call to function 'X.y' has been rejected.\n→ Caused by: <reason>".
+  // Strips the native rejection wrapper from the message.
   return message.replace(/^Call to function '[^']*' has been rejected\.\s*→ Caused by:\s*/, '');
 }

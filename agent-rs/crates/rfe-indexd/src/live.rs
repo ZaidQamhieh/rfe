@@ -129,11 +129,9 @@ pub struct Watch {
     stopped: Arc<AtomicBool>,
 }
 
-fn per_directory() -> bool {
-    // inotify has no recursive mode of its own: notify would add a watch for every directory, including the
-    // pruned ones (.git, node_modules). FSEvents and ReadDirectoryChangesW watch a whole tree cheaply.
-    cfg!(target_os = "linux")
-}
+// inotify has no recursive mode, so each directory gets its own watch, including pruned ones such as .git and
+// node_modules. FSEvents and ReadDirectoryChangesW watch a whole tree with one call.
+const PER_DIRECTORY: bool = cfg!(target_os = "linux");
 
 impl Watch {
     pub fn new(events: Arc<Events>) -> notify::Result<Watch> {
@@ -178,7 +176,7 @@ impl Watch {
     /// Stops at the first failure and records why (typically the inotify watch limit).
     pub fn register<'a>(&self, roots: &[String], dirs: impl Iterator<Item = &'a str>) {
         let mut w = self.watcher.lock().unwrap_or_else(|e| e.into_inner());
-        let result: notify::Result<()> = if per_directory() {
+        let result: notify::Result<()> = if PER_DIRECTORY {
             let mut r = Ok(());
             for d in dirs {
                 if self.stopped.load(Ordering::Relaxed) {
@@ -210,7 +208,7 @@ impl Watch {
 
     /// Watches directories that appeared after the first registration.
     pub fn add<'a>(&self, dirs: impl Iterator<Item = &'a str>) {
-        if !per_directory() {
+        if !PER_DIRECTORY {
             return;
         }
         let mut w = self.watcher.lock().unwrap_or_else(|e| e.into_inner());
@@ -302,7 +300,7 @@ mod tests {
     #[test]
     fn a_failed_watch_is_reported_and_not_complete() {
         let w = Watch::new(Arc::new(Events::default())).unwrap();
-        if per_directory() {
+        if PER_DIRECTORY {
             w.register(&[], ["/definitely/not/a/directory"].into_iter());
             assert!(!w.health.complete.load(Ordering::Relaxed));
             assert!(!w

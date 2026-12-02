@@ -34,6 +34,7 @@ const APP_MESSAGES: &[&str] = &[
     "That is not the password of the account this app is signed in with",
     "Too many wrong passwords for this account in a short time",
     "Enter your password",
+    "Change this on that computer itself",
     "That computer's account server is turned off",
     "This agent has no account server support",
     "That computer sent something that is not an account-server key",
@@ -71,7 +72,23 @@ const APP_MESSAGES: &[&str] = &[
     "Use a port from 1 to 65535",
     "Could not sign out of",
     "the RFE agent did not answer within",
+    "The RFE agent on this PC is too old for this app",
+    "This desktop app is too old for the RFE agent on this PC",
+    "The RFE agent on this PC is not running",
+    "The RFE agent on this PC is busy and did not answer in time",
+    "that is not an account option",
+    "The RFE agent's local pipe on this PC is served by a different user",
+    "the RFE agent on this PC did not answer within",
+    "the RFE agent on this PC could not be reached",
+    "the RFE agent on this PC did not finish its answer",
+    "the Windows local pipe is not built yet",
+    "cannot find this PC's home folder",
+    "bad local request",
     "Pairing requests could not be refreshed",
+    "The agent on this PC could not be read",
+    "Could not refresh",
+    "Live updates are off",
+    "releases but none is a desktop release for the",
 ];
 
 /// Stems of the keystore messages, which keystore.md explains.
@@ -115,9 +132,13 @@ fn the_listed_messages_still_exist_in_the_app() {
         "discovery.rs",
         "flows.rs",
         "identity.rs",
+        "local_transport.rs",
         "pairing_codes.rs",
+        "pipe_identity.rs",
+        "account_options.rs",
         "secrets.rs",
         "transfers.rs",
+        "updates.rs",
     ] {
         code.push_str(&std::fs::read_to_string(src.join("src").join(f)).unwrap());
     }

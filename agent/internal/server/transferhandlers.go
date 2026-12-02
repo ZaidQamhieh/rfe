@@ -3,11 +3,15 @@ package server
 
 import (
 	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -273,6 +277,10 @@ func openTransferHandler(tm *transfer.Manager, ops *fsops.Ops) http.HandlerFunc 
 			writeError(w, http.StatusBadRequest, codeBadRequest, "path, sha256, and chunkSize required")
 			return
 		}
+		if b, herr := hex.DecodeString(req.SHA256); herr != nil || len(b) != sha256.Size {
+			writeError(w, http.StatusBadRequest, codeBadRequest, "sha256 must be 64 hex characters")
+			return
+		}
 		if req.Size < 0 {
 			writeError(w, http.StatusBadRequest, codeBadRequest, "size must not be negative")
 			return
@@ -503,7 +511,16 @@ func uploadChunkHandler(tm *transfer.Manager, st ...*settings.Store) http.Handle
 				writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "chunk exceeds session chunk size")
 				return
 			}
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "failed to read body")
+			if errors.Is(err, context.Canceled) || r.Context().Err() != nil {
+				return // the client went away mid-chunk; nobody is listening
+			}
+			var nerr net.Error
+			if errors.As(err, &nerr) && nerr.Timeout() {
+				// The agent's own read deadline fired: not a malformed request, and the client may retry.
+				writeError(w, http.StatusInternalServerError, "INTERNAL", "timed out reading body")
+				return
+			}
+			writeError(w, http.StatusBadRequest, codeBadRequest, "failed to read body")
 			return
 		}
 

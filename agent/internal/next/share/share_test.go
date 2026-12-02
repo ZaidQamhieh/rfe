@@ -249,6 +249,17 @@ func TestMintExpiry(t *testing.T) {
 	}
 }
 
+func TestMintIsRefusedForTheLocalOwnerBecauseItsLinkCouldNeverBeFetched(t *testing.T) {
+	e := newEnv(t, nil)
+	p := e.file("a.txt", "x")
+	c := Caller{Principal: authz.NewLocalOwner("zaid")}
+	_, err := e.svc.Mint(c, MintRequest{Path: p})
+	wantErr(t, err, authz.ErrForbidden)
+	if links, _ := e.db.ShareLinks(); len(links) != 0 {
+		t.Fatalf("%d links stored for the local owner; want none", len(links))
+	}
+}
+
 func TestMintRefusals(t *testing.T) {
 	full := device("full")
 	noBrowse, noDownload, noShare, revoked := device("nb"), device("nd"), device("ns"), device("rv")

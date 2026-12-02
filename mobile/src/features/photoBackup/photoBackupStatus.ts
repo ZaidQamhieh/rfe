@@ -8,7 +8,7 @@ export type Msg = { key: StringKey; params?: Params };
 export type StatusState =
   | 'notSetUp' | 'off' | 'chooseComputer' | 'idleEmpty' | 'upToDate' | 'running' | 'stillUploading'
   | 'pausedWifi' | 'pausedCharging' | 'unreachable' | 'notAccepted' | 'couldNotPrepare' | 'noDestination'
-  | 'permissionDenied' | 'phoneRemoved' | 'albumsGone' | 'policyBlocked';
+  | 'permissionDenied' | 'phoneRemoved' | 'albumsGone' | 'policyBlocked' | 'waitingForComputer';
 
 /** The one action a status offers besides the page's own Back up now button. */
 export type StatusAction = 'tryAgain' | 'resetRecord' | 'openSettings' | null;
@@ -38,9 +38,17 @@ export type StatusInput = {
   pending: number;
   /** What the latest backup run or permission request ended with; null when none happened on this screen. */
   last: BackupResult | null;
+  /** Whether the chosen computer is answering; only an explicit false makes an empty backup wait for it. */
+  reached?: boolean;
 };
 
 const make = (state: StatusState, tone: BackupStatus['tone'], row: Msg, headline: Msg, detail: Msg | null = null, action: StatusAction = null): BackupStatus => ({ state, tone, row, headline, detail, action });
+
+/** The status shown when backup is switched off. */
+const offStatus = (): BackupStatus => make('off', 'neutral', { key: 'phBackupOff' }, { key: 'enableBackupFirst' });
+
+/** The status shown when no computer is chosen; [headline] says what to do next. */
+const chooseComputerStatus = (headline: Msg): BackupStatus => make('chooseComputer', 'attention', { key: 'phBackupAttentionChooseComputer' }, headline);
 
 /** The status for a run that ended in a problem or a wait, or null when [last] is not one (the caller then reads the counts). */
 function fromResult(last: BackupResult, i: StatusInput): BackupStatus | null {
@@ -50,9 +58,9 @@ function fromResult(last: BackupResult, i: StatusInput): BackupStatus | null {
     case 'refused':
       return make('notAccepted', 'attention', { key: 'phBackupAttentionRefused', params: { count: last.count } }, { key: 'backupRefused', params: { count: last.count, reason: last.reason } }, null, 'resetRecord');
     case 'disabled':
-      return make('off', 'neutral', { key: 'phBackupOff' }, { key: 'enableBackupFirst' });
+      return offStatus();
     case 'notConfigured':
-      return make('chooseComputer', 'attention', { key: 'phBackupAttentionChooseComputer' }, { key: 'pickPcFirst' });
+      return chooseComputerStatus({ key: 'pickPcFirst' });
     case 'albumsGone':
       return make('albumsGone', 'attention', { key: 'phBackupAttentionAlbumsGone' }, { key: 'backupAlbumsGone' });
     case 'serverNotConfigured':
@@ -70,22 +78,37 @@ function fromResult(last: BackupResult, i: StatusInput): BackupStatus | null {
   }
 }
 
+/** The saved settings and the backed-up count alone, for when no run is in progress. */
+type SavedInput = Pick<StatusInput, 'hostChosen' | 'enabled' | 'computer' | 'backedUp'>;
+
+function restingStatus(i: SavedInput): BackupStatus {
+  if (!i.enabled) {
+    return i.hostChosen
+      ? offStatus()
+      : make('notSetUp', 'neutral', { key: 'phPhotoBackupHint' }, { key: 'photoBackupSetupTitle' });
+  }
+  if (!i.hostChosen) return chooseComputerStatus({ key: 'chooseComputerToBackUpTo' });
+  if (i.backedUp === 0) return make('idleEmpty', 'neutral', { key: 'phBackupOnEmpty' }, { key: 'backupStatusOn' }, { key: 'backupStatusOnDetail', params: { computer: i.computer } });
+  return make('upToDate', 'ok', { key: 'phBackupOnCount', params: { count: i.backedUp } }, { key: 'alreadyUpToDate' }, { key: 'backupStatusUpToDateDetail', params: { count: i.backedUp, computer: i.computer } });
+}
+
+/** The This phone row from the saved settings alone: no run is in progress, so none of its states apply. */
+export function savedStatusRow(i: SavedInput): Msg {
+  return restingStatus(i).row;
+}
+
 /**
  * Turns the saved settings, the photo counts and the last run's result into the single state the person should see.
  * Permission denied outranks everything (it can be the reason the toggle is off); then set-up and on/off; then a run's
- * problem or wait; then uploads still in flight; and last the resting state read from the backed-up count.
+ * problem or wait; then uploads still in flight; then, with nothing backed up yet, a wait for a computer that has not
+ * answered; and last the resting state read from the backed-up count.
  */
 export function backupStatus(i: StatusInput): BackupStatus {
-  const { last, computer, backedUp, pending } = i;
+  const { last, pending } = i;
   if (last?.kind === 'permissionDenied') {
     return make('permissionDenied', 'attention', { key: 'phBackupNeedsPhotoAccess' }, { key: 'backupStatusPhotoAccessOff' }, { key: 'backupStatusPhotoAccessDetail' }, 'openSettings');
   }
-  if (!i.enabled) {
-    return i.hostChosen
-      ? make('off', 'neutral', { key: 'phBackupOff' }, { key: 'enableBackupFirst' })
-      : make('notSetUp', 'neutral', { key: 'phPhotoBackupHint' }, { key: 'photoBackupSetupTitle' });
-  }
-  if (!i.hostChosen) return make('chooseComputer', 'attention', { key: 'phBackupAttentionChooseComputer' }, { key: 'chooseComputerToBackUpTo' });
+  if (!i.enabled || !i.hostChosen) return restingStatus(i);
   const problem = last ? fromResult(last, i) : null;
   if (problem) return problem;
   if (pending > 0) {
@@ -93,6 +116,9 @@ export function backupStatus(i: StatusInput): BackupStatus {
     if (last?.kind === 'waiting') return make('stillUploading', 'neutral', { key: 'backupStillUploading', params: count }, { key: 'backupStillUploading', params: count }, { key: 'backupStatusRunningDetail' });
     return make('running', 'neutral', { key: 'backingUpPhotos', params: count }, { key: 'backingUpPhotos', params: count }, { key: 'backupStatusRunningDetail' });
   }
-  if (backedUp === 0) return make('idleEmpty', 'neutral', { key: 'phBackupOnEmpty' }, { key: 'backupStatusOn' }, { key: 'backupStatusOnDetail', params: { computer } });
-  return make('upToDate', 'ok', { key: 'phBackupOnCount', params: { count: backedUp } }, { key: 'alreadyUpToDate' }, { key: 'backupStatusUpToDateDetail', params: { count: backedUp, computer } });
+  const resting = restingStatus(i);
+  if (resting.state === 'idleEmpty' && i.reached === false) {
+    return make('waitingForComputer', 'neutral', { key: 'phBackupWaitingComputer' }, { key: 'backupWaitingComputer' }, { key: 'backupWaitingComputerDetail', params: { computer: i.computer } });
+  }
+  return resting;
 }

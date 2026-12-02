@@ -26,7 +26,10 @@ const DELIMS: [string, 'strong' | 'em' | 'del'][] = [
   ['_', 'em'],
 ];
 
-export function parseInline(s: string): Inline[] {
+/** True when the character at [pos] is a word character, so an underscore beside it is intraword and literal. */
+const isIntrawordUnderscore = (s: string, pos: number): boolean => /\w/.test(s[pos] ?? '');
+
+function parseInline(s: string): Inline[] {
   const out: Inline[] = [];
   let text = '';
   const push = (n: Inline) => {
@@ -73,7 +76,7 @@ export function parseInline(s: string): Inline[] {
       // a lone `*` right before another `*` is the remains of an unclosed `**`, not emphasis
       if (s.startsWith(d, i) && s[i + d.length] && s[i + d.length] !== ' ' && !(d.length === 1 && s[i + 1] === d)) {
         // intraword underscores (snake_case) are literal
-        if (d[0] === '_' && i > 0 && /\w/.test(s[i - 1])) break;
+        if (d[0] === '_' && isIntrawordUnderscore(s, i - 1)) break;
         const end = findClose(s, d, i + d.length);
         if (end > i + d.length) {
           push({ t: kind, c: parseInline(s.slice(i + d.length, end)) });
@@ -105,7 +108,7 @@ function findClose(s: string, d: string, from: number): number {
         j++; // part of a double delimiter
         continue;
       }
-      if (d[0] === '_' && /\w/.test(s[j + d.length] ?? '')) continue;
+      if (d[0] === '_' && isIntrawordUnderscore(s, j + d.length)) continue;
       return j;
     }
   }

@@ -1,0 +1,14 @@
+# Allowlist for tools/compat-gate.sh. Each line that is not a comment is "<change-id> <regex>": a breaking change is
+# allowed only when its oasdiff id is listed and its text matches the regex. Every other breaking change fails the gate.
+#
+# 1. Enum values grew, and the growth is additive (FR-12: within one apiVersion changes are additive only). A client
+#    that meets an unknown value must treat it as a generic value. Each line names one property, so a new property
+#    needs its own line.
+#    1a. error codes: the `code` property of an error body (and of a result's error).
+response-property-enum-value-added added the new `[A-Z_]+` enum value to the `(results/items/error/)?code` response property
+#    1b. audit actions: the `action` of an audit entry (GET /audit).
+response-property-enum-value-added added the new `[a-z_.]+` enum value to the `entries/items/action` response property
+# 2. GET /content, status 416. The contract said application/json, but the server never sent JSON there: its 416 comes
+#    from Go's http.ServeContent, which writes plain text (desktop-v1.0.3 agent/internal/server/transferhandlers.go:112).
+#    The spec now says plain text, so the removed media type was one the server did not produce.
+response-media-type-removed removed the media type `application/json` for the response with the status `416`

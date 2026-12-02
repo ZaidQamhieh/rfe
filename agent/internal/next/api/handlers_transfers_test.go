@@ -129,7 +129,7 @@ func (x *xferRig) start() {
 		x.t.Fatal(err)
 	}
 	cfg := api.Config{
-		Pairing: x.svc, Devices: x.db, System: sys, Policy: x.rig.set, Logger: x.logs,
+		Pairing: x.svc, Devices: x.db, System: sys, Policy: x.rig.set, Logger: x.logs, Host: api.HostServices{AccountOption: optionOn},
 		Apps:      apps.New(apps.Config{Lister: fakeLister{}, Launcher: x.launcher}),
 		Transfers: &xferEngine{m: mgr, set: x.disk}, Uploads: x.db,
 	}

@@ -12,9 +12,9 @@ export function dayKey(modified: string | undefined): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** "8 November", with the year added ("8 November 2024") when the day is not in the current year of [now]. */
-export function formatDayLabel(date: Date, now: Date = new Date()): string {
-  const withYear = date.getFullYear() !== now.getFullYear();
+/** "8 November", with the year added ("8 November 2024") when the day is not in the current year. */
+export function formatDayLabel(date: Date): string {
+  const withYear = date.getFullYear() !== new Date().getFullYear();
   return date.toLocaleDateString(DAY_LOCALE, withYear ? { day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'long' });
 }
 

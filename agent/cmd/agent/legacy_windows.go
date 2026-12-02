@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/ZaidQamhieh/rfe/agent/internal/svc"
 	"os"
 	"os/exec"
 	"strings"
@@ -11,11 +12,10 @@ import (
 
 const legacyTaskName = "RFEAgent"
 
-// retireLegacyService ends and deletes the RFEAgent scheduled task. Only `rfe install` does it: the
-// daemon cannot tell whether it was itself started by that task, so it leaves the task and the old
-// folder alone and reports false while the task exists.
+// retireLegacyService ends and deletes the RFEAgent scheduled task, and reports whether no old daemon can hold the data folder.
+// When called from the daemon it leaves the task alone and returns false while the task exists.
 func retireLegacyService(daemon bool) (bool, error) {
-	state, err := taskState(legacyTaskName)
+	state, err := svc.TaskState(legacyTaskName)
 	if err != nil {
 		return false, err
 	}

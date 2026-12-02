@@ -28,6 +28,7 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/api"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/authz"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/legacyimport"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/settings"
 	"github.com/ZaidQamhieh/rfe/agent/internal/security"
 	"github.com/ZaidQamhieh/rfe/agent/internal/sidecar"
 )
@@ -46,11 +47,17 @@ func (stubRestarter) Restart() error { return nil }
 // newTestDaemon builds a daemon over temp folders with sidecars off.
 func newTestDaemon(t *testing.T) (d *Daemon, root string) {
 	t.Helper()
+	return newTestDaemonAt(t, nil)
+}
+
+// newTestDaemonAt is newTestDaemon with the daemon's clock set (nil is the system clock).
+func newTestDaemonAt(t *testing.T, now func() time.Time) (d *Daemon, root string) {
+	t.Helper()
 	t.Setenv(envSidecars, sidecarOffWords[0])
 	root = t.TempDir()
 	d, err := New(Options{
 		Addr: "127.0.0.1:0", Name: "test-agent", DataDir: t.TempDir(), Roots: []string{root}, RootsExplicit: true,
-		Version: "test", TrashDir: filepath.Join(t.TempDir(), "trash"), Restarter: stubRestarter{}, Logf: t.Logf,
+		Version: "test", TrashDir: filepath.Join(t.TempDir(), "trash"), Restarter: stubRestarter{}, Logf: t.Logf, Now: now,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -75,6 +82,11 @@ func do(d *Daemon, n int, method, path, token string, body any) *httptest.Respon
 // registerOwner creates the owner account over HTTP and returns its admin token.
 func registerOwner(t *testing.T, d *Daemon) string {
 	t.Helper()
+	// A fresh install refuses register over HTTPS (SR-16); the owner switches an account option on first.
+	on := true
+	if _, err := d.settings.Update(settings.Update{AddCentral: &on}); err != nil {
+		t.Fatal(err)
+	}
 	code, err := d.pairing.MintOwner(0)
 	if err != nil {
 		t.Fatal(err)
@@ -104,11 +116,6 @@ func registerOwner(t *testing.T, d *Daemon) string {
 // current agent serves them; the rewrite answers 501 until it ports them. Remove
 // an entry here when its handler arrives (api.NotYetImplemented says the same).
 var accountServerPending = map[string]bool{
-	"GET /accounts/key":               true,
-	"POST /accounts/assertion":        true,
-	"GET /settings/account-server":    true,
-	"PUT /settings/account-server":    true,
-	"DELETE /settings/account-server": true,
 	// ffmpeg HLS video (rfe-iyr): the current agent serves it; the rewrite answers 501.
 	"GET /stream": true,
 }

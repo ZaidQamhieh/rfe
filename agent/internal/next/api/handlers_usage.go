@@ -11,9 +11,7 @@ const (
 	usageMaxScans = 2
 	// usageTimeBudget ends a scan; the answer is then marked partial.
 	usageTimeBudget = 15 * time.Second
-	// usageRetryAfterSeconds is the Retry-After of a 429 USAGE_BUSY.
-	usageRetryAfterSeconds = "1"
-	msgUsageBusy           = "storage scan capacity is full; retry shortly"
+	msgUsageBusy    = "storage scan capacity is full; retry shortly"
 )
 
 // UsageEntryJSON is one child of the scanned folder (openapi GET /fs/usage).
@@ -57,7 +55,7 @@ func registerUsageHandlers(s *Server, m map[string]handlerFunc) {
 		case scans <- struct{}{}:
 			defer func() { <-scans }()
 		default:
-			w.Header().Set(headerRetryAfter, usageRetryAfterSeconds)
+			setRetryAfter(w, time.Second)
 			return &apiError{kind: ErrUsageBusy, msg: msgUsageBusy}
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), usageTimeBudget)

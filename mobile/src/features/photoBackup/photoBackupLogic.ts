@@ -32,9 +32,6 @@ export const backupRootPrefix = (destRoot: string) => `${normalRoot(destRoot)}/`
  */
 export const albumsToScan = (available: readonly string[], selected: ReadonlySet<string>) => (selected.size === 0 ? [...available] : available.filter((id) => selected.has(id)));
 
-/** True until a computer is chosen as the backup destination; the settings screen shows a notice while this holds. */
-export const needsDestination = (hostId: string | null | undefined): boolean => !hostId;
-
 /** What set-up still needs: a paired computer to exist, one to be chosen, backup to be switched on, or nothing (done). */
 export type SetupStep = 'pairComputer' | 'chooseComputer' | 'enable' | 'done';
 
@@ -79,13 +76,13 @@ export function defaultBackupHostId(savedId: string | null, hosts: readonly Back
 const STABILITY_CHECK_INTERVAL_MS = 300;
 
 /**
- * True once two reads of the length taken [intervalMs] apart agree and are non-zero. A file that a sync client is
+ * True once two reads of the length taken STABILITY_CHECK_INTERVAL_MS apart agree and are non-zero. A file that a sync client is
  * still writing has a growing length, and uploading it would ship a truncated photo.
  */
-export async function isFileStable(readLength: () => number | Promise<number>, wait: (ms: number) => Promise<void> = sleep, intervalMs = STABILITY_CHECK_INTERVAL_MS): Promise<boolean> {
+export async function isFileStable(readLength: () => number | Promise<number>, wait: (ms: number) => Promise<void> = sleep): Promise<boolean> {
   const first = await readLength();
   if (first <= 0) return false;
-  await wait(intervalMs);
+  await wait(STABILITY_CHECK_INTERVAL_MS);
   return (await readLength()) === first;
 }
 
@@ -134,12 +131,23 @@ export function assetIdFromTransferId(id: string): string | null {
   return id.startsWith(`${ID_PREFIX}-`) && SAFE_ID.test(id) ? id.slice(ID_PREFIX.length + 1) : null;
 }
 
+/** The file URI for a local path, as the native file API takes it. */
+export const toFileUri = (path: string) => `file://${path}`;
+
+/** The local path of a file URI made by [toFileUri]; the path is percent-decoded. */
+export const fromFileUri = (uri: string) => decodeURIComponent(uri.replace('file://', ''));
+
+/** True for an upload record the photo backup made: its id names an asset, and it is an upload. */
+export const isBackupUpload = (r: { id: string; direction?: string }) => r.direction === 'UPLOAD' && assetIdFromTransferId(r.id) !== null;
+
 /**
  * True when an upload ended because the computer already holds a file at that path. The path is built from the
  * device, the capture date and the MediaStore id, so this is the same photo backed up earlier (typically before a
  * record reset) and counts as backed up.
  */
 export const isAlreadyOnHost = (r: { state: string; error: string | null }) => r.state === 'FAILED' && r.error === 'CONFLICT';
+// A transfer that is finished on the host: done, or a conflict that means the file is already there.
+export const isBackedUp = (r: { state: string; error: string | null }) => r.state === 'DONE' || isAlreadyOnHost(r);
 
 /**
  * Upload error codes where the computer said no and trying again cannot change that until someone changes a setting
@@ -182,7 +190,7 @@ export function classifyPrior(prior: PriorUpload | undefined, where: { hostId: s
   const inFlight = prior.state === 'QUEUED' || prior.state === 'RUNNING';
   if (!isInScope(prior, { hostId: where.hostId, root: where.root })) return inFlight ? 'busy' : 'copy';
   if (inFlight) return 'waiting';
-  if (prior.state === 'DONE' || isAlreadyOnHost(prior)) return 'done';
+  if (isBackedUp(prior)) return 'done';
   if (isRefused(prior)) return 'refused';
   if ((prior.state === 'FAILED' || prior.state === 'PAUSED') && prior.address === where.address && stagedCopyExists()) return 'resume';
   return 'copy';

@@ -16,6 +16,9 @@ mod common;
 #[tokio::test]
 async fn captured_fingerprint_matches_the_agents_own_report() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let seen = capture_fingerprint(&a.host).await.unwrap();
     assert_eq!(seen.len(), 64);
     assert_eq!(seen, a.status_fingerprint());
@@ -25,6 +28,9 @@ async fn captured_fingerprint_matches_the_agents_own_report() {
 async fn pinned_login_lists_the_full_device_list() {
     let store = Offloaded::new(MemoryStore::default());
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", "correct horse battery");
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let state = TempDir::new().unwrap();
@@ -42,6 +48,8 @@ async fn pinned_login_lists_the_full_device_list() {
     .expect("login through the pin");
     assert!(!saved.token.is_empty());
 
+    // A second login to the same account within 2 s is refused by the FR-20 gate, so this one waits its turn.
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     // A second login device (different identity) so "full list" is not just "me".
     let other = TempDir::new().unwrap();
     flows::login(
@@ -83,6 +91,9 @@ async fn pinned_login_lists_the_full_device_list() {
 async fn wrong_pin_is_refused_and_sends_no_credentials() {
     let store = Offloaded::new(MemoryStore::default());
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", "pw-for-wrong-pin-test");
     let state = TempDir::new().unwrap();
     let wrong = "0".repeat(64);
@@ -139,6 +150,9 @@ async fn a_changed_certificate_after_pairing_is_refused() {
     let store = Offloaded::new(MemoryStore::default());
     let port = free_port();
     let first = Agent::start(port);
+    if first.skip_without_local_socket() {
+        return;
+    }
     first.add_user("owner", "pw-for-cert-change");
     let fp1 = capture_fingerprint(&first.host).await.unwrap();
     let state = TempDir::new().unwrap();
@@ -169,6 +183,9 @@ async fn a_changed_certificate_after_pairing_is_refused() {
 
     // Same address, new data dir = new certificate (an impostor or a reinstalled agent).
     let second = Agent::start(port);
+    if second.skip_without_local_socket() {
+        return;
+    }
     second.add_user("owner", "pw-for-cert-change");
     let fp2 = capture_fingerprint(&second.host).await.unwrap();
     assert_ne!(
@@ -207,6 +224,9 @@ async fn a_changed_certificate_after_pairing_is_refused() {
 #[tokio::test]
 async fn a_missing_or_locked_keystore_stops_login_before_any_network_traffic() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", "pw-for-keystore-test");
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let state = TempDir::new().unwrap();
@@ -267,6 +287,9 @@ async fn a_missing_or_locked_keystore_stops_login_before_any_network_traffic() {
 async fn wrong_password_surfaces_the_agents_error_code() {
     let store = Offloaded::new(MemoryStore::default());
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", "the-right-one");
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let state = TempDir::new().unwrap();
@@ -393,6 +416,9 @@ const SIGN_OUT_PW: &str = "pw-for-sign-out-test";
 async fn sign_out_revokes_the_token_on_the_agent() {
     let store = Offloaded::new(MemoryStore::default());
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", SIGN_OUT_PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let state = TempDir::new().unwrap();
@@ -438,6 +464,9 @@ async fn sign_out_revokes_the_token_on_the_agent() {
 async fn control_a_local_only_sign_out_leaves_the_token_valid_on_the_agent() {
     let store = Offloaded::new(MemoryStore::default());
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", SIGN_OUT_PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let state = TempDir::new().unwrap();
@@ -466,6 +495,9 @@ async fn control_a_local_only_sign_out_leaves_the_token_valid_on_the_agent() {
 async fn sign_out_clears_the_local_login_even_when_the_agent_is_unreachable() {
     let store = Offloaded::new(MemoryStore::default());
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", SIGN_OUT_PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let state = TempDir::new().unwrap();
@@ -501,6 +533,9 @@ async fn sign_out_clears_the_local_login_even_when_the_agent_is_unreachable() {
 async fn signing_in_again_after_a_revoking_sign_out_works() {
     let store = Offloaded::new(MemoryStore::default());
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", SIGN_OUT_PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let state = TempDir::new().unwrap();
@@ -520,6 +555,7 @@ async fn signing_in_again_after_a_revoking_sign_out_works() {
         .await
         .unwrap();
 
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     let second = login()
         .await
         .expect("the same computer can sign in again after sign-out");
@@ -536,7 +572,13 @@ async fn each_agent_keeps_its_own_pin_and_a_changed_certificate_is_flagged_for_t
     let store = Offloaded::new(MemoryStore::default());
     let port_a = free_port();
     let a = Agent::start(port_a);
+    if a.skip_without_local_socket() {
+        return;
+    }
     let b = Agent::start(free_port());
+    if b.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", "pw-for-two-agents");
     b.add_user("owner", "pw-for-two-agents");
     let fp_a = capture_fingerprint(&a.host).await.unwrap();
@@ -565,6 +607,9 @@ async fn each_agent_keeps_its_own_pin_and_a_changed_certificate_is_flagged_for_t
 
     let _old = a.stop();
     let impostor = Agent::start(port_a);
+    if impostor.skip_without_local_socket() {
+        return;
+    }
     let probe_a = flows::probe(state.path(), &impostor.host).await.unwrap();
     assert!(
         probe_a.changed && probe_a.previous == fp_a,

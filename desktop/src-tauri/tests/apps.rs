@@ -35,6 +35,25 @@ struct AppAgent {
 }
 
 impl AppAgent {
+    /// True when this agent has no local socket, which only an older release lacks. Under RFE_ALLOW_OLD_AGENT the test is
+    /// skipped; otherwise a missing socket fails it.
+    fn skip_without_local_socket(&self) -> bool {
+        let sock = self.data.path().join("local").join("api.sock");
+        let deadline = std::time::Instant::now() + common::socket_wait();
+        while !sock.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if sock.exists() {
+            return false;
+        }
+        assert!(
+            std::env::var_os("RFE_ALLOW_OLD_AGENT").is_some(),
+            "this agent has no local socket; set RFE_ALLOW_OLD_AGENT=1 to test an older release"
+        );
+        eprintln!("skipped: agent has no local socket");
+        true
+    }
+
     fn start(env: &Env) -> Self {
         let data = TempDir::new().unwrap();
         let roots = TempDir::new().unwrap();
@@ -42,6 +61,16 @@ impl AppAgent {
         std::fs::create_dir_all(desktop.path().join("user-data/applications")).unwrap();
         std::fs::create_dir_all(desktop.path().join("system-data/applications")).unwrap();
         let host = format!("127.0.0.1:{}", free_port());
+        // `rfe adduser` takes the data-directory lock, which a running agent holds (it exits 76), so
+        // the owner account is made before the agent starts.
+        cli(&[
+            "adduser",
+            "-password",
+            PW,
+            "-data",
+            data.path().to_str().unwrap(),
+            "owner",
+        ]);
         let mut cmd = Command::new(agent_bin());
         cmd.args(["-addr", &host, "-name", "rfe-desktop-apps-test"])
             .args(["-data", data.path().to_str().unwrap()])
@@ -65,6 +94,7 @@ impl AppAgent {
             cmd.env("DISPLAY", ":rfe-test");
         }
         let child = cmd.spawn().expect("start rfe");
+        common::open_account_option(data.path());
         let deadline = Instant::now() + Duration::from_secs(20);
         while TcpStream::connect(&host).is_err() {
             assert!(Instant::now() < deadline, "agent did not start on {host}");
@@ -76,8 +106,23 @@ impl AppAgent {
             desktop,
             host,
         };
-        cli(&["adduser", "-password", PW, "-data", a.dir(), "owner"]);
+        if !a.skip_without_local_socket() {
+            a.allow_every_app();
+        }
         a
+    }
+
+    /// A new agent lists and launches no app until its owner allows some, and only the owner at
+    /// the computer can: the local socket takes the policy change, a signed-in device cannot. These
+    /// tests are about everything after that, so every app is allowed up front.
+    fn allow_every_app(&self) {
+        let (status, body) = common::local_request(
+            self.dir(),
+            "PUT",
+            "/apps/policy",
+            Some(json!({"restricted": false})),
+        );
+        assert_eq!(status, 200, "the app policy: {body}");
     }
 
     fn dir(&self) -> &str {
@@ -174,6 +219,15 @@ fn server_error(e: &AgentError) -> (u16, &str) {
     }
 }
 
+/// A missing app grant is 403 with the old agent's code or, on agent-next, CAPABILITY_DENIED.
+fn assert_denied(e: &AgentError, old_code: &str) {
+    let (status, code) = server_error(e);
+    assert!(
+        status == 403 && (code == old_code || code == "CAPABILITY_DENIED"),
+        "{e:?}"
+    );
+}
+
 const HARMLESS: &str =
     "[Desktop Entry]\nType=Application\nName=Harmless\nExec=true\nCategories=Utility;\n";
 const NO_COMMAND: &str = "[Desktop Entry]\nType=Application\nName=Display Only\n";
@@ -184,20 +238,38 @@ async fn the_catalog_lists_the_hosts_apps_and_grants_decide_what_the_computer_ma
         display: false,
         launcher: None,
     });
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.entry("harmless.desktop", HARMLESS);
     a.entry("display-only.desktop", NO_COMMAND);
     let s = sign_in(&a).await;
     let harmless = a.id_of("harmless.desktop");
     let mut refusals = vec![];
 
+    // The app policy is the owner's at the computer: an account session over HTTPS is refused.
+    let resp = Raw::new(&a.host)
+        .http
+        .put(format!("https://{}/v1/apps/policy", a.host))
+        .bearer_auth(&s.saved.token)
+        .json(&json!({"restricted": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status().as_u16(),
+        403,
+        "an account session sets the app policy"
+    );
+
     // No rights: an account sign-in does not include them, for the list or for a launch.
     let e = apps::list(s.dir.path(), &s.store).await.unwrap_err();
-    assert_eq!(server_error(&e), (403, "APP_VIEW_FORBIDDEN"), "{e:?}");
+    assert_denied(&e, "APP_VIEW_FORBIDDEN");
     refusals.push(apps::describe(&e));
     let e = apps::launch(s.dir.path(), &s.store, &harmless)
         .await
         .unwrap_err();
-    assert_eq!(server_error(&e), (403, "APP_LAUNCH_FORBIDDEN"), "{e:?}");
+    assert_denied(&e, "APP_LAUNCH_FORBIDDEN");
     refusals.push(apps::describe(&e));
 
     // May look, may not launch: the list says so and a launch is still refused.
@@ -219,7 +291,7 @@ async fn the_catalog_lists_the_hosts_apps_and_grants_decide_what_the_computer_ma
     let e = apps::launch(s.dir.path(), &s.store, &harmless)
         .await
         .unwrap_err();
-    assert_eq!(server_error(&e), (403, "APP_LAUNCH_FORBIDDEN"));
+    assert_denied(&e, "APP_LAUNCH_FORBIDDEN");
 
     // The list carries no path or command.
     let json = serde_json::to_string(&catalog).unwrap();
@@ -252,7 +324,8 @@ async fn the_catalog_lists_the_hosts_apps_and_grants_decide_what_the_computer_ma
 
     // Each of those reads differently, and none of them is the agent's raw text.
     let distinct: BTreeSet<_> = refusals.iter().collect();
-    assert_eq!(distinct.len(), refusals.len(), "{refusals:#?}");
+    // agent-next answers a missing view and a missing launch grant with one code, so those two may read alike.
+    assert!(distinct.len() + 1 >= refusals.len(), "{refusals:#?}");
     for text in &refusals {
         assert!(
             !text.contains("APP_") && !text.contains("NO_INTERACTIVE"),
@@ -272,6 +345,9 @@ async fn a_launch_with_a_session_hands_only_the_registered_entry_to_the_launcher
         display: true,
         launcher: Some(bin.path().to_path_buf()),
     });
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.entry("harmless.desktop", HARMLESS);
     let s = sign_in(&a).await;
     grant(&a, &s, true, true).await;
@@ -298,6 +374,9 @@ async fn a_host_without_its_launcher_is_told_apart_from_one_without_a_session() 
         display: true,
         launcher: None,
     });
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.entry("harmless.desktop", HARMLESS);
     let s = sign_in(&a).await;
     grant(&a, &s, true, true).await;
@@ -319,6 +398,9 @@ async fn a_host_with_no_apps_gives_an_empty_catalog_not_an_error() {
         display: false,
         launcher: None,
     });
+    if a.skip_without_local_socket() {
+        return;
+    }
     let s = sign_in(&a).await;
     grant(&a, &s, true, false).await;
     let catalog = apps::list(s.dir.path(), &s.store).await.unwrap();
@@ -368,6 +450,9 @@ async fn a_revoked_login_ends_the_session_and_says_so() {
         display: false,
         launcher: None,
     });
+    if a.skip_without_local_socket() {
+        return;
+    }
     let s = sign_in(&a).await;
     cli(&["revoke", "-data", a.dir(), &s.saved.device_id]);
     let e = apps::list(s.dir.path(), &s.store).await.unwrap_err();

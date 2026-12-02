@@ -1,21 +1,18 @@
-import type { Host } from '../../core/models/host';
 import type { TransferRecord } from '../../core/native';
 import { pathCrumb, placesFor, stateLine } from './nameplateLogic';
 import { activeTransferCount, stripModel } from './transferStrip';
 
-const host = { id: 'h1', label: 'Studio PC', address: '192.168.1.20:8765', tailscaleAddress: '100.64.0.2:8765' } as Host;
 const base = { online: true, checking: false, untrusted: false, activeAddress: '192.168.1.20:8765', lastSeen: null as Date | null };
 
 describe('stateLine', () => {
-  it('is a green lamp that says Connected', () => expect(stateLine(base, host)).toEqual({ lamp: 'go', phrase: 'Connected' }));
-  it('waits while checking, whatever else is true', () => expect(stateLine({ ...base, checking: true, online: false }, host).lamp).toBe('wait'));
-  it('stops on a changed identity', () => expect(stateLine({ ...base, untrusted: true, online: false }, host).lamp).toBe('stop'));
-  it('stops, in words, when the computer no longer accepts this phone even though it answers', () => expect(stateLine({ ...base, refused: true, online: true }, host)).toEqual({ lamp: 'stop', phrase: 'No longer accepts this phone' }));
-  it('is hollow and says Not reachable when offline', () => expect(stateLine({ ...base, online: false }, host)).toEqual({ lamp: 'off', phrase: 'Not reachable' }));
-  it('says Not running with last seen when its network-card address is known', () => {
+  it('is a green lamp that says Connected', () => expect(stateLine(base)).toEqual({ lamp: 'go', phrase: 'Connected' }));
+  it('waits while checking, whatever else is true', () => expect(stateLine({ ...base, checking: true, online: false }).lamp).toBe('wait'));
+  it('stops on a changed identity', () => expect(stateLine({ ...base, untrusted: true, online: false }).lamp).toBe('stop'));
+  it('stops, in words, when the computer no longer accepts this phone even though it answers', () => expect(stateLine({ ...base, refused: true, online: true })).toEqual({ lamp: 'stop', phrase: 'No longer accepts this phone' }));
+  it('is hollow and says Offline when it does not answer', () => expect(stateLine({ ...base, online: false })).toEqual({ lamp: 'off', phrase: 'Offline' }));
+  it('adds when it was last seen', () => {
     const now = new Date('2026-01-01T12:00:00Z');
-    const woken = { ...host, macAddress: 'aa:bb:cc:dd:ee:ff' } as Host;
-    expect(stateLine({ ...base, online: false, lastSeen: new Date('2026-01-01T11:00:00Z') }, woken, now)).toMatchObject({ lamp: 'off', phrase: expect.stringContaining('Not running · seen') });
+    expect(stateLine({ ...base, online: false, lastSeen: new Date('2026-01-01T11:00:00Z') }, now)).toMatchObject({ lamp: 'off', phrase: expect.stringContaining('Offline · last seen') });
   });
 });
 

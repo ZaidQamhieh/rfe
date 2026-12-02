@@ -1,5 +1,6 @@
-//! The pairing-request inbox against a throwaway agent: what an account session sees and can do,
-//! what any other login gets instead, the limit of three, and requests that are already gone.
+//! The pairing-request inbox against a throwaway agent, over its local socket (SR-7: the agent serves the
+//! list and the answers only to its local owner, who needs no login): what the owner sees and can do, the
+//! limit of three, requests that are already gone, and an agent that is not running.
 //! Requests are made the way a phone or another computer makes them (`flows::request_pairing`).
 
 mod common;
@@ -7,11 +8,13 @@ mod common;
 #[path = "support/ui.rs"]
 mod ui;
 use common::{free_port, Agent};
-use rfe_desktop_lib::agent_client::{capture_fingerprint, known_message, AgentError};
+use rfe_desktop_lib::agent_client::{capture_fingerprint, AgentError};
 use rfe_desktop_lib::flows::{self, PairProgress, PairWait};
+use rfe_desktop_lib::local_transport::MSG_NO_SOCKET;
 use rfe_desktop_lib::pair_inbox::{self, Answer, LIMIT, TTL_SECONDS};
 use rfe_desktop_lib::secrets::{MemoryStore, Offloaded};
 use std::path::Path;
+use std::sync::atomic::{AtomicU8, Ordering};
 use tempfile::TempDir;
 
 const PW: &str = "pw-for-the-inbox-tests";
@@ -20,36 +23,29 @@ struct Setup {
     a: Agent,
     fp: String,
     store: Offloaded,
-    /// The owner's window: an account session.
-    admin: TempDir,
+    /// The next source address (127.0.0.<n>) a computer asks from: the agent keeps one live request per source.
+    next_source: AtomicU8,
 }
 
 async fn setup() -> Option<Setup> {
-    let a = Agent::start(free_port());
+    let a = Agent::start_for_many_sources(free_port());
     if !a.require_pair_request().await {
         return None;
     }
     a.add_user("owner", PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
-    let admin = TempDir::new().unwrap();
-    flows::login(
-        admin.path(),
-        &a.host,
-        &fp,
-        "owner",
-        PW,
-        "Owner window",
-        &store,
-    )
-    .await
-    .unwrap();
     Some(Setup {
         a,
         fp,
         store,
-        admin,
+        next_source: AtomicU8::new(1),
     })
+}
+
+/// The agent's data folder: where the owner's window finds the local socket.
+fn agent_dir(s: &Setup) -> &Path {
+    Path::new(s.a.dir())
 }
 
 /// A computer asking to be paired, which keeps what it needs to collect the answer.
@@ -59,8 +55,17 @@ struct Asker {
 }
 
 async fn ask(s: &Setup, label: &str) -> Result<Asker, AgentError> {
+    // Each computer asks from its own source address, as separate computers do.
+    let from = s.next_source.fetch_add(1, Ordering::SeqCst);
+    ask_from(s, from, label).await
+}
+
+/// Like `ask`, from source address 127.0.0.<from>: the same `from` twice is the same computer asking twice.
+async fn ask_from(s: &Setup, from: u8, label: &str) -> Result<Asker, AgentError> {
+    s.a.open_pairing_dialog(); // S1: the owner's dialog is open while the computers ask
     let dir = TempDir::new().unwrap();
-    let wait = flows::request_pairing(dir.path(), &s.a.host, &s.fp, label, &s.store).await?;
+    let host = s.a.host_from(from);
+    let wait = flows::request_pairing(dir.path(), &host, &s.fp, label, &s.store).await?;
     Ok(Asker { dir, wait })
 }
 
@@ -71,7 +76,7 @@ async fn poll(s: &Setup, who: &Asker) -> PairProgress {
 }
 
 async fn load(s: &Setup) -> pair_inbox::Inbox {
-    pair_inbox::load(s.admin.path(), &s.store).await.unwrap()
+    pair_inbox::load(agent_dir(s)).await.unwrap()
 }
 
 fn server_code(e: &AgentError) -> (u16, &str) {
@@ -113,14 +118,20 @@ async fn lists_waiting_requests_then_accepts_one_and_rejects_another() {
     // Nobody has answered yet, so nothing has been granted.
     assert!(matches!(poll(&s, &first).await, PairProgress::Pending));
 
+    // A code the device does not show approves nothing.
+    pair_inbox::approve_code(agent_dir(&s), &a.id, &b.match_code)
+        .await
+        .unwrap_err();
+    assert!(matches!(poll(&s, &first).await, PairProgress::Pending));
+
     assert_eq!(
-        pair_inbox::answer(s.admin.path(), &s.store, &a.id, true)
+        pair_inbox::approve_code(agent_dir(&s), &a.id, &a.match_code)
             .await
             .unwrap(),
         Answer::Done
     );
     assert_eq!(
-        pair_inbox::answer(s.admin.path(), &s.store, &b.id, false)
+        pair_inbox::answer(agent_dir(&s), &b.id, false)
             .await
             .unwrap(),
         Answer::Done
@@ -137,9 +148,9 @@ async fn lists_waiting_requests_then_accepts_one_and_rejects_another() {
         other => panic!("Phone A should be approved, got {other:?}"),
     }
     assert!(matches!(poll(&s, &second).await, PairProgress::Rejected));
-    let devices = flows::list_devices(s.admin.path(), &s.store).await.unwrap();
-    assert!(devices.iter().any(|d| d.label == "Phone A"), "{devices:?}");
-    assert!(!devices.iter().any(|d| d.label == "Phone B"), "{devices:?}");
+    let devices = s.a.devices_cli();
+    assert!(devices.contains("Phone A"), "{devices}");
+    assert!(!devices.contains("Phone B"), "{devices}");
     // Rejecting stored nothing for B, approving stored a login for A only.
     assert!(flows::load_saved(second.dir.path(), &s.store)
         .unwrap()
@@ -158,15 +169,13 @@ async fn an_answered_or_unknown_request_is_gone_not_an_error() {
     let id = one.wait.request_id.clone();
 
     assert_eq!(
-        pair_inbox::answer(s.admin.path(), &s.store, &id, false)
-            .await
-            .unwrap(),
+        pair_inbox::answer(agent_dir(&s), &id, false).await.unwrap(),
         Answer::Done
     );
     // The same request again, from a window that had not refreshed yet, and an id nobody made.
     for (approve, id) in [(true, id.as_str()), (false, id.as_str())] {
         assert_eq!(
-            pair_inbox::answer(s.admin.path(), &s.store, id, approve)
+            pair_inbox::answer(agent_dir(&s), id, approve)
                 .await
                 .unwrap(),
             Answer::Gone
@@ -174,7 +183,7 @@ async fn an_answered_or_unknown_request_is_gone_not_an_error() {
     }
     let unknown = "deadbeefdeadbeefdeadbeefdeadbeef";
     assert_eq!(
-        pair_inbox::answer(s.admin.path(), &s.store, unknown, true)
+        pair_inbox::answer(agent_dir(&s), unknown, true)
             .await
             .unwrap(),
         Answer::Gone
@@ -196,7 +205,7 @@ async fn an_id_that_is_not_an_id_never_reaches_the_agent() {
         "ab\u{e9}",
         &"a".repeat(65),
     ] {
-        let err = pair_inbox::answer(s.admin.path(), &s.store, bad, true)
+        let err = pair_inbox::answer(agent_dir(&s), bad, true)
             .await
             .unwrap_err();
         assert!(
@@ -210,12 +219,13 @@ async fn an_id_that_is_not_an_id_never_reaches_the_agent() {
 }
 
 #[tokio::test]
-async fn a_login_that_is_not_an_account_gets_the_forbidden_state_and_can_answer_nothing() {
+async fn the_owner_needs_no_login_and_a_device_paired_with_a_code_changes_nothing() {
     let Some(s) = setup().await else { return };
     let waiting = ask(&s, "Phone A").await.unwrap();
     let id = waiting.wait.request_id.clone();
 
-    // An ordinary device, paired with a code.
+    // An ordinary device, paired with a code. Over HTTPS it could not list or answer (SR-7); the owner's
+    // window does not go that way, so it neither needs nor is limited by any saved login.
     let guest = TempDir::new().unwrap();
     flows::pair(
         guest.path(),
@@ -228,46 +238,49 @@ async fn a_login_that_is_not_an_account_gets_the_forbidden_state_and_can_answer_
     .await
     .unwrap();
 
-    let inbox = pair_inbox::load(guest.path(), &s.store).await.unwrap();
-    assert!(inbox.forbidden, "{inbox:?}");
-    assert!(inbox.requests.is_empty(), "a guest must see no requests");
-
-    let err = pair_inbox::answer(guest.path(), &s.store, &id, true)
-        .await
-        .unwrap_err();
-    assert_eq!(server_code(&err), (403, "FORBIDDEN"), "{err:?}");
-    assert_eq!(err.to_string(), known_message("FORBIDDEN").unwrap());
-
-    // Control: the request is still waiting, so the refusal was about the session, and the owner
-    // can answer it.
+    let inbox = load(&s).await;
+    assert!(!inbox.forbidden, "{inbox:?}");
+    assert_eq!(inbox.requests.len(), 1, "{inbox:?}");
     assert!(matches!(poll(&s, &waiting).await, PairProgress::Pending));
-    assert_eq!(load(&s).await.requests.len(), 1);
     assert_eq!(
-        pair_inbox::answer(s.admin.path(), &s.store, &id, true)
-            .await
-            .unwrap(),
+        pair_inbox::answer(agent_dir(&s), &id, true).await.unwrap(),
         Answer::Done
     );
 }
 
 #[tokio::test]
-async fn the_agent_holds_three_and_a_fourth_waits_until_one_is_answered() {
+async fn one_pending_request_per_source_others_wait() {
+    // The agent's rule (FR-18): one pending request per source address, and at most 64 waiting in all.
+    // Requests from different sources all wait; they do not compete for three slots.
     let Some(s) = setup().await else { return };
     let mut askers = Vec::new();
-    for label in ["One", "Two", "Three"] {
-        askers.push(ask(&s, label).await.expect("under the limit"));
+    for (from, label) in [(1u8, "One"), (2, "Two"), (3, "Three")] {
+        askers.push(
+            ask_from(&s, from, label)
+                .await
+                .expect("a first request from a source"),
+        );
     }
-    let inbox = load(&s).await;
-    assert_eq!(inbox.requests.len(), LIMIT, "{inbox:?}");
 
-    let err = ask(&s, "Four").await.err().expect("a fourth is refused");
+    // The same source asking again, while its first request is still waiting, is turned away.
+    let err = ask_from(&s, 1, "One again")
+        .await
+        .err()
+        .expect("a second pending request from one source is refused");
     assert_eq!(server_code(&err), (429, "PAIR_BUSY"), "{err:?}");
 
-    // Answering one makes room.
-    pair_inbox::answer(s.admin.path(), &s.store, &inbox.requests[0].id, false)
+    // The other sources' requests all wait, and the refused one is not among them.
+    let inbox = load(&s).await;
+    let labels: Vec<_> = inbox.requests.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(labels, ["One", "Two", "Three"], "{inbox:?}");
+
+    // Answering one request does not disturb the others, and a new source is accepted.
+    pair_inbox::answer(agent_dir(&s), &inbox.requests[0].id, false)
         .await
         .unwrap();
-    ask(&s, "Four").await.expect("room again after an answer");
+    ask_from(&s, 4, "Four")
+        .await
+        .expect("a new source is accepted after an answer");
     let labels: Vec<_> = load(&s)
         .await
         .requests
@@ -278,33 +291,22 @@ async fn the_agent_holds_three_and_a_fourth_waits_until_one_is_answered() {
 }
 
 #[tokio::test]
-async fn without_a_login_or_after_it_is_revoked_the_inbox_says_so() {
-    let Some(s) = setup().await else { return };
-
-    // Never signed in on this folder.
+async fn with_no_agent_running_the_inbox_says_so_and_a_bad_id_is_still_refused_first() {
+    // A data folder with no local socket: the agent is stopped (or too old to have one).
     let nobody = TempDir::new().unwrap();
-    let err = pair_inbox::load(nobody.path(), &s.store).await.unwrap_err();
+    let err = pair_inbox::load(nobody.path()).await.unwrap_err();
     assert!(
-        matches!(&err, AgentError::Local(m) if m == "not signed in"),
+        matches!(&err, AgentError::Local(m) if m == MSG_NO_SOCKET),
         "{err:?}"
     );
-    let err = pair_inbox::answer(nobody.path(), &s.store, "abc", true)
+    let err = pair_inbox::answer(nobody.path(), "abc", true)
         .await
         .unwrap_err();
-    assert!(matches!(&err, AgentError::Local(m) if m == "not signed in"));
-
-    // The owner revokes the window's login at the PC: the agent refuses the token, and the dead
-    // token is dropped so the window goes back to sign-in.
-    let saved = flows::load_saved(s.admin.path(), &s.store).unwrap();
-    s.a.revoke_cli(&saved.device_id);
-    let err = pair_inbox::load(s.admin.path(), &s.store)
+    assert!(matches!(&err, AgentError::Local(m) if m == MSG_NO_SOCKET));
+    let err = pair_inbox::answer(nobody.path(), "a/b", true)
         .await
         .unwrap_err();
-    assert_eq!(server_code(&err).0, 401, "{err:?}");
-    assert!(flows::load_saved(s.admin.path(), &s.store)
-        .unwrap()
-        .token
-        .is_empty());
+    assert!(matches!(&err, AgentError::Local(m) if m.contains("unexpected request id")));
 }
 
 /// Every message of the inbox is explained in the user guide, and is really in the app.
@@ -313,7 +315,7 @@ fn every_inbox_message_is_in_the_user_guide_and_in_the_app() {
     const STEMS: &[&str] = &[
         "This agent is too old to list pairing requests",
         "This login cannot answer pairing requests.",
-        "Accept only if the code matches",
+        "Type the 8-digit code that device shows",
         "The agent holds at most 3 waiting requests.",
         "That request already expired or was answered on the PC.",
         "Accepted ",

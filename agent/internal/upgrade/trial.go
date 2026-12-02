@@ -12,7 +12,6 @@ import (
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/backup"
 	"github.com/ZaidQamhieh/rfe/agent/internal/launcher"
-	"github.com/ZaidQamhieh/rfe/agent/internal/store"
 )
 
 // DefaultTrialTimeout bounds one trial run of a staged agent's selfcheck.
@@ -20,11 +19,8 @@ const DefaultTrialTimeout = 10 * time.Minute
 
 const trialOutputLimit = 4 << 10
 
-// TrialFunc returns the Trial callback for hostupdate.Config: it snapshots the live data with backup.Create (which
-// reads the database through SQLite and never writes it), restores that snapshot into a temporary directory and runs
-// "<bundle>/rfe selfcheck -data <tmp>" there, so the staged version's migrations are proven on a copy of the real
-// data. The temporary directory is always removed. With no database in dataDir yet there is nothing to migrate
-// and the trial passes.
+// TrialFunc returns a trial callback that runs the staged agent's selfcheck on a temporary copy of the live data.
+// The copy is removed afterwards, and the callback passes without running anything when dataDir has no database.
 func TrialFunc(dataDir, agentName string, timeout time.Duration, logf func(string, ...any)) func(bundleDir string) error {
 	if agentName == "" {
 		agentName = launcher.AgentFileName()
@@ -33,7 +29,7 @@ func TrialFunc(dataDir, agentName string, timeout time.Duration, logf func(strin
 		timeout = DefaultTrialTimeout
 	}
 	return func(bundleDir string) error {
-		if _, err := os.Stat(filepath.Join(dataDir, store.DBFile)); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(dataDir, backup.DBMember)); errors.Is(err, os.ErrNotExist) {
 			if logf != nil {
 				logf("no database in %s: the trial has no data to migrate", dataDir)
 			}

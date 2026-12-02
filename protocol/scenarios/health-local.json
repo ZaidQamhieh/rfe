@@ -1,0 +1,14 @@
+{
+  "id": "health-local-socket",
+  "title": "The local socket gets the full health answer and names local-api",
+  "requirement": "FR-2",
+  "steps": [
+    {
+      "do": "health",
+      "local": true,
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

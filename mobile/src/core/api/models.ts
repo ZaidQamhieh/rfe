@@ -1,5 +1,4 @@
-// Response models ported from app/lib/core/models/*.dart. Parsers are total:
-// missing fields take the same defaults the Dart fromJson used.
+// Response models. Parsers are total: missing fields take defaults instead of throwing.
 
 import { t } from '../../i18n';
 
@@ -22,15 +21,17 @@ export type Health = {
   address?: string;
   tailscaleAddress?: string;
   macAddress?: string;
-  /** Agent API revision; a v1.42.x agent omits it, which reads as 1. */
+  /** Agent API revision; 1 when the agent omits it. */
   apiVersion: number;
-  /** Optional capabilities the agent advertises (e.g. "pairRequest"); absent on older agents. */
+  /** Whether an account option is on; true when the agent omits it. */
+  accountsOn: boolean;
+  /** Optional capabilities the agent advertises (e.g. "pairRequest"); absent when the agent does not report them. */
   features: string[];
-  /** Present only when this agent is an account server and the caller is authorized (`health.accountServer`). */
+  /** Present only when the agent is an account server and the caller is authorized. */
   accountServer?: { name: string; keyFingerprint: string };
 };
 
-/** Any parser input may be null, an array or a scalar when a proxy or odd agent answers; never throw on shape. */
+/** Turns any input into an object; non-objects become an empty object. */
 const obj = (v: unknown): Json =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Json) : {};
 const total =
@@ -38,7 +39,7 @@ const total =
   (v: Json): T =>
     f(obj(v));
 
-/** Like [total], but a body that is not an object is an error: a proxy's empty 200 must not read as a healthy agent. */
+/** Wraps a parser; throws when the body is not an object. */
 const objectOnly =
   <T>(f: (j: Json) => T) =>
   (v: Json): T => {
@@ -55,6 +56,7 @@ export const parseHealth = objectOnly((j: Json): Health => {
     version: str(j.version) ?? "",
     os: str(j.os) ?? "",
     readOnly: bool(j.readOnly, false),
+    accountsOn: bool(j.accountsOn, true),
     address: nonEmpty(j.address),
     tailscaleAddress: nonEmpty(j.tailscaleAddress),
     macAddress: nonEmpty(j.macAddress),
@@ -79,7 +81,7 @@ function parseAccountServerHint(v: unknown): Health["accountServer"] {
   return fp && /^[0-9a-f]{64}$/i.test(fp) ? { name: str(o.name) ?? "", keyFingerprint: fp.toLowerCase() } : undefined;
 }
 
-/** `GET /accounts/key`. */
+/** The account server's public key and its fingerprint. */
 export type AccountKey = { name: string; publicKey: string; keyFingerprint: string };
 
 export const parseAccountKey = objectOnly((j: Json): AccountKey => {
@@ -90,7 +92,7 @@ export const parseAccountKey = objectOnly((j: Json): AccountKey => {
   return { name: str(j.name) ?? "", publicKey, keyFingerprint: fp.toLowerCase() };
 });
 
-/** `POST /accounts/assertion`: a bearer credential for its short lifetime; never logged or stored. */
+/** Short-lived bearer credential; never logged or stored. */
 export type AccountAssertion = { assertion: string; exp: number };
 
 export const parseAccountAssertion = objectOnly((j: Json): AccountAssertion => {
@@ -190,13 +192,13 @@ export type AgentStatus = {
   /** Whether owner-created one-time share links are enabled on the host. */
   allowSharing: boolean;
   isAdmin: boolean;
-  /** False when an older agent omitted `isAdmin`; the UI then shows the owner controls and lets the agent enforce. */
+  /** False when the agent does not report `isAdmin`; the agent then enforces access. */
   isAdminKnown: boolean;
   /** Photo backup destination configured on the host (empty when none). */
   photoBackupRoot: string;
   photoBackupConfigured: boolean;
   photoBackupAvailable?: boolean;
-  /** What this device may do with files; absent on older agents (then nothing is hidden and the agent enforces). */
+  /** What this device may do with files; absent when the agent does not report it, and then nothing is hidden. */
   fileCapabilities?: DeviceGrants;
   effectiveScope: 'global' | 'device';
   /** True when the device's jail is outside all host roots: no filesystem access at all. */
@@ -210,7 +212,7 @@ function parseFileCapabilities(v: unknown): DeviceGrants | undefined {
   return typeof o.wake === 'boolean' ? { ...grants, wake: o.wake } : grants;
 }
 
-/** Whether an action is offered: unknown capabilities (older agent, not loaded yet) never hide anything. */
+/** Whether an action is offered; an unknown capability never hides it. */
 export const can = (caps: DeviceGrants | undefined, c: DeviceGrant): boolean => caps === undefined || (caps[c] ?? c === 'wake');
 
 export const parseStatus = objectOnly((j: Json): AgentStatus => ({
@@ -278,7 +280,7 @@ export type SearchResult = { entries: Entry[]; truncated: boolean; timeBudgetHit
 const flagSet = (headers: Record<string, string>, name: string) =>
   Object.entries(headers).some(([k, v]) => k.toLowerCase() === name && v.trim() === '1');
 
-/** Search and recent bodies are bare arrays; truncation state arrives in `X-Search-*` response headers (case-insensitive). */
+/** Parses a bare-array body and its X-Search truncation headers (case-insensitive). */
 export const parseSearchResult = (body: unknown, headers: Record<string, string>): SearchResult => ({
   entries: Array.isArray(body) ? (body as Json[]).map(parseEntry) : [],
   truncated: flagSet(headers, 'x-search-truncated'),
@@ -287,7 +289,7 @@ export const parseSearchResult = (body: unknown, headers: Record<string, string>
 
 /** One child of a scanned folder with the size of everything under it. */
 export type UsageEntry = { name: string; isDir: boolean; bytes: number };
-/** Answer of GET /fs/usage: per-child sizes, largest first. `partial` means the scan hit its time budget. */
+/** Per-child sizes of a scanned folder, largest first; `partial` means the scan ran out of time. */
 export type UsageResult = { path: string; totalBytes: number; partial: boolean; entries: UsageEntry[] };
 
 export const parseUsage = (body: unknown, headers: Record<string, string>): UsageResult => {
@@ -302,7 +304,7 @@ export const parseUsage = (body: unknown, headers: Record<string, string>): Usag
   };
 };
 
-/** A one-time share link. `token` and `url` exist only in the mint response; list entries carry `tokenHash` and `path`. */
+/** A one-time share link; `token` and `url` are present only on creation, list entries carry `tokenHash` and `path`. */
 export type ShareLink = { token: string; tokenHash: string; path: string; expiresAt: number; url: string };
 
 export const parseShareLink = total((j: Json): ShareLink => ({
@@ -313,7 +315,7 @@ export const parseShareLink = total((j: Json): ShareLink => ({
   url: str(j.url) ?? "",
 }));
 
-/** A phone asking to be let in, waiting for the owner to allow or refuse it (`GET /pair/requests`). */
+/** A pending request from a phone to be let in, awaiting the owner's decision. */
 export type PairRequest = {
   id: string;
   /** The name the phone gave itself. */
@@ -349,7 +351,7 @@ export type MediaInfo = {
   durationMs?: number;
 };
 
-/** Reads `GET /fs/media-info`; a field of the wrong type or an unreadable date is left out, so `{}` is a valid answer. */
+/** Parses media info; a field of the wrong type or an unreadable date is left out, so `{}` is valid. */
 export const parseMediaInfo = total((j: Json): MediaInfo => {
   const out: MediaInfo = {};
   const w = num(j.width);
@@ -363,20 +365,20 @@ export const parseMediaInfo = total((j: Json): MediaInfo => {
   return out;
 });
 
-/** Owners manage the host; devices paired by code manage only themselves. Older agents omit `isAdmin`, so unknown counts as owner. */
+/** Owners manage the host; code-paired devices manage only themselves. A missing `isAdmin` counts as owner. */
 export const canManageHost = (s: Pick<AgentStatus, 'isAdmin' | 'isAdminKnown'>) => s.isAdmin || !s.isAdminKnown;
 
 export type FileCapability = 'browse' | 'download' | 'upload' | 'modify' | 'delete' | 'share';
 export const FILE_CAPABILITIES: FileCapability[] = ['browse', 'download', 'upload', 'modify', 'delete', 'share'];
 
-/** A per-device grant: the six file permissions plus `wake` (Wake-on-LAN through the agent, POST /wol), which the agent lists with them but older agents do not send. */
+/** A per-device grant: one of the six file permissions, or `wake` (Wake-on-LAN). */
 export type DeviceGrant = FileCapability | 'wake';
 export const DEVICE_GRANTS: DeviceGrant[] = [...FILE_CAPABILITIES, 'wake'];
 
 /** The grants a device holds: the six file permissions always, `wake` only when the agent reports it. */
 export type DeviceGrants = Record<FileCapability, boolean> & { wake?: boolean };
 
-/** A device paired with a host. Capability flags are absent on agents that predate them. */
+/** A device paired with a host; capability flags are absent when the agent does not report them. */
 export type Device = {
   id: string;
   label: string;
@@ -397,7 +399,7 @@ export type Device = {
   modify?: boolean;
   delete?: boolean;
   share?: boolean;
-  /** Absent on agents that predate the Wake-on-LAN grant. */
+  /** Absent when the agent does not report it. */
   wake?: boolean;
 };
 
@@ -427,6 +429,28 @@ export const parseDevice = total((j: Json): Device => ({
 
 export const hasAppCapabilities = (d: Device) => d.viewApps !== undefined && d.launchApps !== undefined;
 export const hasFileCapabilities = (d: Device) => FILE_CAPABILITIES.every((c) => d[c] !== undefined);
+
+/**
+ * The app-access pair to send after a switch flips. Launching needs catalog access, so turning the catalog off
+ * turns launching off in the same PATCH; turning launching on is ignored while the catalog is off.
+ */
+export function nextAppCapabilities(d: Pick<Device, 'viewApps' | 'launchApps'>, change: { viewApps?: boolean; launchApps?: boolean }): { viewApps: boolean; launchApps: boolean } {
+  const viewApps = change.viewApps ?? d.viewApps ?? false;
+  const currentLaunch = d.viewApps === true && d.launchApps === true;
+  return { viewApps, launchApps: change.viewApps === false ? false : viewApps ? (change.launchApps ?? currentLaunch) : false };
+}
+
+/** All file grants after flipping one; the host always receives the complete set. `wake` is left out for a host that does not report it. */
+export function nextFileGrants(d: Pick<Device, DeviceGrant>, change: Partial<Record<DeviceGrant, boolean>>): DeviceGrants {
+  return Object.fromEntries(
+    DEVICE_GRANTS.filter((c) => c !== 'wake' || d.wake !== undefined || change.wake !== undefined).map((c) => [c, change[c] ?? d[c] ?? false]),
+  ) as DeviceGrants;
+}
+
+/** Applies [patch] to the device with [id], leaving the rest of the list untouched. */
+export const patchDevice = (list: Device[], id: string, patch: Partial<Device>) => list.map((d) => (d.id === id ? { ...d, ...patch } : d));
+/** The six file grants a device holds; a grant that is absent or not `true` reads as false. */
+export const fileGrantsOf = (d: Device): Record<FileCapability, boolean> => Object.fromEntries(FILE_CAPABILITIES.map((c) => [c, d[c] === true])) as Record<FileCapability, boolean>;
 
 export type BandwidthSettings = {
   maxUploadBytesPerSec: number;
@@ -458,8 +482,23 @@ export const parseAuditEntry = total((j: Json): AuditEntry => {
 });
 
 /** One launchable entry of a host's app catalog. `id` is opaque and server-issued: never a path or command line. */
-export type HostApp = { id: string; name: string; launchable: boolean; description?: string; icon?: string; category?: string };
+export type HostApp = { id: string; name: string; launchable: boolean; description?: string; icon?: string; category?: string; running?: boolean; processes?: HostAppProcess[] };
+/** One running process of an app. `id` is opaque and server-issued ("proc_<hex>"), never an OS pid. */
+export type HostAppProcess = { id: string; name: string };
 export type HostAppCatalog = { platform: string; apps: HostApp[]; launchAllowed: boolean };
+
+/** The process list of a running app; entries without an id and a name are dropped, and an absent list stays absent. */
+const parseProcesses = (raw: unknown): HostAppProcess[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out: HostAppProcess[] = [];
+  for (const p of raw as Json[]) {
+    if (typeof p !== 'object' || p === null) continue;
+    const id = str(p.id);
+    const name = str(p.name);
+    if (id && name) out.push({ id, name });
+  }
+  return out;
+};
 
 export const parseHostAppCatalog = (raw: Json): HostAppCatalog => {
   const j = obj(raw);
@@ -470,9 +509,9 @@ export const parseHostAppCatalog = (raw: Json): HostAppCatalog => {
     const id = str(a.id);
     const name = str(a.name);
     if (!id || !name || name.trim() === '') throw new Error(t('invalidAppCatalogEntryMessage'));
-    // Older agents listed only apps they could launch.
-    return { id, name, launchable: bool(a.launchable, true), description: str(a.description), icon: str(a.icon), category: str(a.category) };
+    // An entry without a `launchable` flag counts as launchable.
+    return { id, name, launchable: bool(a.launchable, true), description: str(a.description), icon: str(a.icon), category: str(a.category), running: optBool(a.running), processes: parseProcesses(a.processes) };
   });
-  // A missing flag from an older agent means launching is off, the safe reading.
+  // A missing flag means launching is off.
   return { platform: str(j.platform) ?? '', apps, launchAllowed: bool(j.launchAllowed, false) };
 };

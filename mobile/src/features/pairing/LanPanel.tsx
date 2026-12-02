@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, View } from 'react-native';
+import { ActivityIndicator, ScrollView, View } from 'react-native';
 
 import { mergeDiscovered, type DiscoveredAgent } from '../../core/discovery';
 import type { Host } from '../../core/models/host';
@@ -18,7 +18,7 @@ import { savedHostAt } from './savedComputers';
  */
 const LAN_RESULTS_HEIGHT = 192;
 
-export type LanScan = { agents: DiscoveredAgent[]; scanning: boolean; searched: boolean; failed: boolean; supported: boolean; toggle: () => Promise<void> };
+export type LanScan = { agents: DiscoveredAgent[]; scanning: boolean; searched: boolean; failed: boolean; toggle: () => Promise<void> };
 
 /** Local-network discovery state: one search at a time, stopped when the screen goes away. [toggle] starts or stops a search. */
 export function useLanScan(): LanScan {
@@ -61,17 +61,17 @@ export function useLanScan(): LanScan {
     }
   }, []);
 
-  return { agents, scanning, searched, failed, supported: Platform.OS === 'android', toggle };
+  return { agents, scanning, searched, failed, toggle };
 }
 
 /**
  * "On this Wi-Fi": one row per computer found, each with a Connect button, plus a quiet line for searching, nothing found
  * or a failed search and a text button to search again. The computer's address is not shown here; only its name. A computer
- * that is already in [saved] reads "Already added" and its button is off, so it cannot be added a second time.
+ * that is already in [saved] reads "Already added" in place of the Connect button, so it cannot be added a second time.
  */
 export function LanPanel({ scan, onSelect, saved = [] }: { scan: LanScan; onSelect: (authority: string) => void; saved?: readonly Host[] }) {
   const c = useScheme();
-  const { agents, scanning, searched, failed, supported } = scan;
+  const { agents, scanning, searched, failed } = scan;
   const note = (text: string) => (
     <Text style={[LumenType.meta, { paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm }]} color={c.onSurfaceVariant}>
       {text}
@@ -83,8 +83,7 @@ export function LanPanel({ scan, onSelect, saved = [] }: { scan: LanScan; onSele
         <SectionLabel title={t('giOnWifi')} />
       </View>
       <ScrollView style={{ height: LAN_RESULTS_HEIGHT }} nestedScrollEnabled>
-        {!supported ? note(t('giWifiUnavailable')) : null}
-        {supported && scanning ? (
+        {scanning ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md2, paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm }} accessibilityRole="progressbar">
             <ActivityIndicator size="small" color={c.onSurfaceVariant} />
             <Text style={LumenType.meta} color={c.onSurfaceVariant}>
@@ -92,8 +91,8 @@ export function LanPanel({ scan, onSelect, saved = [] }: { scan: LanScan; onSele
             </Text>
           </View>
         ) : null}
-        {supported && failed ? note(t('giSearchFailed')) : null}
-        {supported && !failed && !scanning && searched && agents.length === 0 ? note(t('giNoneFound')) : null}
+        {failed ? note(t('giSearchFailed')) : null}
+        {!failed && !scanning && searched && agents.length === 0 ? note(t('giNoneFound')) : null}
         {agents.map((a) => {
           const known = savedHostAt(saved, a.authority) !== undefined;
           return (
@@ -102,13 +101,13 @@ export function LanPanel({ scan, onSelect, saved = [] }: { scan: LanScan; onSele
               lead={<Emoji name="monitor" size={32} />}
               title={a.name}
               subtitle={known ? t('giAlreadyAdded') : t('giRfeRunning')}
-              trailing={known ? <Button size="s" kind="neutral" label={t('giAdded')} disabled onPress={() => undefined} /> : <Button size="s" kind="neutral" label={t('giConnect')} onPress={() => onSelect(a.authority)} />}
+              trailing={known ? <Text style={[LumenType.meta, { paddingHorizontal: Spacing.md }]} color={c.onSurfaceVariant}>{t('giAdded')}</Text> : <Button size="s" kind="neutral" label={t('giConnect')} onPress={() => onSelect(a.authority)} />}
             />
           );
         })}
       </ScrollView>
       <View style={{ paddingHorizontal: Spacing.xs, minHeight: LumenSize.actionHeightSmall, alignItems: 'flex-start', justifyContent: 'center' }}>
-        {supported && !scanning && searched ? <Button size="s" kind="text" label={t('giSearchAgain')} onPress={() => void scan.toggle()} /> : null}
+        {!scanning && searched ? <Button size="s" kind="text" label={t('giSearchAgain')} onPress={() => void scan.toggle()} /> : null}
       </View>
     </View>
   );

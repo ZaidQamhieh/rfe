@@ -16,7 +16,8 @@ export function renameUndo(oldPath: string, newPath: string): UndoOp | null {
  * as moved, and only ones that really changed folder. Only for a plain move: one that kept both or overwrote
  * changed names or removed files, which cannot be put back.
  */
-export function moveUndo(sources: readonly string[], destDir: string, results: readonly BatchItemResult[]): UndoOp | null {
+export function moveUndo(sources: readonly string[], destDir: string, results: readonly BatchItemResult[], mode: { copy?: boolean; duplicate?: boolean; overwrite?: boolean } = {}): UndoOp | null {
+  if (mode.copy || mode.duplicate || mode.overwrite) return null;
   const moved = new Set(results.filter((r) => r.ok).map((r) => r.path));
   const groups = new Map<string, string[]>();
   for (const src of sources) {

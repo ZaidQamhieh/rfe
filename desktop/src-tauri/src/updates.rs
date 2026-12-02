@@ -14,8 +14,17 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The releases of the project, newest first.
-pub const RELEASES_URL: &str = "https://api.github.com/repos/ZaidQamhieh/rfe/releases?per_page=50";
+/// The GitHub repository that publishes this app's releases. A build can point elsewhere with `RFE_GITHUB_REPO`.
+pub fn github_repo() -> &'static str {
+    option_env!("RFE_GITHUB_REPO").unwrap_or("ZaidQamhieh/rfe")
+}
+/// The releases API address of that repository, newest first.
+pub fn releases_url() -> String {
+    format!(
+        "https://api.github.com/repos/{}/releases?per_page=50",
+        github_repo()
+    )
+}
 /// The start of a release page address the app will open (only the project's GitHub host).
 const RELEASE_PAGE_PREFIX: &str = "https://github.com/";
 /// Release tags that carry this app: `host-v` (agent and app together), `desktop-v` before that.
@@ -255,7 +264,7 @@ async fn capped(mut resp: reqwest::Response, max: usize) -> Result<Vec<u8>, Stri
     Ok(out)
 }
 
-/// How many releases one page of the list holds (the `per_page` of `RELEASES_URL`).
+/// How many releases one page of the list holds (the `per_page` of `releases_url()`).
 const PAGE: usize = 50;
 /// How many pages are read while none of their releases is one this app wants.
 const MAX_PAGES: usize = 4;
@@ -319,11 +328,19 @@ pub async fn check_at(
         if r.draft || ((r.prerelease || v.is_pre()) && !beta) {
             continue;
         }
-        if best.as_ref().map_or(true, |(b, _)| v > *b) {
+        if best.as_ref().is_none_or(|(b, _)| v > *b) {
             best = Some((v, r));
         }
     }
     let Some((v, r)) = best else {
+        /* Releases exist but none is one this app can take: that is a finding to show, not "up to date". */
+        if !list.is_empty() {
+            return Err(format!(
+                "GitHub lists {} releases but none is a desktop release for the {} channel.",
+                list.len(),
+                if beta { "beta" } else { "stable" }
+            ));
+        }
         return Ok(UpdateView {
             current: current.to_string(),
             latest: current.to_string(),
@@ -573,7 +590,7 @@ async fn fetch_checked(
 #[tauri::command]
 pub async fn update_check(channel: String) -> Result<UpdateView, String> {
     check_at(
-        RELEASES_URL,
+        &releases_url(),
         env!("CARGO_PKG_VERSION"),
         channel == "beta",
         package_suffix(
@@ -596,7 +613,7 @@ pub async fn update_download(
         return Err("that is not a version".into());
     }
     let dir = crate::transfers::download_folder(&app)?;
-    let path = download_at(RELEASES_URL, &version, &name, &dir).await?;
+    let path = download_at(&releases_url(), &version, &name, &dir).await?;
     crate::applog::info("an update package was downloaded and checked");
     Ok(path.display().to_string())
 }

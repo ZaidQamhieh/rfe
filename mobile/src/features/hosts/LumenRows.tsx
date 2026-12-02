@@ -141,7 +141,7 @@ export function MethodRow({ icon: Icon, tone, title, subtitle, note, noteColor, 
 }
 
 /** `.permission-row`: a row inside a grouped card, hairline-separated, with a plain pill on the right. */
-export function PermissionRow({ icon: Icon, tone, title, subtitle, right, last, onPress }: Omit<RowProps, 'selected' | 'note' | 'noteColor'> & { last?: boolean }) {
+export function PermissionRow({ icon: Icon, tone, title, subtitle, right, last, onPress }: Omit<RowProps, 'selected' | 'note' | 'noteColor' | 'accessibilityLabel'> & { last?: boolean }) {
   const c = useScheme();
   const body = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md2, minHeight: 56, paddingVertical: Spacing.md2, paddingHorizontal: Spacing.xs, borderBottomWidth: last ? 0 : 1, borderBottomColor: mix(c.onSurfaceVariant, c.surfaceContainer, 0.16) }}>

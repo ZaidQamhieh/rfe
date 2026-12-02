@@ -6,7 +6,7 @@ rfeModule('pages', ['ui'], function () {
   Object.assign(S, A.store.get(KEY, {}));
   st.sheetOpen = false; /* the strip always starts folded; it opens when a transfer is queued */
   const save = () => { if (/[?&]thumb=1/.test(location.search)) return; A.store.set(KEY, S); };
-  /* The page scales with the window by itself (the root size in app.css: 16px at 1280px wide, up to 24px at 2560px wide). Interface size multiplies that, and the smallest window grows with it. */
+  /* The page scales with the window (root size: 16px at 1280px wide, up to 24px at 2560px wide); interface size multiplies that, and the smallest window grows with it. */
   let scaleNow = 1;
   const UI_SIZE_BASE = 100, UI_SCALE_MIN = 0.9, UI_SCALE_MAX = 1.3; /* the interface size in percent (100 is normal) and the scale range it maps to */
   A.applyZoom = () => {
@@ -41,17 +41,24 @@ rfeModule('pages', ['ui'], function () {
   A.setMainHost = (h) => { A.mainPane.setHost(h); renderChip(); renderDetail(); renderRail(); };
 
   /* ---------- routing / layout ---------- */
-  /* Opens a page. In the v5 window one tab, Devices, holds the computers and the phones paired with each: 'devices' and 'computers' both open it ('devices' with the phones section shown). */
-  A.go = (v) => {
-    if (v === 'computers') v = 'servers'; /* alias: the page is called Devices now, and its view id stays 'servers' */
-    if (v === 'devices' && A.v5on && A.v5on() && A.v5Devices) { A.v5Devices.reveal(); v = 'servers'; }
+  /* Opens a page. The Devices tab holds the computers and the phones paired with each; 'devices' and 'computers' both open it, 'devices' with the phones section shown. */
+  const goBase = (v) => {
+    if (v === 'computers') v = 'servers'; /* 'computers' is an alias for the 'servers' view */
+    if (v === 'devices' && A.v5Devices) { A.v5Devices.reveal(); v = 'servers'; }
     if (st.view === v && v !== 'files') { renderStage(); return; }
     st.view = v; closePop(); renderAll(); if (v === 'tools' && A.toolOpened) A.toolOpened();
   };
+  /* Runs the A.beforeGo hooks, opens the page, then runs the A.afterGo hooks with the view asked for and the result. */
+  A.go = (v) => {
+    for (const hook of A.beforeGo) hook(v);
+    const r = goBase(v);
+    for (const hook of A.afterGo) hook(v, r);
+    return r;
+  };
   function layout() {
-    const tree = st.view === 'files' && !!A.v5Files && A.v5Files.on(); /* the v5 Files page keeps its details inside the page, so the side column is not used */
-    const v5r = !!A.v5Devices && A.v5Devices.rail(); /* the v5 Devices and History pages carry their own right panel (v5-devices.js) */
-    const m = $('#main'); m.classList.toggle('v5r', v5r); m.classList.toggle('nosid', (st.view !== 'files' || tree) && !v5r); m.classList.toggle('nosheet', st.view === 'transfers' || tree); /* the v5 Files page has no floating Transfers pill (the sidebar's Transfers page shows them) */
+    const tree = st.view === 'files' && !!A.v5Files; /* the Files page keeps its details inside the page, so the side column is not used */
+    const v5r = !!A.v5Devices && A.v5Devices.rail(); /* the Devices and History pages carry their own right panel */
+    const m = $('#main'); m.classList.toggle('v5r', v5r); m.classList.toggle('nosid', (st.view !== 'files' || tree) && !v5r); m.classList.toggle('nosheet', st.view === 'transfers' || tree); /* the Files page has no floating Transfers pill */
     m.classList.toggle('sidehid', st.view === 'files' && !!S.sideHide);
     m.style.setProperty('--sidew', sideNow().toFixed(2) + 'rem');
     const gp = $('#rszSide'); if (gp) { gp.setAttribute('aria-valuemin', '0'); gp.setAttribute('aria-valuemax', String(Math.round(sideMax()))); gp.setAttribute('aria-valuenow', S.sideHide ? '0' : String(Math.round(sideNow()))); }
@@ -61,8 +68,8 @@ rfeModule('pages', ['ui'], function () {
     $('#app').classList.toggle('wide', railWideNow);
     $('#app').classList.toggle('drawer', railDrawerNow);
     $('#app').classList.toggle('collapsed', !railWideNow && !railDrawerNow); /* the navigation shows icons only */
-    $('#app').classList.toggle('sbmin', !railWideNow && !railDrawerNow && !$('#app').classList.contains('sbpeek')); /* the v5 sidebar's own name for the icons-only column */
-    const sbar = $('.sbar'); if (sbar) sbar.hidden = st.view !== 'search'; /* the search field shows only on the Search page, until the search panel replaces it */
+    $('#app').classList.toggle('sbmin', !railWideNow && !railDrawerNow && !$('#app').classList.contains('sbpeek')); /* the sidebar's icons-only state */
+    const sbar = $('.sbar'); if (sbar) sbar.hidden = st.view !== 'search'; /* the search field shows only on the Search page */
     const b = $('#btnSide'); if (b) { b.hidden = st.view !== 'files'; b.setAttribute('aria-pressed', String(!S.sideHide)); b.title = S.sideHide ? 'Show details' : 'Hide details'; }
   }
   /* ---------- sizes, in rem so they scale with the window: the side panel and the transfers strip are dragged to the size wanted, or folded away ---------- */
@@ -85,7 +92,7 @@ rfeModule('pages', ['ui'], function () {
     el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp); el.addEventListener('pointercancel', onUp); document.body.classList.add('resizing'); document.body.style.cursor = getComputedStyle(el).cursor;
   }
   const refit = () => { [A.mainPane, A.localPane].forEach((p) => p && p.fit && p.fit()); A.mainPane.render && A.mainPane.render(); };
-  /* The columns cannot interpolate between one track and two, so the panel itself carries the motion: it slides in from the side. It is never faded and no copy of it lingers, so there is no frame where it is half gone. */
+  /* CSS grid tracks cannot animate between one and two columns, so the panel itself slides in from the side. It is never faded and no copy lingers. */
   A.toggleSide = () => {
     const side = $('#side'); const calm = matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
     S.sideHide = !S.sideHide; save(); layout(); refit();
@@ -104,9 +111,9 @@ rfeModule('pages', ['ui'], function () {
   grip.addEventListener('dblclick', () => { S.sideR = SIDE_DEF; S.sideHide = false; save(); layout(); refit(); });
   let lastUnit = 0;
   addEventListener('resize', () => { layout(); renderRail(); const u = A.u(); if (u !== lastUnit) { lastUnit = u; refit(); } else [A.mainPane, A.localPane].forEach((p) => p && p.fit && p.fit()); });
-  function renderAll() { layout(); renderRail(); renderChip(); renderStage(); renderSide(); renderSheet(true); const nm = { home: 'Overview', files: 'Files', servers: A.v5on && A.v5on() ? 'Devices' : 'Computers', devices: 'Devices', transfers: 'Transfers', search: 'Search', tools: 'Tools', history: 'History', settings: 'Settings' }[st.view]; document.title = (nm ? nm + ' - ' : '') + 'RFE'; }
+  function renderAll() { layout(); renderRail(); renderChip(); renderStage(); renderSide(); renderSheet(true); const nm = { home: 'Overview', files: 'Files', servers: 'Devices', devices: 'Devices', transfers: 'Transfers', search: 'Search', tools: 'Tools', history: 'History', settings: 'Settings' }[st.view]; document.title = (nm ? nm + ' - ' : '') + 'RFE'; }
   A.renderAll = renderAll;
-  A.renderRail = () => renderRail(); /* A control that redraws the page keeps the keyboard focus: the same switch or segment button gets it back. */
+  A.renderRail = () => renderRail(); /* Redraws the rail and gives keyboard focus back to the control that was used. */
   A.pageSettings = () => {
     const a = document.activeElement; const inSeg = a && a.closest && a.closest('[data-set]');
     const sel = a && a.dataset && $('#stage').contains(a) ? (a.dataset.sw ? '[data-sw="' + a.dataset.sw + '"]' : a.dataset.sx ? '[data-sx="' + a.dataset.sx + '"]' : a.dataset.snav ? '[data-snav="' + a.dataset.snav + '"]' : inSeg && a.dataset.v !== undefined ? '[data-set="' + inSeg.dataset.set + '"] [data-v="' + a.dataset.v + '"]' : '') : '';
@@ -119,7 +126,7 @@ rfeModule('pages', ['ui'], function () {
   function counts() {
     const T = E.tasks; const g = { active: 0, attn: 0, queued: 0, done: 0 }; for (const t of T) g[A.groupOf(t)]++; return g;
   }
-  /* Draws the v5 sidebar: the logo row with its collapse button, the nine destinations (Overview has no page yet and opens Files), the computers saved in the app each with its real state, and "Add a computer". Counts and states come from the engine; with no computer saved the list is empty. */
+  /* Draws the sidebar: the logo row with its collapse button, the nine destinations (Overview opens Files), one row per saved computer with its state, and "Add a computer". */
   /* A computer's connection state: the dot's tone and the short word beside it (nothing for a computer that is up). */
 const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 'needs OK'], login: ['warn', 'sign in'], connecting: ['warn', 'connecting'], lost: ['bad', 'lost'], offline: ['off', 'offline'], disconnected: ['off', 'not connected'] };
   A.PC_STATE = PCS;
@@ -131,17 +138,15 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     /* A computer's dot and the short word beside it: nothing for a computer that is up, plain words for the rest. */
     const pc = (s) => { const p = PCS[s.state] || ['off', STL[s.state] || s.state]; return '<button class="pc" data-pc="' + esc(s.id) + '" title="' + esc(s.name) + '"><i class="k-dot ' + p[0] + '"></i><span class="pn">' + esc(s.name) + '</span>' + (p[1] ? '<small>' + (s.state === 'offline' && s.incompatible ? 'too old' : p[1]) + '</small>' : '') + '</button>'; };
     const lab = wide ? 'Collapse navigation' : 'Expand navigation';
-    /* Redrawing the rail must not drop the keyboard focus from the button that was just used. */
+    /* Redrawing keeps keyboard focus on the button that was just used. */
     const fa = document.activeElement; const fsel = fa && $('#rail').contains(fa) ? (fa.dataset.go ? '[data-go="' + fa.dataset.go + '"]' : fa.dataset.new ? '[data-new]' : fa.dataset.menu ? '[data-menu]' : fa.dataset.pc ? '[data-pc="' + fa.dataset.pc + '"]' : '') : '';
     $('#rail').innerHTML = '<div class="lg"><svg class="lg-key" viewBox="100 100 294 294" width="22" height="22" fill="none" stroke="currentColor" stroke-width="48" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="196" cy="196" r="66"/><path d="M246 246L364 364M330 330L362 298M296 296L318 274"/><circle cx="196" cy="196" r="24" fill="currentColor" stroke="none"/></svg><span>RFE</span><button class="sb-t" data-menu="1" title="' + lab + ' (Ctrl+. or Ctrl+\\)" aria-label="' + lab + '" aria-keyshortcuts="Control+Period Control+Backslash" aria-expanded="' + wide + '">' + ic('panel', { size: 16 }) + '</button></div>' +
-      N('home', 'grid', 'Overview') + N('files', 'folder', 'Files') + N('servers', 'server', A.v5on && A.v5on() ? 'Devices' : 'Computers', A.v5on && A.v5on() && A.X && A.X.inbox && A.X.inbox.length ? badge(A.X.inbox.length, true) : '') + (A.v5on && A.v5on() ? '' : N('devices', 'phone', 'Devices', A.X && A.X.inbox && A.X.inbox.length ? badge(A.X.inbox.length, true) : '')) +
+      N('home', 'grid', 'Overview') + N('files', 'folder', 'Files') + N('servers', 'server', 'Devices', A.X && A.X.inbox && A.X.inbox.length ? badge(A.X.inbox.length, true) : '') +
       N('transfers', 'swap', 'Transfers', c.attn ? badge(c.attn) : c.active + c.queued ? badge(c.active + c.queued) : '') +
       N('tools', 'layers', 'Tools') + N('history', 'history', 'History') + N('settings', 'sliders', 'Settings') +
-      '<h4>Computers</h4>' + E.servers.map(pc).join('') + '<button class="pc" data-new="1" title="Add a computer" aria-label="Add a computer">' + ic('plus', { size: 14 }) + 'Add a computer</button><span class="gap"></span>';
-    if (fsel) { const n = $(fsel, $('#rail')); if (n) n.focus(); }
-  }
+      '<h4>Computers</h4>' + E.servers.map(pc).join('') + '<button class="pc" data-new="1" title="Add a computer" aria-label="Add a computer">' + ic('plus', { size: 14 }) + 'Add a computer</button><span class="gap"></span>';    if (fsel) { const n = $(fsel, $('#rail')); if (n) n.focus(); }  }
   $('#rail').addEventListener('click', (e) => {
-    e.railHandled = true; /* the page-wide click that closes the drawer must not see this one */
+    e.railHandled = true; /* marks the click as handled so the page-wide click handler ignores it */
     const b = e.target.closest('[data-go]'), p = e.target.closest('[data-pc]');
     if (b) { st.drawer = false; layout(); A.go(b.dataset.go); if (b.dataset.go === 'search') { const q = $('#q'); if (q) q.focus(); } } else if (e.target.closest('[data-new]')) { st.drawer = false; layout(); A.serverDialog(); }
     else if (p) { /* A computer that is up (or can be connected) opens in Files; any other state is handled on the Computers page. */
@@ -154,14 +159,14 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     if (remW() >= WIDE_MIN) { S.railWide = !S.railWide; save(); } else st.drawer = !st.drawer;
     layout(); renderRail(); A.mainPane.render && A.mainPane.render();
   };
-  /* The drawer (a window under 75 rem (WIDE_MIN)) closes with Escape or a click anywhere else. */
+  /* In a window under 75 rem the drawer closes on Escape or a click anywhere else. */
   const closeDrawer = () => { if (!st.drawer) return; st.drawer = false; layout(); renderRail(); };
   document.addEventListener('click', (e) => { if (st.drawer && !e.railHandled && !e.target.closest('#rail')) closeDrawer(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && st.drawer) { closeDrawer(); const m = $('#rail [data-menu]'); if (m) m.focus(); } });
 
   /* ---------- top bar ---------- */
   function buildTop() {
-    /* The slim v5 top bar: Pair a phone, the notifications bell and the account button. The search field is there too but hidden except on the Search page (layout() shows it), until the search panel replaces it. */
+    /* The slim top bar: Pair a phone, the notifications bell and the account button. The search field is hidden except on the Search page. */
     $('#top').innerHTML = '<label class="sbar" hidden>' + ic('search') + '<input id="q" placeholder="Search files on this computer" aria-label="Search" autocomplete="off"><button type="button" class="k-ib" id="qclr" aria-label="Clear search" hidden>' + ic('x', { size: 16 }) + '</button><kbd>/</kbd></label><button class="k-btn sm ghost" id="btnSearch" title="Search (Ctrl K)">' + ic('search', { size: 16 }) + '<span>Search</span></button><button class="k-btn sm ghost" id="btnQR" title="Pair a phone (QR)">' + ic('qr', { size: 16 }) + '<span>Pair a phone</span></button><button class="k-ib" id="btnBell" title="Notifications" aria-label="Notifications">' + ic('bell', { size: 16 }) + '<i class="k-nb" id="bd" hidden></i></button><button class="k-av" id="btnAv" title="Account" aria-label="Account">Z</button>';
     const q = $('#q'); let tm; const qc = $('#qclr'); const syncClr = () => { qc.hidden = !q.value; const k = $('.sbar kbd'); if (k) k.style.display = q.value ? 'none' : ''; }; q.addEventListener('input', syncClr); qc.addEventListener('click', () => { q.value = ''; syncClr(); q.focus(); });
     q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => runQuery(q.value, false), A.T.search); });
@@ -174,12 +179,13 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     $('#btnAv').addEventListener('click', (e) => { const btn = e.currentTarget, r = btn.getBoundingClientRect(); A.menu(r.right - 224 * A.u(), r.bottom + 6, [{ head: (() => { const sv = E.server(A.mainPane.host); return sv && sv.signedIn && sv.user ? sv.user + '@' + sv.name : 'Not signed in'; })() }, { icon: 'phone', label: 'Pair a phone', onClick: () => A.pairDialog && A.pairDialog() }, { icon: 'user', label: 'Accounts…', onClick: () => A.accountsDialog && A.accountsDialog() }, { icon: 'sun', label: 'Theme', onClick: () => themeMenu(btn) }, { icon: 'gear', label: 'Settings', onClick: () => A.go('settings') }, { icon: 'keyboard', label: 'Keyboard shortcuts', onClick: shortcutsDialog }]); });
   }
   function runQuery(v, commit) {
-    st.q = v.trim(); /* Only a search the user confirmed goes to Recent, not each word typed on the way. */ if (st.q && commit !== false && A.recordQuery) A.recordQuery(st.q);
+    st.q = v.trim(); /* Only a confirmed search is recorded in Recent, not each keystroke. */ if (st.q && commit !== false && A.recordQuery) A.recordQuery(st.q);
     if (!st.q) { if (st.view === 'search') { A.searchRun = null; renderStage(); } return; }
     if (st.view !== 'search') { st.view = 'search'; layout(); renderRail(); renderSide(); renderSheet(true); }
     startSearch();
   }
-  A.runQuery = (v) => { const q = $('#q'); if (q) q.value = v; runQuery(v); };
+  /* Runs a search for v: a runQueryHooks hook may take it over, else the Search page's box is filled and the search starts. */
+  A.runQuery = (v) => { for (const hook of A.runQueryHooks) if (hook(v)) return; const q = $('#q'); if (q) q.value = v; runQuery(v); };
   function renderChip() {
     const h = A.mainPane.host; const s = E.server(h) || { name: 'No computer', state: 'disconnected', latency: 0, via: '' }; const chip = $('#chip');
     const state = h === 'local' ? 'online' : s.state; const lat = h === 'local' ? 'local files' : state === 'online' ? s.latency + ' ms · ' + s.via : state === 'lost' ? 'connection lost' : state === 'offline' ? (s.incompatible ? 'agent too old' : 'offline') : state === 'connecting' ? 'connecting…' : state === 'trust' ? 'verify key' : state === 'refused' ? 'key changed' : state === 'login' ? 'sign in needed' : 'not connected';
@@ -205,23 +211,23 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
   function updateBell() { const n = E.notes.filter((x) => !x.read).length; const b = $('#bd'); if (b) { b.hidden = !n; b.textContent = n; } const bb = $('#btnBell'); if (bb) bb.setAttribute('aria-label', n ? 'Notifications, ' + n + ' unread' : 'Notifications'); }
 
   /* ---------- stage ---------- */
-  /* Draws the page of the current view into the stage. Settings goes through A.pageSettings so a full redraw gives the focused control its focus back. */
+  /* Draws the page of the current view into the stage; a full redraw gives the focused settings control its focus back. */
   function renderStage() {
     const s = $('#stage');
-    if (st.view === 'files' && A.v5Files && A.v5Files.on()) { s.className = 'stage'; A.v5Files.mount(s); A.v5Files.warm(); return; } /* the v5 window draws Files as one tree over the same main Pane (v5-files.js) */
+    if (st.view === 'files' && A.v5Files) { s.className = 'stage'; A.v5Files.mount(s); A.v5Files.warm(); return; } /* the Files page is drawn as one tree over the main pane */
     if (st.view === 'files') { s.className = 'stage'; s.innerHTML = '<div id="paneMain" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>'; A.mainPane.mount($('#paneMain')); return; }
-    if (A.v5Pages && A.v5Pages.draws(st.view)) { s.scrollTop = 0; A.v5Pages.mount(s); if (A.afterPage) A.afterPage(st.view); return; } /* the v5 window draws Overview, Transfers and Search itself (v5-transfers.js) */
+    if (A.v5Pages && A.v5Pages.draws(st.view)) { s.scrollTop = 0; A.v5Pages.mount(s); if (A.afterPage) A.afterPage(st.view); return; } /* Overview, Transfers and Search draw themselves */
     s.className = 'stage page'; s.scrollTop = 0;
     ({ servers: serversPage, transfers: pageTransfers, search: pageSearch, history: pageHistory, settings: () => A.pageSettings(), devices: () => A.pageDevices(), tools: () => A.pageTools() })[st.view](); if (A.afterPage) A.afterPage(st.view);
   }
   /* ---------- side (details + local) ---------- */
   function renderSide() {
     const side = $('#side'); if (st.view !== 'files') return;
-    if (A.v5Files && A.v5Files.on()) { side.innerHTML = ''; return; } /* the tree page carries its own details panel */
+    if (A.v5Files) { side.innerHTML = ''; return; } /* the tree page carries its own details panel */
     side.innerHTML = '<div class="stabs2" role="tablist"><button role="tab" aria-selected="' + (st.sideTab === 'details') + '" data-tab="details" class="' + (st.sideTab === 'details' ? 'on' : '') + '">Details</button><button role="tab" aria-selected="' + (st.sideTab === 'local') + '" data-tab="local" class="' + (st.sideTab === 'local' ? 'on' : '') + '">Local files</button></div><div class="sbody"><div class="detail" id="detail"' + (st.sideTab === 'details' ? '' : ' hidden') + '></div><div id="localWrap" style="display:' + (st.sideTab === 'local' ? 'flex' : 'none') + ';flex-direction:column;flex:1;min-height:0"><div id="paneLocal" style="display:flex;flex-direction:column;flex:1;min-height:0"></div><div class="da" id="localFoot" style="border-top:1px solid var(--outline-var);padding-top:.75rem"></div></div></div>';
     A.localPane.mount($('#paneLocal')); renderDetail(); renderLocalFooter();
   }
-  /* A click on the details panel: a tab, or one of its action buttons (data-do). The v5 tree page calls it for its own panel too. */
+  /* Handles a click on the details panel: a tab, or one of its action buttons (data-do). */
   A.sideClick = (e) => {
     const t = e.target.closest('[data-tab]'); if (t) { st.sideTab = t.dataset.tab; renderSide(); return; }
     const a = e.target.closest('[data-do]'); if (!a) return; const p = A.mainPane; const sel = p.selected();
@@ -232,7 +238,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
       case 'share': if (sel[0] && A.shareDialog) A.shareDialog(p.host, p.path, sel[0]); break;
       case 'more': A.openDetailMenu(a, p.ctxItems(true)); break;
       case 'uploadsel': A.localPane.transfer(); break;
-      case 'settings': A.chooseDownloadFolder().then(() => renderDetail()); break; /* the folder picker opens here and the file stays selected */
+      case 'settings': A.chooseDownloadFolder().then(() => renderDetail()); break; /* opens the folder picker and keeps the file selected */
     }
   };
   $('#side').addEventListener('click', A.sideClick);
@@ -241,9 +247,8 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     f.innerHTML = sel.length ? '<button class="btn f" data-do="uploadsel"' + (ok ? '' : ' disabled') + ' title="Upload ' + sel.length + ' to ' + esc(A.hostName(m.host)) + '">' + ic('upload') + 'Upload</button><span style="color:var(--on-var);font-size:.7812rem;align-self:center">' + (ok ? 'into ' + esc(m.path) : m.host === 'local' || !E.server(m.host) ? 'Open a computer in the file list first' : esc(A.hostName(m.host)) + ' is not connected') + '</span>' : '<div style="color:var(--on-var);font-size:.8125rem;display:flex;gap:.5rem;align-items:center">' + ic('info') + 'Select files here, then upload. Or drag them onto the file list.</div>';
   }
   /* ---------- details panel (the right column of Files) ----------
-     One layout for a file, a folder, several items and "nothing selected": a preview tile, the name with a small type icon,
-     one short line of facts, where it is, then the actions (Download, Open, Share link and a "…" menu for the rest).
-     Technical facts (full path, permissions, owner, download folder) sit in a closed "Technical details" block. */
+     One layout for a file, a folder, several items or nothing selected: a preview tile, name with type icon, one line of facts, location, then actions.
+     Technical facts sit in a closed block. */
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   /* A date for the short facts line, "1 Nov 09:12" (the year only when it is not this year); other languages use the shared date format. */
   function shortWhen(ms) {
@@ -264,7 +269,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
   const kvRows = (rows) => '<dl class="k-kv">' + rows.map((r) => '<dt>' + r[0] + '</dt><dd' + (r[2] ? ' class="' + r[2] + '"' : '') + '>' + r[1] + '</dd>').join('') + '</dl>';
   const techBlock = (rows) => '<details class="tech"><summary>Technical details</summary>' + kvRows(rows) + '</details>';
 
-  /* Thumbnails: fetched once per file version through the existing preview calls and kept for a while; the tile shows the type icon until one arrives. */
+  /* Thumbnails are fetched once per file version and cached for a while; the tile shows the type icon until one arrives. */
   const THUMBS = new Map(); const THUMB_BUSY = new Set(); let thumbWant = '';
   const wantsThumb = (host, n) => n.t !== 'dir' && U.kindOf(n) === 'image' && E.fs.canRead(n) && (host !== 'local' || n.b <= E.limits.maxImageBytes);
   const thumbKey = (host, full, n) => JSON.stringify([host, full, n.mod || 0, n.b || 0]);
@@ -293,18 +298,16 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     if (n.content) return '<div class="dprev' + (open ? ' zoom' : '') + '"' + attrs + '><pre>' + esc(n.content.split('\n').slice(0, 9).join('\n')) + '</pre></div>';
     return '<div class="dprev' + (open ? ' zoom' : '') + '"' + attrs + '>' + bigPic(window.RFE.kindOf(n), n.n, fic(n)) + '</div>';
   }
-  /* The big picture of the details panel's preview tile: with the v5 skin on, the colour picture the tree rows use for this kind of item
-     (`kind` is the app's kind word, `name` the file name); otherwise `line`, the plain line icon. */
+  /* The big picture of a preview tile: the colour picture for this kind when the Files tree provides one, otherwise `line`, the plain line icon. */
   function bigPic(kind, name, line) {
-    return A.v5Files && A.v5Files.on() && A.v5Files.emKind ? A.v5Files.emKind(kind, name, 56) : line;
+    return A.v5Files && A.v5Files.emKind ? A.v5Files.emKind(kind, name, 56) : line;
   }
-  /* The small picture before an item's name in the details panel: the colour picture of the tree row with the v5 skin on, otherwise the line icon
-     (`inList` picks the plain icon size the many-item list uses). */
+  /* The small picture before an item's name: the colour picture when the Files tree provides one, otherwise the line icon (`inList` picks the plain list icon size). */
   function smallPic(n, inList) {
-    if (A.v5Files && A.v5Files.on() && A.v5Files.emKind) return A.v5Files.emKind(window.RFE.kindOf(n), n.n || '', 16);
+    if (A.v5Files && A.v5Files.emKind) return A.v5Files.emKind(window.RFE.kindOf(n), n.n || '', 16);
     return inList ? fic(n) : window.RFE.fileIcon(n, { size: 16 });
   }
-  /* The "…" menu of the panel: the file menu of the main list plus "Save to…" (the folder downloads go to). `items` is that list. */
+  /* The "…" menu of the panel: the file menu plus "Save to…" (the folder downloads go to). */
   A.detailMenuItems = (items, host) => {
     if (host === 'local') return items;
     const out = items.slice(); const at = out.findIndex((m) => m && m.label === 'Copy path');
@@ -318,7 +321,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     const d = $('#detail'); if (!d) return; const p = A.mainPane;
     const special = A.v5Files && A.v5Files.spDetail && A.v5Files.spDetail(); /* a Trash / Share links / Apps row of the Files tree is selected */
     if (special) { d.innerHTML = special; return; }
-    if (!p.online()) { d.innerHTML = '<div class="dd dnc">' + (A.v5Files && A.v5Files.on() && A.v5Files.em ? A.v5Files.em('desktop_computer', 40) : ic('plug', { size: 40 })) + '<h3>' + esc(A.hostName(p.host)) + '</h3><p>Not connected. Details appear here once you connect.</p></div>'; return; }
+    if (!p.online()) { d.innerHTML = '<div class="dd dnc">' + (A.v5Files && A.v5Files.em ? A.v5Files.em('desktop_computer', 40) : ic('plug', { size: 40 })) + '<h3>' + esc(A.hostName(p.host)) + '</h3><p>Not connected. Details appear here once you connect.</p></div>'; return; }
     const sel = p.selected(); const dir = E.fs.get(p.host, p.path); const remote = p.host !== 'local'; const host = esc(A.hostName(p.host));
     if (sel.length === 0 && !dir) {
       d.innerHTML = '<div class="dprev">' + bigPic('dir', '', ic('folder', { size: 56 })) + '</div><h3>' + host + '</h3><p class="k-sub">Details appear here once the folder is open.</p>';
@@ -347,7 +350,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
       return;
     }
     const tot = sel.reduce((a, n) => a + E.fs.total(n).bytes, 0);
-    d.innerHTML = '<div class="dprev">' + (A.v5Files && A.v5Files.on() && A.v5Files.em ? A.v5Files.em('card_file_box', 56) : ic('copy', { size: 56 })) + '</div><h3>' + sel.length + ' items selected</h3><p class="k-sub">' + U.fmtBytes(tot) + ' total</p><ul class="names">' +
+    d.innerHTML = '<div class="dprev">' + (A.v5Files && A.v5Files.em ? A.v5Files.em('card_file_box', 56) : ic('copy', { size: 56 })) + '</div><h3>' + sel.length + ' items selected</h3><p class="k-sub">' + U.fmtBytes(tot) + ' total</p><ul class="names">' +
       sel.slice(0, 8).map((n) => '<li>' + smallPic(n, true) + '<span class="trunc">' + esc(n.n) + '</span></li>').join('') + (sel.length > 8 ? '<li class="more">and ' + (sel.length - 8) + ' more</li>' : '') + '</ul>' +
       '<div class="k-dact">' + KB('download', remote ? 'download' : 'upload', remote ? 'Download' : 'Upload', { pri: true, kc: remote ? 'Ctrl D' : '' }) + KB('delete', 'trash', 'Delete', { red: true }) + '</div>';
   }
@@ -425,17 +428,8 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
       '<div class="ac">' + act + '<button class="ib sm" data-sa="more" data-id="' + esc(s.id) + '" aria-label="More for ' + esc(s.name) + '">' + ic('more-v') + '</button></div></div>';
   }
   A.serverCard = serverCard;
-  /* The Computers page: the v5 one (v5-computers.js) while the window wears the v5 wrapper, otherwise the old cards. */
-  function serversPage() { if (A.v5Computers && A.v5Computers.on()) A.v5Computers.page(); else pageServers(); }
-  function pageServers() {
-    const on = E.servers.filter((s) => s.state === 'online').length;
-    const stage = $('#stage'); const html = '<h2 class="pt">Computers</h2><p class="ps">' + E.servers.length + ' saved · ' + on + ' connected</p><div class="grid3" id="sgrid">' + E.servers.map(serverCard).join('') + '<button type="button" class="sc add" data-sa="add">' + ic('plus') + '<b>Add a computer</b><span style="color:var(--on-var)">Address and port. You check its key next.</span></button></div>';
-    /* This runs on every tick: an unchanged page is left alone, and a rebuilt one gives focus back to the same control, so a press or a Tab stop is not lost. */
-    if (stage.querySelector('#sgrid') && stage._sv === html) return;
-    const at = document.activeElement; const key = at && stage.contains(at) ? [at.dataset.sa, at.dataset.id || at.dataset.sid] : null;
-    stage.innerHTML = html; stage._sv = html;
-    if (key && key[0]) { const back = [...stage.querySelectorAll('[data-sa]')].find((x) => x.dataset.sa === key[0] && (x.dataset.id || x.dataset.sid) === key[1]); if (back) back.focus({ preventScroll: true }); }
-  }
+  /* Draws the Computers page. */
+  function serversPage() { if (A.v5Computers) A.v5Computers.page(); }
   $('#stage').addEventListener('click', (e) => {
     const sa = e.target.closest('[data-sa]'); if (!sa || st.view !== 'servers') return; const id = sa.dataset.id; const s = id && E.server(id);
     switch (sa.dataset.sa) {
@@ -451,7 +445,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     const n = E.tasks.filter((t) => t.host === s.id && A.groupOf(t) !== 'done').length;
     A.dialog({ icon: 'trash', cls: 'danger', title: 'Forget ' + s.name + '?', body: 'This removes the saved connection and its pinned key.' + (n ? ' <b>' + n + ' unfinished transfer' + (n === 1 ? '' : 's') + ' will be cancelled.</b>' : ''), actions: [{ label: 'Cancel' }, { label: 'Forget', kind: 'ed', cb: async () => { if (A.mainPane.host === s.id) A.mainPane.setHost('local'); try { await E.forget(s.id); A.snack('Forgot ' + s.name); } catch (e) { A.snack(e.message, { error: true }); } renderAll(); } }] });
   }
-  /* Step 1 of adding a computer (type its name and address), or, given a saved computer `s`, the dialog to rename it. `pre` fills the fields again after Back. */
+  /* Step 1 of adding a computer (name and address), or the rename dialog for a saved computer `s`. `pre` refills the fields. */
   A.serverDialog = (s, pre) => {
     const edit = !!s; const v = s || pre || { name: '', host: '', port: A.DEFAULT_PORT };
     const d = A.dialog({
@@ -531,7 +525,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
 
   /* ---------- history ---------- */
   function pageHistory() {
-    if (A.v5Devices && A.v5Devices.on()) { A.v5Devices.history(); return; } /* the v5 window draws History itself (v5-devices.js) */
+    if (A.v5Devices) { A.v5Devices.history(); return; } /* the History page draws itself */
     const F =[['all', 'All'], ['transfer', 'Transfers'], ['conn', 'Connections'], ['audit', 'Security'], ['err', 'Errors']]; const f = st.histFilter;
     const rows = E.history.filter((h) => f === 'all' || (f === 'err' ? h.error : f === 'transfer' ? h.kind === 'transfer' || h.kind === 'queue' : h.kind === f));
     $('#stage').innerHTML = '<div style="display:flex;align-items:center;gap:.625rem"><div style="flex:1"><h2 class="pt">History</h2></div><button class="btn tx" data-hc="1">Clear history</button></div><div class="chips" style="padding:.375rem 0 .625rem">' + F.map((x) => '<button class="chip' + (f === x[0] ? ' on' : '') + '" data-hf="' + x[0] + '">' + (f === x[0] ? ic('check') : '') + x[1] + '</button>').join('') + '</div>' +
@@ -542,21 +536,19 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
   });
 
   /* ---------- settings ---------- */
+  const LIMITS = [0, 10, 25, 50];
+  const limitCustom = () => { const c = !LIMITS.includes(+S.limit); return '<button data-limcustom="1" class="' + (c ? 'on' : '') + '" aria-pressed="' + c + '">' + (c ? esc(+S.limit + ' MB/s') : 'Custom') + '</button>'; };
+  /* The built-in Settings groups; later files add their own groups and rows through the same registry. */
+  A.settingsGroup('Transfers', ({ row, seg, sw }) => row('Parallel transfers', 'How many files move at the same time.', seg('parallel', [[1, '1'], [2, '2'], [3, '3'], [4, '4']])) + row('Speed limit', 'Caps the total speed of all transfers.', seg('limit', [[0, 'None'], [10, '10 MB/s'], [25, '25 MB/s'], [50, '50 MB/s']]).replace(/<\/div>$/, limitCustom() + '</div>')) + row('When a name already exists', 'What happens when a file with the same name is already there.', seg('onConflict', [['ask', 'Ask'], ['replace', 'Replace'], ['keep', 'Keep both'], ['skip', 'Skip']])) + row('Check every download', 'Makes sure each file arrives complete and unchanged', sw('verify')) + row('Download folder', '<span class="mono">' + esc(A.downloadDir()) + '</span>', '<span style="display:flex;gap:.5rem"><button class="btn" data-sx="dlfolder">' + ic('folder-open') + 'Change…</button><button class="btn tx" data-sx="dlreset">Reset</button></span>'));
+  A.settingsGroup('Connection', ({ row, sw }) => row('Reconnect automatically', 'Try again by itself when a computer goes away.', sw('autoReconnect')));
+  A.settingsGroup('Appearance', ({ row, seg }) => row('Theme', 'Follows the system unless you choose', seg('theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']])) + row('Row density', '', seg('density', [['comfortable', 'Comfortable'], ['compact', 'Compact']])) + row('Interface size', 'Makes text and buttons bigger or smaller', seg('uiSize', [[90, '90%'], [100, '100%'], [115, '115%'], [130, '130%']])) + row('Open files and folders', 'One click opens folders and shows previewable files', seg('openMode', [['single', 'One click'], ['double', 'Two clicks']])));
+  A.settingsGroup('Help', () => '<div class="sr"><div class="l"><b>Keyboard shortcuts</b><small>Press <span class="kbd">Ctrl</span> <span class="kbd">K</span> for everything</small></div><button class="btn" data-sx="keys">' + ic('keyboard') + 'Show</button></div>');
+  /* Draws the Settings page: the navigation list of every registered group and the one group that is open. */
   function pageSettings() {
-    const LIMITS = [0, 10, 25, 50];
-    const limitCustom = () => { const c = !LIMITS.includes(+S.limit); return '<button data-limcustom="1" class="' + (c ? 'on' : '') + '" aria-pressed="' + c + '">' + (c ? esc(+S.limit + ' MB/s') : 'Custom') + '</button>'; };
     const seg = (key, opts) => '<div class="seg" data-set="' + key + '">' + opts.map((o) => '<button data-v="' + o[0] + '" class="' + (String(S[key]) === String(o[0]) ? 'on' : '') + '" aria-pressed="' + (String(S[key]) === String(o[0])) + '">' + o[1] + '</button>').join('') + '</div>';
     const sw = (key) => '<button class="sw' + (S[key] ? ' on' : '') + '" data-sw="' + key + '" role="switch" aria-checked="' + !!S[key] + '" aria-label="' + key + '"></button>';
     const row = (t, s, c) => { if (/class="sw/.test(c)) c = c.replace(/aria-label="[^"]*"/, 'aria-label="' + String(t).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;') + '"'); /* the switch is named by its row from the first draw */ return '<div class="sr"><div class="l"><b>' + t + '</b>' + (s ? '<small>' + s + '</small>' : '') + '</div>' + c + '</div>'; };
-    const body = 
-      '<div class="sg"><h3>Transfers</h3>' + row('Parallel transfers', 'How many files move at the same time.', seg('parallel', [[1, '1'], [2, '2'], [3, '3'], [4, '4']])) + row('Speed limit', 'Caps the total speed of all transfers.', seg('limit', [[0, 'None'], [10, '10 MB/s'], [25, '25 MB/s'], [50, '50 MB/s']]).replace(/<\/div>$/, limitCustom() + '</div>')) + row('When a name already exists', 'What happens when a file with the same name is already there.', seg('onConflict', [['ask', 'Ask'], ['replace', 'Replace'], ['keep', 'Keep both'], ['skip', 'Skip']])) + row('Check every download', 'Makes sure each file arrives complete and unchanged', sw('verify')) + row('Download folder', '<span class="mono">' + esc(A.downloadDir()) + '</span>', '<span style="display:flex;gap:.5rem"><button class="btn" data-sx="dlfolder">' + ic('folder-open') + 'Change…</button><button class="btn tx" data-sx="dlreset">Reset</button></span>') + '</div>' +
-      '<div class="sg"><h3>Connection</h3>' + row('Reconnect automatically', 'Try again by itself when a computer goes away.', sw('autoReconnect')) + '</div>' +
-      '<div class="sg"><h3>Appearance</h3>' + row('Theme', 'Follows the system unless you choose', seg('theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']])) + row('Row density', '', seg('density', [['comfortable', 'Comfortable'], ['compact', 'Compact']])) + row('Interface size', 'Makes text and buttons bigger or smaller', seg('uiSize', [[90, '90%'], [100, '100%'], [115, '115%'], [130, '130%']])) + row('Open files and folders', 'One click opens folders and shows previewable files', seg('openMode', [['single', 'One click'], ['double', 'Two clicks']])) + '</div>' +
-      (A.settingsExtra ? A.settingsExtra({ row, seg, sw }) : '') +
-      '<div class="sg"><h3>Help</h3><div class="sr"><div class="l"><b>Keyboard shortcuts</b><small>Press <span class="kbd">Ctrl</span> <span class="kbd">K</span> for everything</small></div><button class="btn" data-sx="keys">' + ic('keyboard') + 'Show</button></div></div>';
-    const ORDER = ['Appearance', 'Language and accessibility', 'Transfers', 'Connection', 'Files', 'Security', 'Desktop', 'Backup', 'Troubleshooting', 'Help', 'About'];
-    const groups = body.split('<div class="sg"><h3>').slice(1).map((g) => { const i = g.indexOf('</h3>'); return { name: g.slice(0, i), html: g.slice(i + 5) }; });
-    groups.sort((a, b) => { const x = ORDER.indexOf(a.name), y = ORDER.indexOf(b.name); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y); });
+    const groups = A.settingsRender({ row, seg, sw });
     if (!st.setTab && S.setTab) st.setTab = S.setTab;
     if (!groups.some((g) => g.name === st.setTab)) st.setTab = groups[0].name;
     const cur = groups.find((g) => g.name === st.setTab);
@@ -585,7 +577,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
   function palette() {
     const m = A.mainPane; const cur = m.host; const cmds = [];
     const C = (icon, label, run, kbd, sub) => cmds.push({ icon, label, run, kbd, sub });
-    C('folder', 'Go to Files', () => A.go('files')); if (A.v5on && A.v5on()) C('server', 'Go to Devices', () => A.go('servers')); else { C('server', 'Go to Computers', () => A.go('servers')); C('phone', 'Go to Devices', () => A.go('devices')); } C('swap', 'Go to Transfers', () => A.go('transfers')); C('search', 'Go to Search', () => A.go('search')); C('layers', 'Go to Tools', () => A.go('tools')); C('history', 'Go to History', () => A.go('history')); C('gear', 'Open Settings', () => A.go('settings'));
+    C('folder', 'Go to Files', () => A.go('files')); C('server', 'Go to Devices', () => A.go('servers')); C('swap', 'Go to Transfers', () => A.go('transfers')); C('search', 'Go to Search', () => A.go('search')); C('layers', 'Go to Tools', () => A.go('tools')); C('history', 'Go to History', () => A.go('history')); C('gear', 'Open Settings', () => A.go('settings'));
     for (const s of E.servers) C('server', 'Switch to ' + s.name, () => { A.go('files'); A.setMainHost(s.id); if (s.state === 'disconnected') E.connect(s.id); }, '', s.state === 'online' ? s.latency + ' ms' : s.state);
     C('monitor', 'Browse this computer', () => { A.go('files'); A.setMainHost('local'); });
     C('folder-plus', 'New folder here', () => { A.go('files'); m.startNew(); }, 'Ctrl+Shift+N'); C('refresh', 'Refresh folder', () => m.refresh(true), 'F5');
@@ -616,8 +608,8 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     const t = e.target; const typing = t.matches && t.matches('input,textarea,select');
     if (document.querySelector('.scrim')) return;
     const mod = e.ctrlKey || e.metaKey;
-    /* Ctrl+K opens the search panel (v5-transfers.js handles it first); the command palette stays callable as A.palette but has no key. */
-    if (mod && !e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'k' && A.v5Pages && A.v5Pages.on && A.v5Pages.on() && A.v5Pages.panel) { e.preventDefault(); A.v5Pages.panel.open(); return; }
+    /* Ctrl+K opens the search panel; the command palette has no key. */
+    if (mod && !e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'k' && A.v5Pages && A.v5Pages.panel) { e.preventDefault(); A.v5Pages.panel.open(); return; }
     if (mod && !e.shiftKey && !e.altKey && e.key === '.') { e.preventDefault(); A.toggleRail(); return; }
     if (e.key === '/' && !typing) { e.preventDefault(); if (st.view !== 'search') A.go('search'); const q = $('#q'); if (q) q.focus(); return; }
     if ((e.key === '?' || e.key === 'F1') && !typing) { e.preventDefault(); shortcutsDialog(); return; }
@@ -666,7 +658,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
   function flush(k) {
     if (k === 'transfers') { renderSheet(); renderRail(); if (st.view === 'transfers') pageTransfers(); }
     else if (k === 'servers') { renderChip(); renderRail(); for (const p of [A.mainPane, A.localPane]) if (p.host !== 'local' && p.el && p.el.isConnected && !p.renaming && !p.creating && !p.editPath) { p.refreshItems(); p.render(); } if (st.view === 'servers') serversPage(); renderDetail(); renderLocalFooter(); }
-    else if (k === 'fs') { const tree = !!A.v5Files && A.v5Files.on(); /* the v5 tree has no mounted main Pane, but the Pane still holds the selection the details panel reads, so its items follow the engine */
+    else if (k === 'fs') { const tree = !!A.v5Files; /* the tree page has no mounted main pane, but the pane still holds the selection the details panel reads, so its items follow the engine */
       for (const p of [A.mainPane, A.localPane]) { const live = p.el && p.el.isConnected; if ((live || (tree && p === A.mainPane)) && !p.renaming && !p.creating && !p.editPath) { p.refreshItems(); if (live) { p.renderRows(); p.renderFoot(); } } } renderDetail(); }
     else if (k === 'history') { if (st.view === 'history') pageHistory(); }
     else if (k === 'bell') updateBell();
@@ -685,7 +677,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
   applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   const q = new URLSearchParams(location.search);
   buildTop(); renderAll(); updateBell();
-  /* later scripts (features, fx*) extend A: start once they have all run */
+  /* starts once the scripts that extend A have run */
   const boot = () => E.init().then(() => {
     A.applyZoom();
     const first = E.servers.find((x) => x.signedIn && x.state !== 'disconnected') || E.servers.find((x) => x.signedIn) || E.servers[0];
@@ -700,9 +692,16 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
   A.paused = false;
   setInterval(() => { if (!A.paused) E.tick(A.T.tick); }, A.T.tick);
 
-  /* ---------- the open page re-reads its data on a clock (the schedule is E.liveDue) ---------- */
-  /* What each due job does. They look their function up at run time; a job still running is not started again; a failure waits for the next turn. */
+  /* ---------- the open page re-reads its data on a clock ---------- */
+  /* What each due job does. A job still running is not started again; a failure waits for the next turn. */
   const liveLast = {}, liveBusy = new Set();
+  /* A failing job logs to the console and shows one snack per run of failures; the next success clears it. */
+  const LIVE_NAME = { transfers: 'the transfers', history: 'the history', devices: 'the devices', tools: 'the tools', files: 'the folder' };
+  const liveFailed = new Set();
+  const runLive = (k, host) => new Promise((done) => done(LIVE_RUN[k](host))).then(() => { liveFailed.delete(k); }, (e) => {
+    console.warn('rfe: refreshing ' + k + ' failed', e);
+    if (!liveFailed.has(k)) { liveFailed.add(k); A.snack('Could not refresh ' + (LIVE_NAME[k] || k) + ': ' + ((e && e.message) || e), { error: true }); }
+  }).finally(() => liveDone(k));
   /* A job takes the computer that pushed the change (none: every computer), so one computer's event reads only that computer. */
   const LIVE_RUN = {
     transfers: () => E.pollTransfers(),
@@ -711,22 +710,28 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     tools: () => { if (A.toolOpened) A.toolOpened(); },
     files: (host) => { const p = A.mainPane; if (!p || !p.host || (host && p.host !== host) || p.renaming || p.creating || p.editPath || !E.connected(p.host)) return; return E.fs.refresh(p.host, p.path); }
   };
-  /* Runs the jobs that are due at time `now`, once. Called every A.T.liveTick by a timer and, with a fresh clock, when the window shows again. */
+  /* Runs the jobs that are due at time `now`, once. */
   A.liveTick = (now) => {
     const active = E.tasks.some((t) => E.ACTIVE.includes(t.state) && t.started);
-    for (const k of E.liveDue({ view: st.view, visible: document.visibilityState !== 'hidden', active, push: livePush(), now, last: liveLast })) {
+    for (const k of E.liveDue({ view: st.view, visible: document.visibilityState !== 'hidden', active, push: livePush, now, last: liveLast })) {
       if (liveBusy.has(k) || !LIVE_RUN[k]) continue;
       liveLast[k] = now; liveBusy.add(k);
-      new Promise((done) => done(LIVE_RUN[k]())).catch(A.noop).finally(() => liveDone(k));
+      runLive(k);
     }
   };
   setInterval(() => { if (!A.paused) A.liveTick(Date.now()); }, A.T.liveTick);
 
-  /* ---------- changes the computers push (the core follows each computer's GET /v1/events and tells the window) ---------- */
+  /* ---------- changes the computers push ---------- */
   /* The core's stream state per computer: 'connected', or anything else (no stream, an agent too old for it, a refused login). */
   const pushState = {}, livePending = new Set();
-  /* True when every online computer's stream is connected, so the pushed pages may poll slowly; one computer without a stream keeps the normal pace. */
-  const livePush = () => { const on = E.servers.filter((s) => s.signedIn && s.state === 'online'); return on.length > 0 && on.every((s) => pushState[s.id] === 'connected'); };
+  /* True when every online computer's stream is connected, so the pushed pages may poll slowly; one computer without a stream keeps the normal pace. Nothing is pushed while this PC's own agent is on screen. The devices job also needs an admin login on every computer, since the "devices" event goes to admins only. */
+  const livePush = (job) => {
+    if (A.localPC && A.localPC.on()) return false;
+    const on = E.servers.filter((s) => s.signedIn && s.state === 'online');
+    if (!on.length || !on.every((s) => pushState[s.id] === 'connected')) return false;
+    if (job === 'devices') { const admin = A.X && A.X.inboxAdmin; return !!admin && on.every((s) => admin.has(s.id)); }
+    return true;
+  };
   /* A job's read ended (a timer's or a push's): it may run again, and when a push came during it, it runs once more now. */
   const liveDone = (k) => { liveBusy.delete(k); if (livePending.delete(k)) liveNow(k, undefined, Date.now()); };
   /* Runs one job now for a pushed change (host: the computer it came from). A job still running is marked, and runs once more when it ends, so no change is lost and a burst makes one extra read. */
@@ -734,7 +739,7 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     if (!LIVE_RUN[k]) return;
     if (liveBusy.has(k)) { livePending.add(k); return; }
     liveLast[k] = now; liveBusy.add(k);
-    new Promise((done) => done(LIVE_RUN[k](host))).catch(A.noop).finally(() => liveDone(k));
+    runLive(k, host);
   };
   /* One pushed event {host, kind}: re-reads at once what the open page shows of that kind. A hidden window reads nothing now; it refreshes everything when it shows again. */
   A.liveEvent = (ev) => {
@@ -750,13 +755,15 @@ const PCS = { online: ['ok', ''], refused: ['bad', 'needs OK'], trust: ['warn', 
     const ids = E.servers.filter((s) => s.signedIn).map((s) => s.id).sort().join('|');
     if (ids === followed) return; followed = ids;
     for (const id of Object.keys(pushState)) if (!E.server(id)) delete pushState[id];
-    E.call('events_sync').catch(A.noop);
+    E.call('events_sync').catch((e) => { followed = null; console.warn('rfe: could not ask the core to follow the computers', e); });
   };
   E.on((type) => { if (type === 'servers') followComputers(); });
   const tev = window.__TAURI__ && window.__TAURI__.event;
   if (tev && tev.listen) {
-    tev.listen('agent-event', (e) => A.liveEvent(e && e.payload)).catch(A.noop);
-    tev.listen('agent-stream', (e) => A.liveStream(e && e.payload)).catch(A.noop);
+    /* A listener that cannot be set up leaves the window on the clock alone, so it is said, not hidden. */
+    const noListen = (name) => (e) => { console.warn('rfe: could not listen for ' + name, e); A.snack('Live updates are off (' + name + '): ' + ((e && e.message) || e) + '. The window still refreshes on a timer.', { error: true }); };
+    tev.listen('agent-event', (e) => A.liveEvent(e && e.payload)).catch(noListen('agent-event'));
+    tev.listen('agent-stream', (e) => A.liveStream(e && e.payload)).catch(noListen('agent-stream'));
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') for (const k of Object.keys(liveLast)) delete liveLast[k]; });
   A.ready = true;

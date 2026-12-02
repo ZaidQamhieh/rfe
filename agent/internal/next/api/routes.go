@@ -1,6 +1,4 @@
-// Package api holds the HTTP-facing tables of the new agent: the one route
-// table that drives authentication and authorization, and the map from domain
-// errors to HTTP status and error code. Handlers live in server.go and handlers_*.go.
+// Package api defines the route table that drives authentication and authorization, and the mapping from domain errors to HTTP status and error codes.
 package api
 
 import (
@@ -9,8 +7,7 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/authz"
 )
 
-// PathPrefix is the URL prefix every route sits under; protocol/openapi.yaml
-// lists paths relative to it (its server URL ends in /v1).
+// PathPrefix is the URL prefix that every route sits under.
 const PathPrefix = "/v1"
 
 // Tier says what a route demands before its handler runs.
@@ -43,21 +40,21 @@ type Route struct {
 	Method  string // upper-case HTTP method
 	Pattern string // path relative to PathPrefix, {name} for parameters
 	Tier    Tier
-	// Action is what authz.Decide must allow before the handler runs. Public
-	// routes use ActionNone; admin routes use ActionAdmin.
+	// Action is the action the route requires before its handler runs.
 	Action authz.Action
 }
 
 // Writes reports whether the route changes files, so read-only mode refuses it.
 func (r Route) Writes() bool { return r.Action.Writes() }
 
-// handlerDecidesRoutes are the routes whose handler makes the authorization
-// decision itself, so it can record the refusal: the guard only authenticates.
+// handlerDecidesRoutes lists the routes whose handler makes the authorization decision itself.
 var handlerDecidesRoutes = map[string]bool{
-	routeKey(http.MethodPost, "/apps/{id}/launch"): true, // a refused launch is audited
+	routeKey(http.MethodPost, "/apps/{id}/launch"):                     true, // a refused launch is audited
+	routeKey(http.MethodPost, "/apps/{id}/processes/{processId}/kill"): true, // so is a refused kill
+	routeKey(http.MethodPost, "/apps/{id}/kill"):                       true, // and a refused kill-all
 }
 
-// HandlerDecides reports whether the guard leaves the route's Action to the handler.
+// HandlerDecides reports whether the route's handler makes the authorization decision.
 func (r Route) HandlerDecides() bool { return handlerDecidesRoutes[routeKey(r.Method, r.Pattern)] }
 
 // FullPattern is the pattern with PathPrefix, as the router registers it.
@@ -76,11 +73,9 @@ const (
 	admin  = TierAdmin
 )
 
-// Routes lists every route of the old agent (agent/internal/server/server.go),
-// in registration order. The file and line of each group is in its comment.
-// A test keeps this list equal to the operations in protocol/openapi.yaml.
+// Routes lists every route in registration order.
 var Routes = []Route{
-	// Reachable without a token: server.go:144-155 (registerUnauthRoutes).
+	// Routes reachable without a token.
 	{get, "/health", public, none},
 	{post, "/auth/challenge", public, none},
 	{post, "/auth/logout", public, none},
@@ -91,37 +86,46 @@ var Routes = []Route{
 	{post, "/register", public, none},
 	{post, "/login", public, none},
 	{get, "/share/{token}", public, none},
-	// Optional account server (rfe-7np). Served by the old agent; the rewrite answers 501 until it ports them.
+	// Account server routes, answered with 501 Not Implemented.
 	{get, "/accounts/key", public, none},
 	{post, "/accounts/assertion", admin, authz.ActionAdmin},
 	{get, "/settings/account-server", admin, authz.ActionAdmin},
 	{put, "/settings/account-server", admin, authz.ActionAdmin},
 	{del, "/settings/account-server", admin, authz.ActionAdmin},
-	// Push channel (rfe-ahy). Served by the old agent; the rewrite answers 501 until it ports it.
+	// Push channel, answered with 501 Not Implemented.
 	{get, "/events", device, authz.ActionBrowse},
 
-	// Authenticated, no grants: server.go:78-85.
+	// Authenticated, requires no grants.
 	{get, "/status", device, none},
 	{get, "/transfers/list", device, none},
 	{del, "/transfers/{id}", device, none}, // owner or admin, decided on the record
 
-	// App catalog and launch: server.go:90-94; grants in apps_handlers.go:55,90.
+	// App catalog and launch.
 	{get, "/apps", device, authz.ActionViewApps},
+	{get, "/apps/policy", admin, authz.ActionAdmin},
+	{put, "/apps/policy", admin, authz.ActionAdmin},
 	{post, "/apps/{id}/launch", device, authz.ActionLaunchApps},
+	{get, "/apps/{id}/icon", device, authz.ActionViewApps},
+	// Stopping a running app process: view and launch grants, refused when read-only.
+	{post, "/apps/{id}/processes/{processId}/kill", device, authz.ActionKillApps},
+	{post, "/apps/{id}/kill", device, authz.ActionKillApps}, // every listed process of the app
 
-	// Admin-only control plane: server.go:100-109 (adminOnly middleware).
+	// Admin-only control plane.
 	{get, "/metrics", admin, authz.ActionAdmin},
 	{get, "/users", admin, authz.ActionAdmin},
+	{post, "/users", admin, authz.ActionAdmin},
 	{del, "/users/{username}", admin, authz.ActionAdmin},
 	{get, "/logs", admin, authz.ActionAdmin},
 	{get, "/audit", admin, authz.ActionAdmin},
 	{get, "/system/backups", admin, authz.ActionAdmin},
+	{post, "/system/backups", admin, authz.ActionAdmin},
+	// Host update, served on the local socket only; over HTTPS these routes answer 404.
+	{post, "/system/update/check", admin, authz.ActionAdmin},
+	{post, "/system/update/stage", admin, authz.ActionAdmin},
+	{post, "/system/update/apply", admin, authz.ActionAdmin},
 	{post, "/agent/restart", admin, authz.ActionAdmin},
 
-	// Settings and device management: server.go:160-181. The old handlers check
-	// admin themselves: settings_handlers.go:166,211,225,382, pair.go:180,
-	// pair_request.go:307. GET /settings and GET /devices answer a reduced view to
-	// a non-admin, so they stay on the device tier.
+	// Settings and device management. GET /settings and GET /devices answer a reduced view to a non-admin, so they stay on the device tier.
 	{get, "/settings", device, none},
 	{patch, "/settings", admin, authz.ActionAdmin},
 	{get, "/settings/bandwidth", admin, authz.ActionAdmin},
@@ -131,26 +135,28 @@ var Routes = []Route{
 	{del, "/devices/{id}", device, authz.ActionSelfOrAdmin}, // settings_handlers.go:329,347
 	{post, "/wol", device, authz.ActionWakeOnLAN},
 	{post, "/pairing/generate", admin, authz.ActionAdmin},
+	{del, "/pairing/qr", admin, authz.ActionAdmin},
+	{del, "/pair/locks", admin, authz.ActionAdmin},
+	{post, "/pair/requests/approve-code", admin, authz.ActionAdmin},
 	{get, "/pair/requests", admin, authz.ActionAdmin},
 	{post, "/pair/requests/{id}/approve", admin, authz.ActionAdmin},
 	{post, "/pair/requests/{id}/reject", admin, authz.ActionAdmin},
 
-	// Share links: server.go:187-191. Listing and revoking are scoped to the
-	// caller inside the handler (share_handlers.go:367-380, :348).
+	// Share links. Listing and revoking are scoped to the caller inside the handler.
 	{post, "/share/mint", device, authz.ActionMintShare},
 	{del, "/share/{tokenHash}", device, none},
 	{get, "/share", device, none},
 
-	// Browse-class reads outside /fs: server.go:121-123.
+	// Browse reads outside /fs.
 	{get, "/system/drives", device, authz.ActionBrowse},
 	{get, "/search", device, authz.ActionBrowse},
 	{get, "/thumb", device, authz.ActionDownload},
 
-	// In-app updater: server.go:194-197 (no grant).
+	// In-app updater, requires no grant.
 	{get, "/app/latest", device, none},
 	{get, "/app/download", device, none},
 
-	// Filesystem: server.go:200-217.
+	// Filesystem.
 	{get, "/fs", device, authz.ActionBrowse},
 	{del, "/fs", device, authz.ActionDelete},
 	{post, "/fs/folder", device, authz.ActionModify},
@@ -169,22 +175,19 @@ var Routes = []Route{
 	{get, "/fs/recent", device, authz.ActionBrowse},
 	{get, "/fs/usage", device, authz.ActionBrowse},
 
-	// Trash: server.go:220-224.
+	// Trash.
 	{get, "/trash", device, authz.ActionBrowse},
 	{post, "/trash/restore", device, authz.ActionModify},
 	{del, "/trash", device, authz.ActionDelete},
 
-	// Whole-file content: server.go:228-232 (a write replaces a file: modify).
+	// Whole-file content. A write replaces the file and needs modify.
 	{get, "/content", device, authz.ActionDownload},
 	{put, "/content", device, authz.ActionModify},
 
-	// Transcoded HLS video (ffmpeg): server.go registerContentRoutes.
+	// Transcoded HLS video.
 	{get, "/stream", device, authz.ActionDownload},
 
-	// Resumable uploads: server.go:238-247. Status is open to the caller and
-	// narrowed to the session's owner in the handler; the rest need upload and
-	// are refused under read-only. An overwrite session also needs
-	// ActionUploadOverwrite (transferhandlers.go:231,360,490).
+	// Resumable uploads. Status is open to the caller and narrowed to the session's owner in the handler; the rest need upload and are refused under read-only. An overwrite session also needs ActionUploadOverwrite.
 	{get, "/transfers/{id}", device, none},
 	{post, "/transfers", device, authz.ActionUpload},
 	{put, "/transfers/{id}/chunks/{n}", device, authz.ActionUpload},

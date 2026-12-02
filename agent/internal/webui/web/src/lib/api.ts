@@ -1,13 +1,9 @@
-// Typed client for the real agent REST API (protocol/openapi.yaml — the
-// contract's source of truth). Same-origin (this bundle is served by the
-// agent itself via go:embed), so requests are relative to "/v1".
+// Typed client for the agent REST API; requests are relative to "/v1".
 import { sha256 } from '@noble/hashes/sha2.js';
 import { deviceProofMessageV2, getDevicePublicKeyB64, signNonce } from './deviceIdentity';
 import { mintBody, renameBody, searchParams, trashIdsBody } from './requests';
 
-// Remove the JavaScript-readable bearer token stored by older companion
-// builds. Existing browser sessions must sign in again to receive an HttpOnly
-// session cookie.
+// Removes the JavaScript-readable bearer token from local storage.
 export function clearLegacyBrowserToken(): void {
   try { localStorage.removeItem('rfe_device_token'); } catch { /* storage may be disabled */ }
 }
@@ -25,7 +21,7 @@ export class ApiError extends Error {
 // The device name a browser session is paired under.
 const BROWSER_LABEL = 'Browser';
 
-// Every request from this client carries this header; the agent uses it to tell the web companion from other callers.
+// Header sent on every request from this client.
 const WEB_SESSION_HEADERS: Record<string, string> = { 'X-RFE-Web-Session': '1' };
 
 /** The error for a failed response, from the agent's JSON error body when it has one. */
@@ -59,14 +55,13 @@ const patch = <T>(path: string, body?: unknown) => request<T>('PATCH', path, bod
 const put = <T>(path: string, body?: unknown) => request<T>('PUT', path, body);
 const del = <T>(path: string, body?: unknown) => request<T>('DELETE', path, body);
 
-/** The error for a response whose body may or may not be JSON. */
+/** Returns the error for a failed response, reading its body as JSON when it parses. */
 async function failedResponse(res: Response): Promise<ApiError> {
   const data = await res.json().catch(() => ({}));
   return apiErrorFrom(res, data);
 }
 
-// Chunk uploads are raw octet-stream bodies with a custom header, not JSON, so they bypass the
-// JSON-only `request` helper above.
+// Sends a PUT with a raw body and the given headers, and throws on a non-OK response.
 async function rawPut(path: string, body: ArrayBuffer, headers: Record<string, string>): Promise<void> {
   const res = await fetch(`/v1${path}`, {
     method: 'PUT',
@@ -77,12 +72,12 @@ async function rawPut(path: string, body: ArrayBuffer, headers: Record<string, s
   if (!res.ok) throw await failedResponse(res);
 }
 
-/** The message to show for a failed call: the agent's text for an ApiError, otherwise the fallback. */
+/** Returns the error's message when it is an API error, otherwise the fallback. */
 export function apiMessage(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback;
 }
 
-/** Fetches a file's content as a blob for the caller to save; failures are ApiErrors like the rest of this client. */
+/** Fetches a file's content as a blob; throws on a non-OK response. */
 export async function fetchContentBlob(path: string): Promise<Blob> {
   const response = await fetch(`/v1/content?path=${encodeURIComponent(path)}`, {
     headers: { ...WEB_SESSION_HEADERS },
@@ -104,9 +99,7 @@ function sha256Hex(data: Uint8Array): string {
 
 const UPLOAD_CHUNK_SIZE = 4 * 1024 * 1024; // 4MiB, under the agent's 32MiB cap
 
-/** Drives the full resumable-upload contract: open session, hash + PUT each
- * chunk, then complete. The required whole-file SHA-256 is computed in a
- * bounded-memory first pass; upload then rereads and sends one chunk at a time. */
+/** Uploads a file in chunks: hashes it in slices, opens a session, PUTs each chunk, then completes it. */
 async function uploadFile(path: string, file: File, onProgress?: (fraction: number) => void): Promise<void> {
   const wholeHasher = sha256.create();
   for (let start = 0; start < file.size; start += UPLOAD_CHUNK_SIZE) {
@@ -138,16 +131,18 @@ async function uploadFile(path: string, file: File, onProgress?: (fraction: numb
 async function proofFields() {
   const challenge = await post<{ nonce: string; certFingerprint?: string }>('/auth/challenge');
   const devicePublicKey = await getDevicePublicKeyB64();
-  // /pair, /register and /login accept only the certificate-bound proof; the agent tells us its fingerprint.
+  // Requires the certificate fingerprint from the challenge.
   if (!challenge.certFingerprint) throw new Error('This computer did not send its certificate fingerprint.');
   const signature = await signNonce(deviceProofMessageV2(challenge.certFingerprint, challenge.nonce));
   return { devicePublicKey, nonce: challenge.nonce, signature };
 }
 
-// ---------- schemas (protocol/openapi.yaml) ----------
+// ---------- schemas ----------
 
 interface Health {
   status: string;
+  /** True while an account option is on. */
+  accountsOn?: boolean;
   name?: string;
   version?: string;
   os?: 'windows' | 'linux';
@@ -162,7 +157,7 @@ export interface AgentStatus {
   platform: string;
   freeBytes: number;
   totalBytes: number;
-  /** What this device may do; `wake` is the Wake-on-LAN grant (absent on older agents). */
+  /** What this device may do; `wake` is the Wake-on-LAN grant. */
   fileCapabilities?: { wake?: boolean };
 }
 export interface Metrics {
@@ -231,7 +226,7 @@ export interface ShareLink {
   expiresAt: number;
   url: string;
 }
-/** A batch answer: 200 even when some items failed, so each result must be read. */
+/** A batch response with one result per item, each with its own ok flag. */
 export interface BatchResponse {
   results?: { path: string; ok: boolean; error?: { code?: string; message?: string } }[];
 }
@@ -363,7 +358,7 @@ export const api = {
   // trash
   listTrash: () => get<TrashEntry[]>('/trash'),
   restoreTrash: (ids: string[]) => post<BatchResponse>('/trash/restore', trashIdsBody(ids)),
-  // No body would empty the whole trash, so this always names the ids it deletes.
+  // Deletes the trash entries with the given ids.
   deleteTrashForever: (ids: string[]) => del<void>('/trash', trashIdsBody(ids)),
   emptyTrash: () => del<void>('/trash'),
 

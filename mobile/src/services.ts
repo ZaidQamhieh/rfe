@@ -6,11 +6,15 @@ import { DeviceIdentity } from './core/security/deviceIdentity';
 import { HostStore, type KeyValueStore } from './core/storage/hostStore';
 import { SettingsRepo } from './core/settings/settings';
 import { importLegacyState, type ImportReport } from './core/storage/legacyImport';
-import { offlineBodies, nativeSecureStore, nativeTransport, readLegacyPrefs, secureRandomBytes, probeFingerprint, deviceIdNative, transfers } from './core/native';
+import { offlineBodies, nativeSecureStore, nativeTransport, secureRandomBytes, probeFingerprint, deviceIdNative, transfers } from './core/native';
 import { clearStaleTransfers } from './features/transfers/clearStaleTransfers';
+import Rfe from '../modules/rfe-transport/src/RfeTransportModule';
 import type { Host } from './core/models/host';
+import { ignoreError } from './core/log';
+import { contactRecorder } from './core/reachability';
 
 import type { PairingDeps } from './features/pairing/pairingService';
+import { selectPairedHost } from './features/hosts/activeSelection';
 
 import { forgetRoots } from './features/explorer/rootsCache';
 import { ListingCache, type ListingBackend } from './core/storage/listingCache';
@@ -60,9 +64,12 @@ const identity = new DeviceIdentity(nativeSecureStore, secureRandomBytes);
 let imported: Promise<ImportReport> | undefined;
 /** Runs the one-time Flutter state import (idempotent). */
 export function ensureLegacyImport(): Promise<ImportReport> {
-  imported ??= readLegacyPrefs().then((prefs) => importLegacyState(prefs, kv, nativeSecureStore));
+  imported ??= Rfe.legacyPrefsReadAll().then((prefs) => importLegacyState(prefs, kv, nativeSecureStore));
   return imported;
 }
+
+/** Keeps each computer's "last seen" current from every request that succeeds, wherever in the app it was made. */
+const noteContact = contactRecorder((hostId, at) => void hostStore.setLastSeen(hostId, at).catch(ignoreError('remember last seen')));
 
 /** Builds a client for a paired host using only its secure-store pin and token. */
 export async function clientForHost(host: Host, probeLanFirst = false, timeoutMs?: number): Promise<AgentClient> {
@@ -73,6 +80,7 @@ export async function clientForHost(host: Host, probeLanFirst = false, timeoutMs
     pinnedFingerprint: pin,
     probeLanFirst,
     timeoutMs,
+    onContact: () => noteContact(host.id),
   });
 }
 
@@ -84,6 +92,7 @@ export const pairingDeps: PairingDeps = {
   probe: probeFingerprint,
   randomBytes: secureRandomBytes,
   clearStaleTransfers: (hostId) => clearStaleTransfers(hostId, transfers),
+  selectHost: (hostId) => selectPairedHost(kv, hostId),
 };
 
 db.execSync('CREATE TABLE IF NOT EXISTS listing_cache (host TEXT NOT NULL, path TEXT NOT NULL, fetched_at INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (host, path))');

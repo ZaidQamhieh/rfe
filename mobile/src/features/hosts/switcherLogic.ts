@@ -1,7 +1,6 @@
 import type { Host } from '../../core/models/host';
 import { t } from '../../i18n';
 import { stateLine } from './nameplateLogic';
-import { seenWhen } from './relative';
 
 /** What the computer switcher shows for one computer. */
 type SwitcherKind = 'checking' | 'online' | 'asleep' | 'unreachable' | 'untrusted' | 'refused';
@@ -9,7 +8,7 @@ type SwitcherKind = 'checking' | 'online' | 'asleep' | 'unreachable' | 'untruste
 /** The short button at the right of a switcher row: wake a sleeping computer, review a changed identity, pair again after a removal, or none. */
 type SwitcherAction = 'wake' | 'review' | 'pair' | null;
 
-export type SwitcherRowState = {
+type SwitcherRowState = {
   kind: SwitcherKind;
   /** The state phrase under the name, in plain words. */
   phrase: string;
@@ -24,14 +23,14 @@ export type SwitcherRowState = {
  * (so Wake can reach it), otherwise it is just not reachable.
  */
 export function switcherRowState(o: { online: boolean; checking: boolean; untrusted: boolean; refused?: boolean; activeAddress: string | null; lastSeen: Date | null }, host: Host, now: Date = new Date()): SwitcherRowState {
-  if (o.checking) return { kind: 'checking', phrase: stateLine(o, host, now).phrase, off: false, action: null };
+  if (o.checking) return { kind: 'checking', phrase: stateLine(o, now).phrase, off: false, action: null };
   if (o.untrusted) return { kind: 'untrusted', phrase: t('switcherIdentityChanged'), off: true, action: 'review' };
-  if (o.refused) return { kind: 'refused', phrase: stateLine(o, host, now).phrase, off: false, action: 'pair' };
-  if (o.online) return { kind: 'online', phrase: stateLine(o, host, now).phrase, off: false, action: null };
+  if (o.refused) return { kind: 'refused', phrase: stateLine(o, now).phrase, off: false, action: 'pair' };
+  if (o.online) return { kind: 'online', phrase: stateLine(o, now).phrase, off: false, action: null };
   if (host.macAddress) {
-    return { kind: 'asleep', phrase: o.lastSeen ? t('switcherAsleep', { relative: seenWhen(o.lastSeen, now) }) : t('switcherAsleepNoTime'), off: true, action: 'wake' };
+    return { kind: 'asleep', phrase: stateLine(o, now).phrase, off: true, action: 'wake' };
   }
-  return { kind: 'unreachable', phrase: t('switcherNotReachable'), off: true, action: null };
+  return { kind: 'unreachable', phrase: stateLine(o, now).phrase, off: true, action: null };
 }
 
 /**

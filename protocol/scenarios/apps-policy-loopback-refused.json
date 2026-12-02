@@ -1,0 +1,20 @@
+{
+  "id": "apps-policy-loopback-refused",
+  "title": "The apps policy is refused to an admin device over TCP, loopback included",
+  "requirement": "UC-LOCAL-ADMIN",
+  "steps": [
+    {
+      "do": "call",
+      "method": "PUT",
+      "path": "/apps/policy",
+      "as": "admin",
+      "body": {
+        "restricted": true
+      },
+      "expect": {
+        "status": 403,
+        "code": "FORBIDDEN"
+      }
+    }
+  ]
+}

@@ -17,12 +17,10 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/system"
 )
 
-// DefaultMaxBodyBytes caps a request body (1 MiB). Every JSON body of this
-// slice is small; file content travels on routes that set their own limit.
+// DefaultMaxBodyBytes caps a request body at 1 MiB.
 const DefaultMaxBodyBytes int64 = 1 << 20
 
-// Pairing is the part of the pairing service the HTTP layer uses.
-// *pairing.Service satisfies it.
+// Pairing is the set of pairing operations the HTTP layer uses.
 type Pairing interface {
 	Authenticate(token string) (*store.Device, error)
 	Touch(deviceID, address, version string) error
@@ -38,6 +36,9 @@ type Pairing interface {
 	Generate(by pairing.Actor, req pairing.GenerateRequest, validateJail func(root string) (string, error)) (pairing.MintedCode, error)
 	Revoke(by pairing.Actor, id string) error
 	Remove(by pairing.Actor, id string) error
+	ClearLocks(by pairing.Actor, source string) (int, error)
+	ApproveTyped(by pairing.Actor, id, typed string) (string, error)
+	InvalidateQR(by pairing.Actor) (bool, error)
 	SetJail(by pairing.Actor, id, root string) error
 	SetReadOnly(by pairing.Actor, id string, ro bool) error
 	SetFileGrants(by pairing.Actor, id string, g authz.Grants) error
@@ -45,34 +46,35 @@ type Pairing interface {
 	UpdateDevice(by pairing.Actor, id string, p pairing.DevicePatch) error
 }
 
-// DeviceDirectory reads device rows for the device list. *store.DB satisfies it.
+// DeviceDirectory reads device rows.
 type DeviceDirectory interface {
 	Devices() ([]store.Device, error)
 	DeviceByID(id string) (*store.Device, error)
 }
 
-// System answers health, status and metrics. *system.Service satisfies it.
+// System answers health, status and metrics.
 type System interface {
 	Health(authenticated bool) system.Health
 	Status() (system.Status, error)
 	Metrics() system.Metrics
 }
 
-// Apps lists and launches host apps. *apps.Service satisfies it.
+// Apps lists, launches and stops host apps.
 type Apps interface {
 	List(ctx context.Context, p authz.Principal, pol authz.Policy) (apps.Catalog, error)
 	Launch(ctx context.Context, p authz.Principal, pol authz.Policy, rawID string) error
+	Icon(ctx context.Context, p authz.Principal, pol authz.Policy, rawID string) (apps.Icon, error)
+	Kill(ctx context.Context, p authz.Principal, pol authz.Policy, rawAppID, processID string, force bool) error
+	KillAll(ctx context.Context, p authz.Principal, pol authz.Policy, rawAppID string, force bool) (int, error)
 }
 
-// PolicySource supplies the live global policy (read-only mode, allowed roots).
-// *settings.Service satisfies it.
+// PolicySource supplies the live global policy: read-only mode and allowed roots.
 type PolicySource interface{ Get() settings.Settings }
 
 // Clock supplies the current time, for request timing in the log.
 type Clock interface{ Now() time.Time }
 
-// Logger receives server-side diagnostics (internal errors, panics, one line
-// per request). *log.Logger satisfies it. Client responses never carry its text.
+// Logger receives server-side diagnostics: internal errors, panics and one line per request.
 type Logger interface {
 	Printf(format string, args ...any)
 }
@@ -114,13 +116,16 @@ type Config struct {
 	// jail. Its error text is never sent to the client.
 	ValidateJail func(root string) (string, error)
 
+	// MinClient returns the minimum client apiVersion in force. Nil means the compiled-in minimum, which refuses no client. APIVersion is the protocol revision this agent speaks. A request never supplies the minimum.
+	MinClient  func() int
+	APIVersion int
+
 	Clock        Clock  // default: the system clock
 	Logger       Logger // default: discard
 	MaxBodyBytes int64  // default DefaultMaxBodyBytes
 }
 
-// Server is the HTTP handler of the new agent: a ServeMux built from the Routes
-// table, wrapped in recovery, a body limit, authentication and authorization.
+// Server is the HTTP handler: a ServeMux built from Routes, with recovery, a body limit, authentication and authorization.
 type Server struct {
 	upPacer, downPacer sharedPacer // one timeline per direction, so parallel transfers share the limit
 	cfg                Config
@@ -129,28 +134,20 @@ type Server struct {
 	logger             Logger
 	clock              Clock
 	handlers           map[string]handlerFunc
+	addUserLimit       *sourceLimiter // POST /users over HTTPS: 5 a minute per source
 }
 
-// handlerFunc serves one route and returns the error to report, or nil after it
-// wrote a response itself.
+// handlerFunc serves one route and returns the error to report, or nil when it wrote the response.
 type handlerFunc func(w http.ResponseWriter, r *http.Request) error
 
-// routeKey names a route in the handler registry and in NotYetImplemented.
+// routeKey returns the key of a route: its method and pattern.
 func routeKey(method, pattern string) string { return method + " " + pattern }
 
-// notYet is the answer of a route in NotYetImplemented.
+// notYet is the error answered for a route that is not yet implemented.
 var notYet = &apiError{kind: ErrNotImplemented, msg: "this operation is not available yet"}
 
-// NotYetImplemented lists the routes of the table that have no handler yet; each
-// answers 501 NOT_IMPLEMENTED after the usual authentication and authorization.
-// New fails when a route is in neither this set nor the handler registry, or in
-// both, so the list shrinks as handlers arrive and cannot go stale.
+// NotYetImplemented lists the routes that have no handler yet; each answers 501 NOT_IMPLEMENTED after authentication and authorization.
 var NotYetImplemented = keySet(
-	routeKey(get, "/accounts/key"),
-	routeKey(post, "/accounts/assertion"),
-	routeKey(get, "/settings/account-server"),
-	routeKey(put, "/settings/account-server"),
-	routeKey(del, "/settings/account-server"),
 	routeKey(get, "/stream"),
 )
 
@@ -163,9 +160,7 @@ func keySet(keys ...string) map[string]struct{} {
 	return m
 }
 
-// checkParity compares the route table with the handler registry and the
-// not-yet-implemented set. It names every route without a handler, every handler
-// without a route, every set entry that is unknown or already has a handler.
+// checkParity compares the routes with the handlers and the not-yet-implemented set, and returns an error that names each mismatch.
 func checkParity(routes []Route, handlers map[string]handlerFunc, nyi map[string]struct{}) error {
 	inTable := make(map[string]struct{}, len(routes))
 	var problems []string
@@ -198,9 +193,7 @@ func checkParity(routes []Route, handlers map[string]handlerFunc, nyi map[string
 	return errors.New("api: route table mismatch: " + strings.Join(problems, "; "))
 }
 
-// New validates cfg and builds the handler. It fails when a required service is
-// missing or the route table, handlers and NotYetImplemented disagree, so a
-// mistake shows at startup and not as a missing route in production.
+// New validates cfg and builds the handler, failing when a required service is missing or the routes, handlers and not-yet-implemented set disagree.
 func New(cfg Config) (http.Handler, error) {
 	switch {
 	case cfg.Pairing == nil:
@@ -224,6 +217,7 @@ func New(cfg Config) (http.Handler, error) {
 	if s.clock == nil {
 		s.clock = systemClock{}
 	}
+	s.addUserLimit = newSourceLimiter(addUserPerMinute, time.Minute, maxLimiterSources)
 	s.handlers = s.registry()
 
 	if err := checkParity(Routes, s.handlers, NotYetImplemented); err != nil {
@@ -240,37 +234,44 @@ func New(cfg Config) (http.Handler, error) {
 	return s, nil
 }
 
-// notYetHandler is the handler of every route in NotYetImplemented.
+// notYetHandler answers every route that is not yet implemented.
 func notYetHandler(http.ResponseWriter, *http.Request) error { return notYet }
 
 // registry maps each implemented route to its handler.
 func (s *Server) registry() map[string]handlerFunc {
 	m := map[string]handlerFunc{
-		routeKey(get, "/health"):                      s.health,
-		routeKey(get, "/events"):                      s.eventsStream,
-		routeKey(get, "/status"):                      s.status,
-		routeKey(get, "/metrics"):                     s.metrics,
-		routeKey(post, "/auth/challenge"):             s.challenge,
-		routeKey(post, "/auth/logout"):                s.logout,
-		routeKey(post, "/pair"):                       s.pair,
-		routeKey(post, "/pair/request"):               s.pairRequest,
-		routeKey(post, "/pair/request/{id}/reveal"):   s.pairReveal,
-		routeKey(get, "/pair/request/{id}"):           s.pairPoll,
-		routeKey(get, "/pair/requests"):               s.pairPending,
-		routeKey(post, "/pair/requests/{id}/approve"): s.pairApprove,
-		routeKey(post, "/pair/requests/{id}/reject"):  s.pairReject,
-		routeKey(post, "/register"):                   s.register,
-		routeKey(post, "/login"):                      s.login,
-		routeKey(post, "/pairing/generate"):           s.pairingGenerate,
-		routeKey(get, "/devices"):                     s.devicesList,
-		routeKey(patch, "/devices/{id}"):              s.devicePatch,
-		routeKey(del, "/devices/{id}"):                s.deviceDelete,
-		routeKey(get, "/apps"):                        s.appsList,
-		routeKey(post, "/apps/{id}/launch"):           s.appLaunch,
+		routeKey(get, "/health"):                                s.health,
+		routeKey(get, "/events"):                                s.eventsStream,
+		routeKey(get, "/status"):                                s.status,
+		routeKey(get, "/metrics"):                               s.metrics,
+		routeKey(post, "/auth/challenge"):                       s.challenge,
+		routeKey(post, "/auth/logout"):                          s.logout,
+		routeKey(post, "/pair"):                                 s.pair,
+		routeKey(post, "/pair/request"):                         s.pairRequest,
+		routeKey(post, "/pair/request/{id}/reveal"):             s.pairReveal,
+		routeKey(get, "/pair/request/{id}"):                     s.pairPoll,
+		routeKey(get, "/pair/requests"):                         s.pairPending,
+		routeKey(post, "/pair/requests/{id}/approve"):           s.pairApprove,
+		routeKey(post, "/pair/requests/{id}/reject"):            s.pairReject,
+		routeKey(post, "/register"):                             s.register,
+		routeKey(post, "/login"):                                s.login,
+		routeKey(post, "/pairing/generate"):                     s.pairingGenerate,
+		routeKey(del, "/pairing/qr"):                            s.pairingQRClose,
+		routeKey(del, "/pair/locks"):                            s.pairLocksClear,
+		routeKey(post, "/pair/requests/approve-code"):           s.pairApproveCode,
+		routeKey(get, "/devices"):                               s.devicesList,
+		routeKey(patch, "/devices/{id}"):                        s.devicePatch,
+		routeKey(del, "/devices/{id}"):                          s.deviceDelete,
+		routeKey(get, "/apps"):                                  s.appsList,
+		routeKey(post, "/apps/{id}/launch"):                     s.appLaunch,
+		routeKey(get, "/apps/{id}/icon"):                        s.appIcon,
+		routeKey(post, "/apps/{id}/processes/{processId}/kill"): s.appKill,
+		routeKey(post, "/apps/{id}/kill"):                       s.appKillAll,
 	}
 	registerTransferHandlers(s, m)
 	registerFilesHandlers(s, m)
 	registerMiscHandlers(s, m)
+	registerAccountServerHandlers(s, m)
 	registerFsExtraHandlers(s, m)
 	registerContentHandlers(s, m)
 	registerHostHandlers(s, m)

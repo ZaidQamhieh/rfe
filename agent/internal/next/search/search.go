@@ -21,7 +21,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -60,23 +59,6 @@ const cursorSeparator = "\x00"
 
 // relSeparator joins the names of a path inside a start folder in a cursor.
 const relSeparator = "/"
-
-// virtualLinuxDirs are pseudo-filesystem mount points and ostree internals
-// that are huge and irrelevant to a search; they are skipped when met inside a
-// walk, not when given as the start folder.
-var virtualLinuxDirs = map[string]bool{
-	"/proc":    true,
-	"/sys":     true,
-	"/dev":     true,
-	"/sysroot": true,
-}
-
-// noisyDirNames are folder names of dependency caches that are never worth
-// searching. Folders whose name starts with a dot are skipped too (see
-// skipDir); hidden files are not.
-var noisyDirNames = map[string]bool{
-	"node_modules": true,
-}
 
 // Config configures a Service.
 type Config struct {
@@ -262,14 +244,9 @@ func (s *Service) reachesProtected(path string) bool {
 	return errors.Is(err, rootfs.ErrProtected)
 }
 
-// skipDir reports whether a folder is pruned from a walk: a Linux
-// pseudo-filesystem, a dot-prefixed folder or a known dependency cache.
+// skipDir reports whether a walk leaves the folder at path out.
 func skipDir(path string) bool {
-	if runtime.GOOS == "linux" && virtualLinuxDirs[filepath.Clean(path)] {
-		return true
-	}
-	name := filepath.Base(path)
-	return (len(name) > 1 && name[0] == '.') || noisyDirNames[name]
+	return files.PrunedDir(path)
 }
 
 // cursor is the decoded position after which a search continues: a start

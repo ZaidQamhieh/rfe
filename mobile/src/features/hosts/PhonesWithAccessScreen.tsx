@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 
-import { hasAppCapabilities, hasFileCapabilities, type AgentStatus, type Device, type DeviceGrant, type PairRequest } from '../../core/api/models';
+import { hasAppCapabilities, hasFileCapabilities, nextAppCapabilities, nextFileGrants, patchDevice, type AgentStatus, type Device, type DeviceGrant, type PairRequest } from '../../core/api/models';
 import { humanizeError } from '../../core/humanizeError';
 import type { Host } from '../../core/models/host';
 import { Button, DuoIcon, Emoji, ErrorRetry, Loading, MockupSwitch, Pressable, Row, SectionLabel, Text, useDialogs, useToast } from '../../design/components';
@@ -12,8 +12,7 @@ import { Radii, Spacing } from '../../design/tokens';
 import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
 import { clientForHost } from '../../services';
-import { nextAppCapabilities, nextFileGrants, patchDevice } from '../settings/hostSettingsLogic';
-import { canBlockPhone, canEditPhone, folderProblem, onlyInsideLabel, PENDING_POLL_MS, pendingPhoneSubtitle, phoneSubtitle, phoneToggles, withoutRequest } from './phonesLogic';
+import { canBlockPhone, canEditPhone, canExpandPhone, folderProblem, onlyInsideLabel, PENDING_POLL_MS, pendingPhoneSubtitle, phoneSubtitle, phoneToggles, withoutRequest } from './phonesLogic';
 
 type Loaded = { status: AgentStatus; devices: Device[]; pending: PairRequest[] };
 
@@ -75,26 +74,37 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
   const dialogs = useDialogs();
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingError, setPendingError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
 
-  // Asks the computer for its status and phone list; the answer is applied by the caller so an unmounted screen ignores it.
-  const fetchAll = useCallback(async (): Promise<{ ok: Loaded } | { error: string }> => {
+  // Asks the computer for the waiting phones; a failure is returned to the screen rather than read as an empty list.
+  const fetchPending = useCallback(async (): Promise<{ pending: PairRequest[] } | { error: string }> => {
     try {
-      const client = await clientForHost(host);
-      const [status, devices] = await Promise.all([client.status(), client.listDevices()]);
-      // Only an owner may see who is waiting; a failure here leaves the list empty rather than hiding the phones.
-      const pending = status.isAdmin ? await client.listPairRequests().catch(() => []) : [];
-      return { ok: { status, devices, pending } };
+      return { pending: await (await clientForHost(host)).listPairRequests() };
     } catch (e) {
       return { error: humanizeError(e) };
     }
   }, [host]);
-  const apply = useCallback((r: { ok: Loaded } | { error: string }) => {
+
+  // Asks the computer for its status and phone list; the answer is applied by the caller so an unmounted screen ignores it.
+  const fetchAll = useCallback(async (): Promise<{ ok: Loaded; pendingError: string | null } | { error: string }> => {
+    try {
+      const client = await clientForHost(host);
+      const [status, devices] = await Promise.all([client.status(), client.listDevices()]);
+      // Only an owner may see who is waiting; a failure is shown above the phones and the waiting list stays empty.
+      const waiting = status.isAdmin ? await fetchPending() : { pending: [] };
+      return { ok: { status, devices, pending: 'pending' in waiting ? waiting.pending : [] }, pendingError: 'error' in waiting ? waiting.error : null };
+    } catch (e) {
+      return { error: humanizeError(e) };
+    }
+  }, [fetchPending, host]);
+  const apply = useCallback((r: { ok: Loaded; pendingError: string | null } | { error: string }) => {
     if ('ok' in r) {
       setData(r.ok);
       setError(null);
+      setPendingError(r.pendingError);
     } else setError(r.error);
   }, []);
   const load = useCallback(async () => apply(await fetchAll()), [apply, fetchAll]);
@@ -112,16 +122,19 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
     if (!isOwner) return;
     let live = true;
     const timer = setInterval(() => {
-      void clientForHost(host)
-        .then((cl) => cl.listPairRequests())
-        .then((pending) => live && setData((cur) => (cur ? { ...cur, pending } : cur)))
-        .catch(() => undefined); // The next tick or a pull to refresh tries again; the screen keeps what it has.
+      void fetchPending().then((r) => {
+        if (!live) return;
+        if ('pending' in r) {
+          setPendingError(null);
+          setData((cur) => (cur ? { ...cur, pending: r.pending } : cur));
+        } else setPendingError(r.error);
+      });
     }, PENDING_POLL_MS);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [host, isOwner]);
+  }, [fetchPending, isOwner]);
 
   const markBusy = (id: string, on: boolean) =>
     setBusy((b) => {
@@ -133,10 +146,10 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
   const failed = (e: unknown) => toast.error(t('updateFailed', { error: humanizeError(e) }));
 
   // Sends one change for a phone and, once the computer accepted it, mirrors it in the list.
-  async function change(d: Device, send: (cl: Awaited<ReturnType<typeof clientForHost>>) => Promise<void>, patch: Partial<Device>) {
+  async function change<P extends Partial<Device>>(d: Device, patch: P, send: (cl: Awaited<ReturnType<typeof clientForHost>>, sent: P) => Promise<void>) {
     markBusy(d.id, true);
     try {
-      await send(await clientForHost(host));
+      await send(await clientForHost(host), patch);
       setData((cur) => (cur ? { ...cur, devices: patchDevice(cur.devices, d.id, patch) } : cur));
     } catch (e) {
       failed(e);
@@ -147,12 +160,12 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
   const setGrant = (d: Device, cap: DeviceGrant, on: boolean) => {
     if (!hasFileCapabilities(d)) return;
     const next = nextFileGrants(d, { [cap]: on });
-    void change(d, (cl) => cl.updateDeviceFileCapabilities(d.id, next), next);
+    void change(d, next, (cl, sent) => cl.updateDeviceFileCapabilities(d.id, sent));
   };
   const setApps = (d: Device, flags: { viewApps?: boolean; launchApps?: boolean }) => {
     if (!hasAppCapabilities(d)) return;
     const next = nextAppCapabilities(d, flags);
-    void change(d, (cl) => cl.updateDeviceAppCapabilities(d.id, next), next);
+    void change(d, next, (cl, sent) => cl.updateDeviceAppCapabilities(d.id, sent));
   };
 
   // Asks for a folder to keep the phone inside; blank lets it go anywhere. The computer checks the path and may refuse it.
@@ -168,7 +181,7 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
       validate: folderProblem,
     });
     if (value === null || value === d.jailRoot) return;
-    void change(d, (cl) => cl.updateDeviceJailRoot(d.id, value), { jailRoot: value });
+    void change(d, { jailRoot: value }, (cl, sent) => cl.updateDeviceJailRoot(d.id, sent.jailRoot));
   }
 
   // Allow or Refuse for a waiting phone. The row leaves the list once the computer answered; after Allow the phone
@@ -188,28 +201,35 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
     }
   }
 
-  // Block keeps the phone on the list but shuts it out (revoke); Remove deletes its record for good (purge).
-  async function drop(d: Device, purge: boolean) {
-    const ok = await dialogs.confirm({
-      title: purge ? t('phonesRemoveTitle') : t('phonesBlockTitle'),
-      description: t(purge ? 'phonesRemoveBody' : 'phonesBlockBody', { label: d.label }),
-      confirmLabel: purge ? t('phonesRemove') : t('phonesBlock'),
-      cancelLabel: t('cancelButton'),
-      destructive: true,
-    });
+  // Asks first, then marks the phone busy while the computer applies the change; a failure is shown to the owner.
+  async function confirmedChange(d: Device, dialog: { title: string; description: string; confirmLabel: string }, send: (cl: Awaited<ReturnType<typeof clientForHost>>) => Promise<void>) {
+    const ok = await dialogs.confirm({ ...dialog, cancelLabel: t('cancelButton'), destructive: true });
     if (!ok) return;
     markBusy(d.id, true);
     try {
-      await (await clientForHost(host)).deleteDevice(d.id, purge);
-      if (purge) setData((cur) => (cur ? { ...cur, devices: cur.devices.filter((x) => x.id !== d.id) } : cur));
-      else setData((cur) => (cur ? { ...cur, devices: patchDevice(cur.devices, d.id, { revoked: true }) } : cur));
-      setOpenId(null);
+      await send(await clientForHost(host));
     } catch (e) {
       failed(e);
     } finally {
       markBusy(d.id, false);
     }
   }
+
+  // Block keeps the phone on the list but shuts it out (revoke).
+  const blockPhone = (d: Device) =>
+    confirmedChange(d, { title: t('phonesBlockTitle'), description: t('phonesBlockBody', { label: d.label }), confirmLabel: t('phonesBlock') }, async (cl) => {
+      await cl.deleteDevice(d.id, false);
+      setData((cur) => (cur ? { ...cur, devices: patchDevice(cur.devices, d.id, { revoked: true }) } : cur));
+      setOpenId(null);
+    });
+
+  // Remove deletes the phone's record for good (purge).
+  const removePhone = (d: Device) =>
+    confirmedChange(d, { title: t('phonesRemoveTitle'), description: t('phonesRemoveBody', { label: d.label }), confirmLabel: t('phonesRemove') }, async (cl) => {
+      await cl.deleteDevice(d.id, true);
+      setData((cur) => (cur ? { ...cur, devices: cur.devices.filter((x) => x.id !== d.id) } : cur));
+      setOpenId(null);
+    });
 
   if (error && !data) {
     return (
@@ -263,6 +283,11 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
           ))}
         </>
       ) : null}
+      {viewerIsOwner && pendingError ? (
+        <Text style={[LumenType.meta, { paddingHorizontal: Spacing.md, paddingTop: Spacing.md2 }]} muted>
+          {t('errorLabel', { error: pendingError })}
+        </Text>
+      ) : null}
       <View style={{ paddingHorizontal: Spacing.md2, paddingTop: Spacing.md2 }}>
         <SectionLabel title={t('phonesAllowed')} />
       </View>
@@ -282,7 +307,7 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
         const isOpen = openId === d.id;
         const working = busy.has(d.id);
         const lead = <Emoji name="phone" size={32} off={d.revoked} />;
-        if (!editable && !(viewerIsOwner && d.revoked)) return <Row key={d.id} lead={lead} title={title} subtitle={phoneSubtitle(d)} />;
+        if (!canExpandPhone(d, viewerIsOwner)) return <Row key={d.id} lead={lead} title={title} subtitle={phoneSubtitle(d)} />;
         return (
           <View key={d.id} style={isOpen ? { marginHorizontal: Spacing.sm, borderRadius: Radii.control, borderWidth: 1, borderColor: c.rule2, backgroundColor: c.surfaceContainer } : undefined}>
             <Row
@@ -321,8 +346,8 @@ export function PhonesWithAccessScreen({ host }: { host: Host }) {
                   </>
                 ) : null}
                 <View style={{ flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Spacing.md, paddingTop: Spacing.md2 }}>
-                  {canBlockPhone(d) ? <Button size="s" kind="tonal" destructive label={t('phonesBlock')} disabled={working} onPress={() => void drop(d, false)} /> : null}
-                  {!d.current ? <Button size="s" kind="tonal" destructive label={t('phonesRemove')} disabled={working} renderIcon={(k) => <Trash2 size={16} color={k} />} onPress={() => void drop(d, true)} /> : null}
+                  {canBlockPhone(d) ? <Button size="s" kind="tonal" destructive label={t('phonesBlock')} disabled={working} onPress={() => void blockPhone(d)} /> : null}
+                  {!d.current ? <Button size="s" kind="tonal" destructive label={t('phonesRemove')} disabled={working} renderIcon={(k) => <Trash2 size={16} color={k} />} onPress={() => void removePhone(d)} /> : null}
                 </View>
                 <TechnicalFold device={d} />
               </View>

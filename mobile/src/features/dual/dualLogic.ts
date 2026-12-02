@@ -2,7 +2,7 @@ import type { Entry } from '../../core/api/models';
 import { parentDirOf } from '../explorer/paths';
 
 /** Copy within one computer is the agent's own copy; between two computers it passes through the phone (relay). */
-export const copyRoute = (srcHostId: string, dstHostId: string): 'same' | 'relay' => (srcHostId === dstHostId ? 'same' : 'relay');
+export const copyRoute = (srcHostId: string, dstHostId: string): boolean => srcHostId === dstHostId;
 
 /** Whether the selected entries can be relayed: only files, since a folder has no single download. */
 export const relayable = (entries: Entry[], selected: ReadonlySet<string>): boolean => {

@@ -1,33 +1,23 @@
 import type { Drive } from '../../core/api/models';
-import type { Host } from '../../core/models/host';
 import { formatSize } from '../../core/format';
+import { offlineLine } from '../../core/reachability';
 import { t } from '../../i18n';
 import { folderLabel } from '../explorer/paths';
 import type { RootResolution } from '../explorer/rootResolution';
-import { seenWhen } from './relative';
 
 /** Which lamp the nameplate shows: connected, hollow (off), waiting or stopped. */
 export type Lamp = 'go' | 'off' | 'wait' | 'stop';
 
 /**
  * The lamp and the short phrase under a computer's name, in plain words (no addresses or ports): "Connected", or the
- * phrase for a computer that is not answering.
+ * shared "Offline · last seen ..." line for a computer that is not answering.
  */
-export function stateLine(o: { online: boolean; checking: boolean; untrusted: boolean; refused?: boolean; lastSeen: Date | null }, host: Host, now: Date = new Date()): { lamp: Lamp; phrase: string } {
+export function stateLine(o: { online: boolean; checking: boolean; untrusted: boolean; refused?: boolean; lastSeen: Date | null }, now: Date = new Date()): { lamp: Lamp; phrase: string } {
   if (o.checking) return { lamp: 'wait', phrase: t('checkingStatus') };
   if (o.untrusted) return { lamp: 'stop', phrase: t('statusUntrusted') };
   if (o.refused) return { lamp: 'stop', phrase: t('statusRefused') };
   if (o.online) return { lamp: 'go', phrase: t('stateConnected') };
-  return { lamp: 'off', phrase: offlinePhrase(o, host, now) };
-}
-
-/**
- * The phrase for a computer that is not answering: "Not running · seen 22:41 yesterday" when its network-card address is
- * known (so it can be woken), otherwise "Not reachable".
- */
-function offlinePhrase(o: { lastSeen: Date | null }, host: Host, now: Date = new Date()): string {
-  if (!host.macAddress) return t('switcherNotReachable');
-  return o.lastSeen ? t('switcherAsleep', { relative: seenWhen(o.lastSeen, now) }) : t('switcherAsleepNoTime');
+  return { lamp: 'off', phrase: offlineLine(o.lastSeen, now) };
 }
 
 /** A place to start browsing: a shared folder, a drive, or the whole computer. */

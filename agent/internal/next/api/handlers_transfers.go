@@ -37,8 +37,6 @@ const (
 	DefaultChunkWait = 5 * time.Second
 	// MaxTransferListRows caps the rows of GET /transfers/list.
 	MaxTransferListRows = 200
-	// chunkRetryAfter is the Retry-After value of CHUNK_BUSY, in seconds.
-	chunkRetryAfter = 2
 	// activeTransferWindow is how recent a chunk must be for a session to count
 	// as active now.
 	activeTransferWindow = 30 * time.Second
@@ -408,7 +406,7 @@ func (h *transferHandlers) chunk(w http.ResponseWriter, r *http.Request) error {
 	body := http.MaxBytesReader(w, r.Body, int64(u.ChunkSize))
 	held, ok := h.budget.acquire(int64(want), h.wait, r.Context().Done())
 	if !ok {
-		w.Header().Set(headerRetryAfter, strconv.Itoa(chunkRetryAfter))
+		setRetryAfter(w, 2*time.Second)
 		return ErrChunkBusy
 	}
 	defer h.budget.release(held)

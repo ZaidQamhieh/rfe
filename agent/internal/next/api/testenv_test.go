@@ -21,6 +21,7 @@ import (
 	evhub "github.com/ZaidQamhieh/rfe/agent/internal/events"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/api"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/apps"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/audit"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/pairing"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/settings"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/store"
@@ -93,9 +94,65 @@ type fakeLister struct{}
 // List returns one launchable and one view-only app.
 func (fakeLister) List(_ context.Context) (string, []apps.Listing, error) {
 	return apps.PlatformLinux, []apps.Listing{
-		{App: apps.App{ID: appID, Name: "Editor", Launchable: true}, Ref: "editor.desktop"},
+		{App: apps.App{ID: appID, Name: "Editor", Icon: "editor", Launchable: true}, Ref: editorRef},
 		{App: apps.App{ID: viewOnlyAppID, Name: "Viewer", Launchable: false}, Ref: "viewer.desktop"},
 	}, nil
+}
+
+// fakeIcons serves a tiny PNG for the icon name "editor" and nothing else.
+type fakeIcons struct{}
+
+var iconPNG = []byte("\x89PNG\r\n\x1a\nicon")
+
+func (fakeIcons) Icon(_ context.Context, name string) (apps.Icon, error) {
+	if name == "editor" {
+		return apps.Icon{Data: iconPNG, ContentType: "image/png"}, nil
+	}
+	return apps.Icon{}, apps.ErrNoIcon
+}
+
+// editorRef is the host reference of the fake Editor app; fake processes carry it
+// as their launch tag.
+const editorRef = "/opt/apps/editor.desktop"
+
+// fakeProcs is a scripted apps.ProcessSource that records the signals it gets.
+type fakeProcs struct {
+	mu     sync.Mutex
+	procs  []apps.Process
+	sigErr error
+	calls  []fakeSignal
+}
+
+type fakeSignal struct {
+	P     apps.Process
+	Force bool
+}
+
+func (f *fakeProcs) Scan(context.Context) ([]apps.Process, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]apps.Process(nil), f.procs...), nil
+}
+
+func (f *fakeProcs) Signal(_ context.Context, p apps.Process, force bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fakeSignal{p, force})
+	return f.sigErr
+}
+
+// set replaces the running processes.
+func (f *fakeProcs) set(ps ...apps.Process) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.procs = ps
+}
+
+// signals returns the signals sent so far.
+func (f *fakeProcs) signals() []fakeSignal {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeSignal(nil), f.calls...)
 }
 
 type fakeLauncher struct {
@@ -141,9 +198,25 @@ type rig struct {
 	db       *store.DB
 	set      *fakeSettings
 	launcher *fakeLauncher
+	procs    *fakeProcs
 	prompts  []pairing.Prompt
 	logs     *lines
 	remote   int
+	alog     *audit.Log   // the pairing service's audit log; nil unless rigOptions.withAudit
+	clock    *manualClock // the pairing service's clock; nil unless rigOptions.manualClock
+}
+
+// manualClock is a clock a test moves by hand.
+type manualClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *manualClock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *manualClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
 }
 
 // lines is a Logger that keeps what it is given.
@@ -171,6 +244,10 @@ type rigOptions struct {
 	maxBody      int64
 	validateJail func(string) (string, error)
 	events       *evhub.Hub
+	withAudit    bool       // the pairing service writes to a real audit log (rig.alog)
+	minClient    func() int // the agent's minimum client apiVersion; nil is the compiled floor
+	manualClock  bool       // the pairing service reads rig.clock, which the test moves (the account gate waits on time)
+	accountsOff  bool       // neither account option is on: login, register and the accounts routes are refused (SR-16)
 }
 
 // newRig builds the stack: real store, pairing, system and apps services behind
@@ -182,8 +259,8 @@ func newRig(t *testing.T, opt rigOptions) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	r := &rig{t: t, db: db, set: &fakeSettings{s: settings.Settings{AgentName: testName}}, launcher: &fakeLauncher{}, logs: &lines{}}
-	svc, err := pairing.New(pairing.Options{
+	r := &rig{t: t, db: db, set: &fakeSettings{s: settings.Settings{AgentName: testName}}, launcher: &fakeLauncher{}, procs: &fakeProcs{}, logs: &lines{}}
+	popts := pairing.Options{
 		Store: db, Fingerprint: testFingerprint, AgentName: testName, Address: testAddress,
 		OnPairRequest: func(p pairing.Prompt) { r.prompts = append(r.prompts, p) },
 		// A fast stand-in for the real password hash, which has its own tests.
@@ -192,7 +269,16 @@ func newRig(t *testing.T, opt rigOptions) *rig {
 			Verify: func(h, p string) bool { return h == "hash:"+p },
 			Burn:   func(string) {},
 		},
-	})
+	}
+	if opt.manualClock {
+		r.clock = &manualClock{t: time.Now()}
+		popts.Now = r.clock.now
+	}
+	if opt.withAudit {
+		r.alog = audit.New(db, audit.Options{})
+		popts.Audit = r.alog
+	}
+	svc, err := pairing.New(popts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,8 +292,10 @@ func newRig(t *testing.T, opt rigOptions) *rig {
 	}
 	h, err := api.New(api.Config{
 		Pairing: panicPairing{svc}, Devices: db, System: sys, Policy: r.set, Logger: r.logs,
-		Apps:         apps.New(apps.Config{Lister: fakeLister{}, Launcher: r.launcher}),
+		Apps:         apps.New(apps.Config{Lister: fakeLister{}, Launcher: r.launcher, Icons: fakeIcons{}, Processes: r.procs}),
 		ValidateJail: opt.validateJail, MaxBodyBytes: opt.maxBody, Events: opt.events,
+		MinClient: opt.minClient, APIVersion: testAPIVer,
+		Host: api.HostServices{AccountOption: func() bool { return !opt.accountsOff }},
 	})
 	if err != nil {
 		t.Fatal(err)

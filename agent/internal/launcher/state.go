@@ -1,7 +1,5 @@
-// Package launcher holds what the rfe-launcher binary needs: the on-disk install layout, the crash-safe
-// state.json that says which agent version runs next, the pure state machine over that file, the single-instance
-// lock and the child-process supervisor loop. It uses the standard library and internal/bundle only: no cgo, no
-// database, no TLS.
+// Package launcher holds the install layout, the crash-safe state.json store, the state machine over it,
+// the single-instance lock and the child-process supervisor loop.
 package launcher
 
 import (
@@ -13,8 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"syscall"
 	"time"
+
+	"github.com/ZaidQamhieh/rfe/agent/internal/durable"
 )
 
 // Names inside an install root: <root>/versions/<v>/ holds one bundle, <root>/staging/ is where a new bundle is
@@ -31,6 +30,9 @@ const (
 	// ExitRestartIntoPending is the reserved exit code with which an agent asks the launcher to restart it
 	// into the pending version.
 	ExitRestartIntoPending = 75
+	// ExitDataLocked is the exit code of an agent or admin command that found the data directory locked by
+	// another process; the launcher restarts it without counting a failed attempt.
+	ExitDataLocked = 76
 
 	maxStateBytes = 1 << 20
 	maxVersionLen = 64
@@ -49,7 +51,7 @@ type State struct {
 	Updated                 time.Time      `json:"updated"`
 }
 
-// Errors the state functions return; test with errors.Is.
+// Errors the state functions return.
 var (
 	ErrCorruptState = errors.New("state file is corrupt")
 	ErrTransition   = errors.New("invalid state transition")
@@ -57,7 +59,7 @@ var (
 )
 
 // ValidVersion reports whether v is usable as a directory name under versions/: 1 to 64 characters, starting with a
-// letter or digit, then letters, digits and . _ + - only. This keeps a version taken from a file from escaping the root.
+// letter or digit, then letters, digits and . _ + - only.
 func ValidVersion(v string) bool {
 	if v == "" || len(v) > maxVersionLen {
 		return false
@@ -84,7 +86,7 @@ func (s State) IsBad(v string) bool {
 	return false
 }
 
-// clone returns a deep copy with non-nil collections, so Next never changes its input and JSON shows {} and [].
+// clone returns a deep copy with non-nil collections.
 func (s State) clone() State {
 	c := s
 	c.Attempts = make(map[string]int, len(s.Attempts))
@@ -122,29 +124,28 @@ const (
 	EvSetCurrent EventKind = "set_current"
 	// EvSetPending stages a version to be tried at the next restart.
 	EvSetPending EventKind = "set_pending"
-	// EvPromote makes the pending version current (the old current becomes previous). Phase 5 calls it after probation.
+	// EvPromote makes the pending version current (the old current becomes previous).
 	EvPromote EventKind = "promote"
 	// EvFailPending records one failed run of the pending version; at MaxAttempts it is marked bad and dropped.
 	EvFailPending EventKind = "fail_pending"
-	// EvSetFingerprint records the agent's TLS certificate fingerprint the launcher expects to see (only while none
-	// is recorded). Event.Version carries it (64 lowercase hex characters).
+	// EvSetFingerprint records the agent's TLS certificate fingerprint the launcher expects (64 lowercase hex characters), only while none is recorded.
 	EvSetFingerprint EventKind = "set_fingerprint"
-	// EvDowngrade makes an already installed, non-bad version current at once (the old current becomes previous) and
-	// drops any pending version. The offline "rfe downgrade" uses it while no launcher runs.
+	// EvDowngrade makes an already installed, non-bad version current at once (the old current becomes previous)
+	// and drops any pending version.
 	EvDowngrade EventKind = "downgrade"
 	// EvMarkBad marks a version bad at once (for example its binary failed verification) and moves off it.
 	EvMarkBad EventKind = "mark_bad"
 )
 
-// Event is an input of Next. At becomes State.Updated.
+// Event is one input of the state transition; At becomes the state's update time.
 type Event struct {
 	Kind    EventKind
 	Version string
 	At      time.Time
 }
 
-// Next applies one event to a state and returns the new state; the input is not changed and nothing is read or
-// written, so every transition can be tested as a table. A transition that makes no sense returns ErrTransition.
+// Next applies one event to a state and returns the new state without changing the input; it reads and writes
+// nothing. A transition that makes no sense returns ErrTransition.
 func Next(s State, ev Event) (State, error) {
 	n := s.clone()
 	n.Updated = ev.At.UTC()
@@ -251,8 +252,8 @@ func Pick(s State) (string, bool) {
 	return s.Current, false
 }
 
-// Store reads and writes the state of one install root. hook is a test seam: it is called before each durable
-// step of a write and may panic or fail to simulate a kill at that point.
+// Store reads and writes the state of one install root. When set, hook runs before each durable step of a write
+// and may panic to simulate a kill.
 type Store struct {
 	Root string
 	hook func(step string) error
@@ -278,9 +279,8 @@ func (s *Store) StagingPath() string { return s.path(StagingDir) }
 // LockPath is the single-instance lock file of this root.
 func (s *Store) LockPath() string { return s.path(LockFile) }
 
-// Read loads state.json. A missing file (a fresh install) gives an empty state and no error. A file that is not
-// valid JSON, is too large, holds an unsafe version name, or is not a plain file is refused with an error that
-// wraps ErrCorruptState and names state.json.bak, the last good copy; Read never falls back to it by itself.
+// Read loads state.json. A missing file gives an empty state and no error. An invalid, oversized, unsafe or
+// non-regular file is refused with an error wrapping ErrCorruptState; Read never falls back to the backup copy.
 func (s *Store) Read() (State, error) {
 	p := s.path(StateFile)
 	st, err := os.Lstat(p)
@@ -317,8 +317,7 @@ func (s *Store) Read() (State, error) {
 }
 
 // Write replaces state.json atomically (temp file, fsync, rename, directory fsync) and then does the same for
-// state.json.bak, so a kill at any point leaves state.json as the complete old or complete new state, and the
-// backup as a complete state too. Both files are plain files; a symlink at either name is refused.
+// state.json.bak. A symlink at either name is refused.
 func (s *Store) Write(st State) error {
 	st = st.clone()
 	if err := st.validate(); err != nil {
@@ -352,7 +351,7 @@ func (s *Store) step(name string) error {
 }
 
 // replace writes data to a new temp file in the root and renames it over name, syncing the file and then the
-// directory. The temp file is removed on an error; a panic (a simulated kill) leaves it, as a real kill would.
+// directory. The temp file is removed on an error; a panic leaves it.
 func (s *Store) replace(name string, data []byte, tag string) error {
 	if err := s.step(tag + ":write-tmp"); err != nil {
 		return err
@@ -391,32 +390,15 @@ func (s *Store) replace(name string, data []byte, tag string) error {
 	if err := s.step(tag + ":sync-dir"); err != nil {
 		return err
 	}
-	return syncDir(s.Root)
+	return durable.SyncDir(s.Root)
 }
 
-// syncDir flushes a directory's entries to disk so a rename survives power loss. Windows cannot sync a directory
-// handle, and a few filesystems answer EINVAL; both are skipped.
-func syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil && !errors.Is(err, syscall.EINVAL) {
-		return err
-	}
-	return nil
-}
-
-// Apply reads the state, applies one event with Next and writes the result: one atomic state write per transition.
+// Apply reads the state, applies one event and writes the result as one atomic state write.
 func (s *Store) Apply(kind EventKind, version string) (State, error) {
 	return s.ApplyEvent(Event{Kind: kind, Version: version})
 }
 
-// ApplyEvent is Apply for an event with more fields than a version (its At is set from the store's clock).
+// ApplyEvent applies an event with more fields than a version; its At is set from the store's clock.
 func (s *Store) ApplyEvent(ev Event) (State, error) {
 	cur, err := s.Read()
 	if err != nil {

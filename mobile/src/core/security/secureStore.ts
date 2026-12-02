@@ -9,12 +9,16 @@ export interface SecureStore {
   delete(key: string): Promise<void>;
 }
 
+/** Key prefixes are shared with the Flutter app and must not change. */
+export const TOKEN_KEY_PREFIX = 'rfe_token_';
+export const FINGERPRINT_KEY_PREFIX = 'rfe_fp_';
+
 /** Key names are shared with the Flutter app and must not change. */
 export const SecureKeys = {
   devicePrivate: 'rfe_device_identity_private_v1',
   devicePublic: 'rfe_device_identity_public_v1',
-  token: (hostId: string) => `rfe_token_${hostId}`,
-  fingerprint: (hostId: string) => `rfe_fp_${hostId}`,
+  token: (hostId: string) => `${TOKEN_KEY_PREFIX}${hostId}`,
+  fingerprint: (hostId: string) => `${FINGERPRINT_KEY_PREFIX}${hostId}`,
 } as const;
 
 /** In-memory implementation for tests. */

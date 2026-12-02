@@ -16,7 +16,8 @@ const ICON_SIZE = 44;
 const ADD_ICON_SIZE = 20;
 const CONTENT_GAP = 14;
 const CONTENT_PADDING_X = 18;
-const PAIR_ROUTE = '/pair';
+/** The pairing screen; every push to it uses this path. */
+export const PAIR_ROUTE = '/pair';
 
 /** First-run prompt for a phone with no computer paired yet: an icon, a short title and body, and the Add button. */
 export function EmptyPairPrompt() {

@@ -115,6 +115,9 @@ func TestAppActionsNeverBypassedByAdmin(t *testing.T) {
 		{"launch needs both: only launch", authz.ActionLaunchApps, authz.Grants{LaunchApps: true}, false},
 		{"launch needs both: only view", authz.ActionLaunchApps, authz.Grants{ViewApps: true}, false},
 		{"launch both", authz.ActionLaunchApps, authz.Grants{ViewApps: true, LaunchApps: true}, true},
+		{"kill needs both: only launch", authz.ActionKillApps, authz.Grants{LaunchApps: true}, false},
+		{"kill needs both: only view", authz.ActionKillApps, authz.Grants{ViewApps: true}, false},
+		{"kill both", authz.ActionKillApps, authz.Grants{ViewApps: true, LaunchApps: true}, true},
 		{"file grants do not help", authz.ActionViewApps, authz.Grants{Browse: true, Download: true, Upload: true, Modify: true, Delete: true, Share: true}, false},
 	}
 	for _, c := range cases {
@@ -225,10 +228,13 @@ func TestSelfOrAdminActions(t *testing.T) {
 // wolRelayHandler refuses a device flagged read-only (wol_handler.go:30) and
 // ignores the global switch and file grants.
 func TestWakeOnLAN(t *testing.T) {
-	if d := authz.Decide(authz.Principal{DeviceID: testDeviceID}, authz.ActionWakeOnLAN, authz.Target{}, authz.Policy{ReadOnly: true}); !d.Allowed {
-		t.Errorf("a device without grants may wake the PC even under global read-only: %+v", d)
+	if d := authz.Decide(authz.Principal{DeviceID: testDeviceID, CanWake: true}, authz.ActionWakeOnLAN, authz.Target{}, authz.Policy{ReadOnly: true}); !d.Allowed {
+		t.Errorf("a device with only the wake grant may wake the PC even under global read-only: %+v", d)
 	}
-	d := authz.Decide(authz.Principal{DeviceID: testDeviceID, ReadOnly: true, Admin: true}, authz.ActionWakeOnLAN, authz.Target{}, authz.Policy{})
+	if d := authz.Decide(authz.Principal{DeviceID: testDeviceID, Admin: true}, authz.ActionWakeOnLAN, authz.Target{}, authz.Policy{}); d.Allowed || d.Code != authz.CodeCapabilityDenied {
+		t.Errorf("a device without the wake grant: %+v, want CAPABILITY_DENIED", d)
+	}
+	d := authz.Decide(authz.Principal{DeviceID: testDeviceID, ReadOnly: true, Admin: true, CanWake: true}, authz.ActionWakeOnLAN, authz.Target{}, authz.Policy{})
 	if d.Allowed || d.Code != authz.CodeForbidden {
 		t.Errorf("read-only device: %+v, want FORBIDDEN", d)
 	}

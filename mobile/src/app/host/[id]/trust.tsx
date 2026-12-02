@@ -16,6 +16,7 @@ import { useRoles, useScheme } from '../../../design/theme';
 import { MethodRow, MetaPill, PermissionRow, StackTopBar } from '../../../features/hosts/LumenRows';
 import { HostGone } from '../../../features/hosts/HostGone';
 import { useHostById } from '../../../features/hosts/useHostById';
+import { useHostStatus } from '../../../features/hosts/useHostStatus';
 import { buildPermissions, type AppsProbe, identityState, PERMISSION_COPY, type IdentityState, type PermissionKey } from '../../../features/hosts/trustLogic';
 import { humanizeError } from '../../../core/humanizeError';
 import { ComputerStateView } from '../../../features/hosts/ComputerStateView';
@@ -26,7 +27,7 @@ import { t } from '../../../i18n';
 import { clientForHost, hostStore } from '../../../services';
 
 type Loaded = { status: AgentStatus; me: Device | undefined; audit: AuditEntry[] | null; apps: AppsProbe };
-type Snapshot = { pinned: boolean | null; outcome: 'loading' | 'ok' | 'pinMismatch' | 'failed'; loaded: Loaded | null; error: string | null };
+type Snapshot = { pinned: boolean | null; pin: string | null; outcome: 'loading' | 'ok' | 'pinMismatch' | 'failed'; loaded: Loaded | null; error: string | null };
 
 const AUDIT_SHOWN = 4;
 
@@ -56,12 +57,14 @@ function Trust({ host }: { host: Host }) {
   const router = useRouter();
   const dialogs = useDialogs();
   const insets = useSafeAreaInsets();
-  const [snap, setSnap] = useState<Snapshot>({ pinned: null, outcome: 'loading', loaded: null, error: null });
+  const [snap, setSnap] = useState<Snapshot>({ pinned: null, pin: null, outcome: 'loading', loaded: null, error: null });
   const [refreshing, setRefreshing] = useState(false);
+  const { lastSeen } = useHostStatus(host);
 
   const fetchAll = useCallback(async (): Promise<Snapshot> => {
-    // The pin lives in secure storage; only whether it exists is read here, never its value shown.
-    const pinned = normalizeFingerprint(await hostStore.getPin(host.id)) !== null;
+    // The saved certificate fingerprint is public, so it can be shown even when the computer does not answer.
+    const pin = normalizeFingerprint(await hostStore.getPin(host.id));
+    const pinned = pin !== null;
     try {
       const client = await clientForHost(host, true);
       const status = await client.status();
@@ -70,9 +73,9 @@ function Trust({ host }: { host: Host }) {
       const me = devices.find((d) => d.current);
       // Only the owner can read this phone's device record; otherwise ask the apps endpoint what it allows.
       const apps = me && hasAppCapabilities(me) ? null : await probeApps(client);
-      return { pinned, outcome: 'ok', loaded: { status, me, audit, apps }, error: null };
+      return { pinned, pin, outcome: 'ok', loaded: { status, me, audit, apps }, error: null };
     } catch (e) {
-      return { pinned, outcome: e instanceof CertPinMismatch ? 'pinMismatch' : 'failed', loaded: null, error: humanizeError(e) };
+      return { pinned, pin, outcome: e instanceof CertPinMismatch ? 'pinMismatch' : 'failed', loaded: null, error: humanizeError(e) };
     }
   }, [host]);
 
@@ -124,7 +127,7 @@ function Trust({ host }: { host: Host }) {
     const ok = await dialogs.confirm({ title: t('forgetComputerTitle'), description: t('forgetComputerConfirm', { hostLabel: host.label }), confirmLabel: t('forgetButton'), cancelLabel: t('cancelButton'), destructive: true });
     if (!ok) return;
     await hostStore.removeHost(host.id);
-    if (useActiveHost.getState().active?.host.id === host.id) useActiveHost.getState().setActive(null);
+    useActiveHost.getState().clearActiveIfHost(host.id);
     router.dismissTo('/');
   };
 
@@ -144,7 +147,18 @@ function Trust({ host }: { host: Host }) {
       <View style={{ flex: 1, backgroundColor: c.surface }}>
         <Stack.Screen options={{ headerShown: false }} />
         <GettingInBar onClose={() => router.back()} back />
-        <ComputerStateView kind="lost" name={host.label} onRetry={() => void reload()} onCheck={goConnect} />
+        <ComputerStateView kind="lost" name={host.label} lastSeen={lastSeen} onRetry={() => void reload()} onCheck={goConnect} />
+        <View style={{ paddingVertical: Spacing.md2, paddingHorizontal: Spacing.md }}>
+          <Text style={LumenType.meta} color={c.onSurfaceVariant}>
+            {t('trustPinned')}
+          </Text>
+          <Text style={[LumenType.meta, { marginTop: Spacing.sm }]} color={c.onSurfaceVariant}>
+            {t('aboutComputerTechFingerprint')}
+          </Text>
+          <Text style={LumenType.name} selectable>
+            {snap.pin}
+          </Text>
+        </View>
         <TechnicalDetails lines={[host.address, snap.error ?? '']} />
       </View>
     );

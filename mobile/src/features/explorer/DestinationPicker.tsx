@@ -1,5 +1,5 @@
 import { ChevronRight, Folder, FolderPlus } from 'lucide-react-native';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, FlatList, View } from 'react-native';
 import { useStore } from 'zustand';
 
@@ -12,38 +12,44 @@ import { Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { clientForHost } from '../../services';
 import { useResolvedVisibility } from '../../state/settings';
-import { humanizeError } from '../../core/humanizeError';
+import { useHostOffline } from '../hosts/useHostStatus';
 import { BreadcrumbBar } from './Breadcrumb';
-import { createDestinationPicker, pickerPath } from './destinationPicker';
+import { createDestinationPicker, destinationError, pickerPath } from './destinationPicker';
 
 /**
- * Folder browser sheet for choosing where Move/Copy/Save goes. `onPick` gets the current directory; the
- * confirm button stays disabled while it is `originPath` (moving or copying into the same folder is a no-op).
+ * Folder browser sheet for choosing where Move/Copy/Save goes, limited to the computer's shared folders. `onPick` gets the
+ * current directory; the confirm button stays disabled while that folder failed to load or is `originPath`, when one is
+ * given (moving or copying into the same folder is a no-op).
  */
-export function DestinationPicker({ visible, host, originPath, startPath, title, confirmLabel, onPick, onClose }: { visible: boolean; host: Host; originPath: string; /** Where the browser opens; defaults to [originPath]. */ startPath?: string; title: string; confirmLabel: string; onPick: (dir: string) => void; onClose: () => void }) {
+export function DestinationPicker({ visible, host, originPath, startPath, title, confirmLabel, onPick, onClose }: { visible: boolean; host: Host; originPath?: string; /** Folder the browser opens in. */ startPath: string; title: string; confirmLabel: string; onPick: (dir: string) => void; onClose: () => void }) {
   const c = useScheme();
   const roles = useRoles();
   const toast = useToast();
   const dialogs = useDialogs();
   const vis = useResolvedVisibility(host.id);
   const picker = useMemo(
-    () => createDestinationPicker({ hostId: host.id, startPath: startPath ?? originPath, getClient: () => clientForHost(host), visibility: () => vis, humanize: humanizeError }),
-    [host, originPath, startPath, vis],
+    () => createDestinationPicker({ hostId: host.id, startPath, getClient: () => clientForHost(host), roots: async () => (await (await clientForHost(host)).status()).roots, visibility: () => vis, humanize: destinationError }),
+    [host, startPath, vis],
   );
   const state = useStore(picker);
+  const { offline, reason } = useHostOffline(host);
+  /** A folder name that was typed but not created, offered again by the next prompt. */
+  const draft = useRef('');
 
   useEffect(() => {
     if (visible) void picker.load();
   }, [visible, picker]);
 
   async function newFolder() {
-    const name = await dialogs.prompt({ title: t('newFolderButton'), placeholder: t('nameHint'), confirmLabel: t('createButton') });
+    const name = await dialogs.prompt({ title: t('newFolderButton'), placeholder: t('nameHint'), initialValue: draft.current, confirmLabel: t('createButton') });
     if (!name) return;
+    draft.current = name;
     try {
       await picker.createFolder(name);
+      draft.current = '';
       toast.success(t('createdName', { name }));
     } catch (e) {
-      toast.error(t('createFailed', { name, error: humanizeError(e) }));
+      toast.error(t('createFailed', { name, error: destinationError(e) }));
     }
   }
 
@@ -80,12 +86,13 @@ export function DestinationPicker({ visible, host, originPath, startPath, title,
       <View style={{ height: 560, maxHeight: '100%' }}>
         <SheetHead title={title} subtitle={originPath} />
         <View style={{ paddingHorizontal: 18, height: 48 }}>
-          <BreadcrumbBar pathStack={state.pathStack} onNavigateTo={picker.navigateTo} />
+          {state.rootsKnown && <BreadcrumbBar pathStack={state.pathStack} onNavigateTo={picker.navigateTo} />}
         </View>
         <View style={{ flex: 1 }}>{body}</View>
         <View style={{ padding: 18, gap: 10 }}>
-          <Button size="lg" kind="neutral" label={t('newFolderButton')} renderIcon={(k) => <FolderPlus size={20} color={k} />} onPress={newFolder} />
-          <Button size="lg" label={confirmLabel} disabled={here === originPath} onPress={() => onPick(here)} />
+          {reason !== null && <Text style={LumenType.caption} color={c.wait}>{reason}</Text>}
+          <Button size="lg" kind="neutral" disabled={offline} label={t('newFolderButton')} renderIcon={(k) => <FolderPlus size={20} color={k} />} onPress={newFolder} />
+          <Button size="lg" label={confirmLabel} disabled={offline || !state.rootsKnown || state.error !== null || here === originPath} onPress={() => onPick(here)} />
         </View>
       </View>
     </BottomSheet>

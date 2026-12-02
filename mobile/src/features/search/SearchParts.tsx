@@ -55,17 +55,18 @@ export function SearchBarRow({ value, onChange, onSubmit, placeholder, onClear }
   );
 }
 
-/** One scope chip: its label, whether it is the active choice, and what a tap does. */
-export type ScopeChipSpec = { key: string; label: string; selected?: boolean; dropdown?: boolean; onPress: () => void };
+/** One scope chip: its label, whether it is the active choice, and the action a tap passes to `onAction` (none: the chip is inert). */
+export type ScopeChipSpec<A> = { key: string; label: string; selected?: boolean; dropdown?: boolean; action?: A };
 
 /** Scrolling row of scope chips (`.chips`): 16 side padding, 8 gap; a chip with `dropdown` opens a choice list, shown by a small chevron. */
-export function ScopeChips({ chips }: { chips: ScopeChipSpec[] }) {
+export function ScopeChips<A>({ chips, onAction }: { chips: ScopeChipSpec<A>[]; onAction: (action: A) => void }) {
   const c = useScheme();
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm, gap: Spacing.sm, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
-      {chips.map((x) => (
-        <Chip key={x.key} label={x.label} selected={x.selected} onPress={x.onPress} icon={x.dropdown ? <RNText style={{ color: c.onSurfaceVariant, fontSize: 12 }}>{'▾'}</RNText> : undefined} />
-      ))}
+      {chips.map((x) => {
+        const { action } = x;
+        return <Chip key={x.key} label={x.label} selected={x.selected} onPress={action === undefined ? undefined : () => onAction(action)} icon={x.dropdown ? <RNText style={{ color: c.onSurfaceVariant, fontSize: 12 }}>{'▾'}</RNText> : undefined} />;
+      })}
     </ScrollView>
   );
 }
@@ -123,9 +124,7 @@ export function ResultRow({ entry, query, highlight, onPress, label }: { entry: 
 }
 
 /** Sentence-case 14/500 label above a group of rows (`.sec`). */
-export function SectionHeading({ text }: { text: string }) {
-  return <Text accessibilityRole="header" style={[LumenType.sectionLabel, { paddingHorizontal: Spacing.md, paddingTop: Spacing.md3, paddingBottom: 6 }]} muted>{text}</Text>;
-}
+export { SectionHeading } from '../settings/parts';
 
 /** Nothing matched: an emoji, one sentence, a hint and short buttons (`.empty`). */
 export function NoResults({ title, hint, actions }: { title: string; hint?: string; actions?: { label: string; onPress: () => void; primary?: boolean }[] }) {

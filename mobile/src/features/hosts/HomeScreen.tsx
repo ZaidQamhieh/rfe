@@ -5,6 +5,7 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 
 import type { Entry } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
+import { connectivityOf } from '../../core/reachability';
 import { DuoIcon, Emoji, ErrorRetry, Loading, Pressable, Row, SectionLabel, Text, useToast } from '../../design/components';
 import { TopBar } from '../../design/components/LumenBits';
 import { LumenType } from '../../design/lumen';
@@ -15,14 +16,14 @@ import { useActiveHost } from '../../state/activeHost';
 import { useCollections } from '../../state/collections';
 import { useSettings } from '../../state/settings';
 import { EntryLeading, isImageEntry, useIconChipBg } from '../explorer/EntryIcon';
-import { basenameOf } from '../explorer/paths';
-import { parentPathOf } from '../explorer/reveal';
+import { basenameOf, parentPathOf } from '../explorer/paths';
 import { Thumbnail } from '../explorer/Thumbnail';
+import { rewindExplorers } from '../explorer/useExplorer';
 import { usePreviewSession } from '../preview/session';
 import { UpdateBanner } from '../update/UpdateBanner';
 import { ComputerMenu } from './ComputerMenu';
 import { ComputerStateView } from './ComputerStateView';
-import { EmptyPairPrompt } from './EmptyPairPrompt';
+import { EmptyPairPrompt, PAIR_ROUTE } from './EmptyPairPrompt';
 import { useKeptFiles } from './useKeptFiles';
 import { computerMenuEntries, computerMenuTarget, type ComputerMenuKey } from './computerMenuLogic';
 import { ComputerSwitcherSheet } from './ComputerSwitcherSheet';
@@ -36,7 +37,7 @@ import { useHostStatus } from './useHostStatus';
 import { useIsHostOwner } from './useIsHostOwner';
 import { usePlaces } from './usePlaces';
 import { useTransfers } from './useTransfers';
-import { activateHost, useWorkspaces, wakeHost } from './useWorkspaces';
+import { activateHost, useWaking, useWorkspaces, wakeHost } from './useWorkspaces';
 import { Radii, Spacing } from '../../design/tokens';
 
 /** Height of a "Changed lately" preview tile (`.prev .pv`); the three tiles share the row's width. */
@@ -110,6 +111,7 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
   const places = usePlaces(host, health, online, st.drives);
   const records = useTransfers();
   const toast = useToast();
+  const waking = useWaking(host.id);
 
   // Hand the freshly read /health to the Files tab (it resolves shared roots from it) without resetting where it is.
   useEffect(() => {
@@ -121,9 +123,7 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
   const stateView = homeStateView(st, host);
   const readOnly = online && health?.readOnly === true;
   const lowDisk = online && lowDiskThresholdBytes > 0 && (st.drives ?? []).some((d) => d.freeBytes != null && d.freeBytes < lowDiskThresholdBytes);
-  const line = stateLine(st, host);
-  // An unreachable computer that cannot be woken reads "Connection lost · trying again" on a waiting lamp (mockup `lost`).
-  const { lamp, phrase } = stateView === 'lost' ? { lamp: 'wait' as const, phrase: t('stateConnectionLost') } : line;
+  const { lamp, phrase } = stateLine(st);
   const kept = useKeptFiles(host.id, stateView === 'asleep');
   const openKept = (e: Entry) => {
     usePreviewSession.getState().open({ host, entries: [e], index: 0 });
@@ -133,8 +133,9 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
 
   const hostRoute = (pathname: string, id: string = host.id) => router.push({ pathname, params: { id } } as never);
   // Pair again: the add-computer screen, with this computer's address already filled in (no protocol change).
-  const pairAgain = (address: string) => router.push({ pathname: '/pair', params: { address } });
+  const pairAgain = (address: string) => router.push({ pathname: PAIR_ROUTE, params: { address } });
   const openFiles = (opts: { rootPath?: string; initialPath?: string } = {}) => {
+    rewindExplorers(host.id, opts.rootPath);
     useActiveHost.getState().setActive({ host, health, ...opts });
     router.navigate('/files');
   };
@@ -142,7 +143,7 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
   // The computer menu entries (Trash, Apps, Phones with access, About, Settings); the technical ones live under About.
   // Phones with access names the computer's other phones, so only an owner phone is offered it.
   const isOwner = useIsHostOwner(host, online);
-  const menuEntries = computerMenuEntries(host.label, actions.apps, isOwner);
+  const menuEntries = computerMenuEntries(host.label, actions.apps, isOwner, connectivityOf(st) === 'offline');
   const pickMenu = (key: ComputerMenuKey) => {
     const target = computerMenuTarget(key, host.id);
     const go = target.method === 'navigate' ? router.navigate : router.push;
@@ -190,7 +191,9 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
             name={host.label}
             lastSeen={st.lastSeen}
             onWake={stateView === 'asleep' ?() => void wakeHost(host, toast) : undefined}
+            waking={waking}
             onRetry={st.refresh}
+            retrying={st.rechecking}
             onCheck={() => hostRoute('/host/[id]/connect')}
             onPair={() => pairAgain(pairAgainAddress(st, host))}
             kept={kept}
@@ -257,7 +260,7 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
         }}
         onReview={(h) => hostRoute('/host/[id]/trust', h.id)}
         onPair={pairAgain}
-        onAdd={() => router.push('/pair')}
+        onAdd={() => router.push(PAIR_ROUTE)}
         onManage={() => router.push('/workspaces')}
         onChanged={onChanged}
       />

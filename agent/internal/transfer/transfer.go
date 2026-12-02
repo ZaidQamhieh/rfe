@@ -869,7 +869,11 @@ func (m *Manager) complete(id string, publisher func(string, io.Reader, bool) (o
 		if deleteErr := m.db.DeleteTransfer(id); deleteErr != nil {
 			log.Printf("failed to release transfer reservation %s after publish: %v", id, deleteErr)
 		}
-		return nil, t.TargetPath, fmt.Errorf("transfer published to %s but recording it failed: %w", t.TargetPath, err)
+		// The next engine (internal/next/transfer) returns an error here and makes a retry idempotent via
+		// publishedAlready; this engine has no such retry path, so the client gets success and the log keeps the trace.
+		// The file is published: report success so a retry of /complete does not 404 or 409 on its own upload.
+		m.stats.recordFailedAfterPublish.Add(1)
+		log.Printf("transfer %s published to %s but recording it failed: %v", id, t.TargetPath, err)
 	}
 
 	if publisher == nil {

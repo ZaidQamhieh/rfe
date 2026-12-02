@@ -23,7 +23,17 @@ export function SettingsSection({ title, children, trailing }: { title?: string;
   );
 }
 
+/** The `.sec` label that heads a list, with the 16 side padding the flat lists use. */
+export function SectionHeading({ text }: { text: string }) {
+  return <Text accessibilityRole="header" style={[LumenType.sectionLabel, { paddingHorizontal: Spacing.md, paddingTop: Spacing.md3, paddingBottom: 6 }]} muted>{text}</Text>;
+}
+
 type RowBase = { icon: LucideIcon; title: string; subtitle?: string };
+
+const DISABLED_OPACITY = 0.5;
+
+/** A tappable row that cannot be used right now says why (`disabledReason`) in place of its subtitle. */
+type RowDisable = { disabledReason?: string | null };
 
 /**
  * `.row` of the mockup: at least 64 high, 16 side padding, 16 gap, a 40x40 lead holding a quiet line icon, then the
@@ -55,22 +65,25 @@ export function InfoRow({ value, ...p }: RowBase & { value?: string }) {
 }
 
 /** A row that opens something. */
-export function NavRow({ onPress, ...p }: RowBase & { onPress: () => void }) {
+export function NavRow({ onPress, disabledReason, subtitle, ...p }: RowBase & RowDisable & { onPress: () => void }) {
   const c = useScheme();
+  const off = !!disabledReason;
   return (
-    <Pressable onPress={onPress} accessibilityLabel={p.title} pressedScale={1}>
-      <RowBody {...p} trailing={<ChevronRight size={20} color={c.onSurfaceVariant} />} />
+    <Pressable onPress={off ? undefined : onPress} disabled={off} accessibilityState={{ disabled: off }} style={{ opacity: off ? DISABLED_OPACITY : 1 }} accessibilityLabel={p.title} pressedScale={1}>
+      <RowBody {...p} subtitle={disabledReason || subtitle} trailing={<ChevronRight size={20} color={c.onSurfaceVariant} />} />
     </Pressable>
   );
 }
 
 /** A row showing its current value; tapping picks a new one. */
-export function ValueRow({ onPress, value, ...p }: RowBase & { onPress: () => void; value: string }) {
+export function ValueRow({ onPress, value, disabledReason, subtitle, ...p }: RowBase & RowDisable & { onPress: () => void; value: string }) {
   const c = useScheme();
+  const off = !!disabledReason;
   return (
-    <Pressable onPress={onPress} accessibilityLabel={`${p.title}, ${value}`} pressedScale={1}>
+    <Pressable onPress={off ? undefined : onPress} disabled={off} accessibilityState={{ disabled: off }} style={{ opacity: off ? DISABLED_OPACITY : 1 }} accessibilityLabel={`${p.title}, ${value}`} pressedScale={1}>
       <RowBody
         {...p}
+        subtitle={disabledReason || subtitle}
         trailing={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '45%' }}>
             <Text style={LumenType.meta} muted numberOfLines={1}>
@@ -85,10 +98,11 @@ export function ValueRow({ onPress, value, ...p }: RowBase & { onPress: () => vo
 }
 
 /** A row with a switch; the whole row toggles. */
-export function ToggleRow({ value, onChange, disabled, ...p }: RowBase & { value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+export function ToggleRow({ value, onChange, disabled, disabledReason, subtitle, ...p }: RowBase & RowDisable & { value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  const off = disabled || !!disabledReason;
   return (
-    <Pressable onPress={disabled ? undefined : () => onChange(!value)} disabled={disabled} accessibilityRole="switch" accessibilityLabel={p.title} accessibilityState={{ checked: value, disabled: !!disabled }} style={{ opacity: disabled ? 0.5 : 1 }} pressedScale={1}>
-      <RowBody {...p} trailing={<MockupSwitch value={value} />} />
+    <Pressable onPress={off ? undefined : () => onChange(!value)} disabled={off} accessibilityRole="switch" accessibilityLabel={p.title} accessibilityState={{ checked: value, disabled: off }} style={{ opacity: off ? DISABLED_OPACITY : 1 }} pressedScale={1}>
+      <RowBody {...p} subtitle={disabledReason || subtitle} trailing={<MockupSwitch value={value} />} />
     </Pressable>
   );
 }

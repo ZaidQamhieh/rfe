@@ -527,7 +527,13 @@ fn signing_in_to_the_same_host_again_parks_nothing() {
 #[tokio::test]
 async fn two_real_agents_each_answer_only_to_their_own_login() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let b = Agent::start(free_port());
+    if b.skip_without_local_socket() {
+        return;
+    }
     a.add_user("alice", "pw-alice-1");
     b.add_user("bob", "pw-bob-1");
     let fp_a = capture_fingerprint(&a.host).await.unwrap();

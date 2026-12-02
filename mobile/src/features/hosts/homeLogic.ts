@@ -1,5 +1,5 @@
 import type { Entry } from '../../core/api/models';
-import { bucketOf } from '../recent/recentBuckets';
+import { bucketOf, TODAY_BUCKET, YESTERDAY_BUCKET } from '../recent/recentBuckets';
 
 /** How many recently changed files Home shows as tiles before "See all". */
 export const RECENT_SHOWN = 3;
@@ -42,7 +42,7 @@ export function recentWhen(modified: string | undefined, now: Date, labels: { to
   const d = new Date(modified);
   if (Number.isNaN(d.getTime())) return '';
   const bucket = bucketOf(modified, now);
-  if (bucket === 'Today') return `${labels.today} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`;
-  if (bucket === 'Yesterday') return labels.yesterday;
+  if (bucket === TODAY_BUCKET) return `${labels.today} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+  if (bucket === YESTERDAY_BUCKET) return labels.yesterday;
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }

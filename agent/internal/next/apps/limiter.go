@@ -7,7 +7,7 @@ import (
 )
 
 // unknownDeviceKey is the bucket for a call with an empty device id.
-const unknownDeviceKey = "<unknown>"
+const unknownDeviceKey = ratelimit.UnknownKey
 
 // limiter keeps a fixed-window budget per device, on the shared ratelimit table.
 type limiter struct {
@@ -26,4 +26,12 @@ func (l *limiter) allow(key string, now time.Time) bool {
 		key = unknownDeviceKey
 	}
 	return l.lim.Allow(key, now)
+}
+
+// retryAfter reports how long until key's budget resets.
+func (l *limiter) retryAfter(key string, now time.Time) time.Duration {
+	if key == "" {
+		key = unknownDeviceKey
+	}
+	return l.lim.RetryAfter(key, now)
 }

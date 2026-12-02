@@ -2,6 +2,7 @@ package pairing
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/audit"
@@ -20,17 +21,25 @@ func BearerToken(header string) string {
 	return strings.TrimSpace(header[len(bearerPrefix):])
 }
 
-// Actor is who asks for an admin action. Admin is true for a login or
-// registration device (see ActorOf) and for the PC itself; DeviceID is the
-// calling device, "" for the PC.
+// Actor is the caller of an admin action: Admin is true for the PC and for a
+// login or registration device, and DeviceID is the calling device ("" for the PC).
 type Actor struct {
 	DeviceID string
 	Name     string // shown in the audit trail
 	Admin    bool
 }
 
-// PC is the actor for requests that come from the computer itself (the admin
-// command line or the desktop app), which are admin by being on the machine.
+// AuditName returns the actor text of an audit row; a device is shown as
+// "device:<label>" so its name cannot pass for the local owner, while the local
+// owner and the PC keep their own name.
+func (a Actor) AuditName() string {
+	if a.DeviceID != "" && startsLikeLocalActor(a.Name) {
+		return "device:" + a.Name
+	}
+	return a.Name
+}
+
+// PC is the actor for requests from the computer itself, which are admin.
 var PC = Actor{Name: "pc", Admin: true}
 
 // ActorOf describes an authenticated device as an actor; nil is nobody.
@@ -41,9 +50,9 @@ func ActorOf(d *store.Device) Actor {
 	return Actor{DeviceID: d.ID, Name: d.Label, Admin: d.IsAdmin()}
 }
 
-// PrincipalOf converts a device into the caller the authorization rules judge.
-// Admin is a device that proved the account password; it bypasses the six file
-// grants but not the app grants, read-only mode, roots or its jail.
+// PrincipalOf converts a device into the principal the authorization rules
+// judge; an admin device bypasses the file grants but not the app grants,
+// read-only mode, roots or jail.
 func PrincipalOf(d *store.Device) authz.Principal {
 	return authz.Principal{
 		DeviceID: d.ID,
@@ -56,13 +65,13 @@ func PrincipalOf(d *store.Device) authz.Principal {
 		},
 		JailRoot: d.JailRoot,
 		ReadOnly: d.ReadOnly,
+		CanWake:  d.CanWake,
 	}
 }
 
-// Authenticate resolves a bearer token to its device. Only the token's hash is
-// looked up; an unknown token, a revoked device and an account device whose
-// account is gone are all ErrUnauthorized, with one message so none can be told
-// from another. Imported tokens (hashed by the old agent) work the same way.
+// Authenticate resolves a bearer token to its device by hash lookup; an unknown
+// token, a revoked device or a device whose account is gone all return
+// ErrUnauthorized with one message.
 func (s *Service) Authenticate(token string) (*store.Device, error) {
 	if token == "" {
 		return nil, ErrUnauthorized
@@ -86,6 +95,9 @@ func (s *Service) Touch(deviceID, address, version string) error {
 func (s *Service) deviceErr(err error) error {
 	if errors.Is(err, store.ErrDeviceNotFound) {
 		return ErrDeviceNotFound
+	}
+	if errors.Is(err, store.ErrDeviceRevoked) {
+		return ErrDeviceRevoked
 	}
 	return err
 }
@@ -120,7 +132,7 @@ func (s *Service) Revoke(by Actor, id string) error {
 	return nil
 }
 
-// Remove deletes a device row and its share links; same rights as Revoke.
+// Remove deletes a device row and its share links; an admin or the device itself may do it.
 func (s *Service) Remove(by Actor, id string) error {
 	if err := selfOrAdmin(by, id); err != nil {
 		return err
@@ -133,8 +145,7 @@ func (s *Service) Remove(by Actor, id string) error {
 	return nil
 }
 
-// SetJail confines a device to a folder ("" clears it). Admin only. The caller
-// has validated root against the allowed roots.
+// SetJail confines a device to a folder ("" clears it). Admin only.
 func (s *Service) SetJail(by Actor, id, root string) error {
 	if !by.Admin {
 		return ErrForbidden
@@ -190,18 +201,18 @@ func (s *Service) SetAppGrants(by Actor, id string, g authz.Grants) error {
 	return nil
 }
 
-// DevicePatch is the set of changes UpdateDevice applies; a nil field is left
-// alone. Jail is already validated against the allowed roots ("" clears it).
+// DevicePatch is a set of device changes; a nil field is left alone, and a Jail
+// of "" clears the jail.
 type DevicePatch struct {
 	Jail     *string
 	ReadOnly *bool
 	Files    *authz.Grants // the six file grants are read from it
 	Apps     *authz.Grants // ViewApps and LaunchApps are read from it
+	Wake     *bool         // the Wake-on-LAN grant
 }
 
-// UpdateDevice applies a whole patch atomically (see store.DB.UpdateDevice) and
-// records one audit event per kind of change, as the single setters do. Admin
-// only; LaunchApps without ViewApps is a BAD_REQUEST.
+// UpdateDevice applies a whole patch atomically and writes one audit event per
+// kind of change. Admin only; LaunchApps without ViewApps is a BAD_REQUEST.
 func (s *Service) UpdateDevice(by Actor, id string, p DevicePatch) error {
 	if !by.Admin {
 		return ErrForbidden
@@ -209,7 +220,17 @@ func (s *Service) UpdateDevice(by Actor, id string, p DevicePatch) error {
 	if p.Apps != nil && p.Apps.LaunchApps && !p.Apps.ViewApps {
 		return badRequest("launching apps also requires viewing them")
 	}
-	u := store.DeviceUpdate{Jail: p.Jail, ReadOnly: p.ReadOnly}
+	cur, err := s.o.Store.DeviceByID(id)
+	if err != nil {
+		return err
+	}
+	if cur == nil {
+		return ErrDeviceNotFound
+	}
+	if cur.Revoked {
+		return ErrDeviceRevoked
+	}
+	u := store.DeviceUpdate{Jail: p.Jail, ReadOnly: p.ReadOnly, Wake: p.Wake}
 	if g := p.Files; g != nil {
 		u.File = &[6]bool{g.Browse, g.Download, g.Upload, g.Modify, g.Delete, g.Share}
 	}
@@ -220,16 +241,19 @@ func (s *Service) UpdateDevice(by Actor, id string, p DevicePatch) error {
 		return err
 	}
 	if p.Jail != nil {
-		s.audit(audit.ActionDeviceUpdated, by.Name, id, "jail changed")
+		s.audit(audit.ActionDeviceUpdated, by.Name, id, fmt.Sprintf("jail changed: jailRoot=%q", *p.Jail))
 	}
 	if p.ReadOnly != nil {
-		s.audit(audit.ActionDeviceUpdated, by.Name, id, "read-only changed")
+		s.audit(audit.ActionDeviceUpdated, by.Name, id, fmt.Sprintf("read-only changed: readOnly=%t", *p.ReadOnly))
 	}
 	if p.Files != nil {
-		s.audit(audit.ActionDeviceUpdated, by.Name, id, "file permissions changed")
+		s.audit(audit.ActionDeviceUpdated, by.Name, id, fmt.Sprintf("file permissions changed: browse=%t download=%t upload=%t modify=%t delete=%t share=%t", p.Files.Browse, p.Files.Download, p.Files.Upload, p.Files.Modify, p.Files.Delete, p.Files.Share))
 	}
 	if p.Apps != nil {
-		s.audit(audit.ActionDeviceUpdated, by.Name, id, "app permissions changed")
+		s.audit(audit.ActionDeviceUpdated, by.Name, id, fmt.Sprintf("app permissions changed: viewApps=%t launchApps=%t", p.Apps.ViewApps, p.Apps.LaunchApps))
+	}
+	if p.Wake != nil {
+		s.audit(audit.ActionDeviceUpdated, by.Name, id, fmt.Sprintf("wake permission changed: wake=%t", *p.Wake))
 	}
 	return nil
 }

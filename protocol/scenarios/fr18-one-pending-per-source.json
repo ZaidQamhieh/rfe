@@ -1,0 +1,21 @@
+{
+  "id": "fr18-one-pending-per-source",
+  "title": "A source with one pending pairing request cannot make a second (FR-18)",
+  "requirement": "FR-18",
+  "steps": [
+    {
+      "do": "pair_request",
+      "dialog": "open",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "do": "pair_request",
+      "expect": {
+        "status": 429,
+        "code": "PAIR_BUSY"
+      }
+    }
+  ]
+}

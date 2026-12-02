@@ -1,30 +1,30 @@
 import type { Entry } from '../../core/api/models';
-import { archiveExtensions, audioExtensions, categoryOf, imageExtensions, videoExtensions } from '../../core/entryCategory';
+import { noteExtensions, resolveCategory, type EntryCategory } from '../../core/entryCategory';
+import { extensionOf } from '../../core/visibility';
 import type { EmojiName } from '../../design/components';
 
-/** Extensions of plain-text notes, drawn as a memo rather than a printed page. */
-const NOTE_EXTENSIONS = new Set(['txt', 'md', 'rtf', 'log']);
+/** The emoji for each non-folder category: pictures a framed picture, video film frames, audio musical notes, archives a package, everything else a printed page. */
+const EMOJI_BY_CATEGORY: Record<Exclude<EntryCategory, 'folder'>, EmojiName> = {
+  image: 'framed_picture',
+  video: 'film_frames',
+  audio: 'musical_notes',
+  archive: 'package',
+  document: 'page_facing_up',
+  other: 'page_facing_up',
+};
 
-/** Lower-case extension of a file name, or '' when it has none (a leading dot alone is not an extension). */
-function extensionOf(name: string | undefined): string {
-  const n = name ?? '';
-  const dot = n.lastIndexOf('.');
-  return dot > 0 && dot < n.length - 1 ? n.slice(dot + 1).toLowerCase() : '';
+/** The emoji for a row in a listing: a folder shows open while it is selected. */
+export function rowEmojiName(e: Pick<Entry, 'isDir' | 'mimeType' | 'name'>, selected: boolean): EmojiName {
+  return emojiNameFor(e, { open: e.isDir && selected });
 }
 
 /**
- * The Fluent emoji that stands for an entry in a listing: folders are file folders (open while selected), pictures a
- * framed picture, video film frames, audio musical notes, archives a package, text notes a memo, and every other
- * file (documents, unknown types) a printed page. The MIME type decides first; the extension decides when the type is generic.
+ * The Fluent emoji that stands for an entry in a listing: folders are file folders (open while selected), text notes a
+ * memo, and every other entry the emoji of its category. The MIME type decides first; the extension decides when the type is generic.
  */
 export function emojiNameFor(e: Pick<Entry, 'isDir' | 'mimeType' | 'name'>, opts: { open?: boolean } = {}): EmojiName {
-  const category = categoryOf(e);
+  const category = resolveCategory(e);
   if (category === 'folder') return opts.open ? 'open_file_folder' : 'file_folder';
-  const ext = extensionOf(e.name);
-  if (category === 'image' || imageExtensions.has(ext)) return 'framed_picture';
-  if (category === 'video' || videoExtensions.has(ext)) return 'film_frames';
-  if (category === 'audio' || audioExtensions.has(ext)) return 'musical_notes';
-  if (category === 'archive' || archiveExtensions.has(ext)) return 'package';
-  if ((e.mimeType ?? '').startsWith('text/') || NOTE_EXTENSIONS.has(ext)) return 'memo';
-  return 'page_facing_up';
+  if ((e.mimeType ?? '').startsWith('text/') || noteExtensions.has(extensionOf(e.name))) return 'memo';
+  return EMOJI_BY_CATEGORY[category];
 }

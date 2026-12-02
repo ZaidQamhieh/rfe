@@ -31,17 +31,16 @@ type Device struct {
 	CanModify            bool
 	CanDelete            bool
 	CanShare             bool
+	CanWake              bool
 	ViewApps             bool
 	LaunchApps           bool
 }
 
-// IsAdmin reports whether the device was paired by login or registration;
-// the caller must also check that the account still exists (DeviceByToken does).
+// IsAdmin reports whether the device was paired by login or registration.
 func (d *Device) IsAdmin() bool { return d.Origin == OriginLogin || d.Origin == OriginRegister }
 
 // ShareLink is one one-time share link, identified by its token hash.
-// DeviceID is "" for links that predate owner tracking; ConsumedAt is nil
-// while the link is unused.
+// DeviceID is "" for links without an owner; ConsumedAt is nil while the link is unused.
 type ShareLink struct {
 	TokenHash, Path string
 	DeviceID        string
@@ -81,11 +80,21 @@ type AuditEntry struct {
 	At                    int64
 	Action, Actor, Target string
 	Detail                string
+	// Class is who caused the row (an AuditClass* value) and sets its retention cap.
+	// It is read only on write; an empty value means the owner class.
+	Class string
 }
 
-// ImportData is everything the one-time import of the old database writes.
-// Sequences keep the AUTOINCREMENT counters at least as high as the old
-// ones, so an id that was once used is not handed out again.
+// Audit retention classes: an unauthenticated caller, a paired device, or the owner.
+// Each class keeps its own newest rows.
+const (
+	AuditClassOwner     = "owner"
+	AuditClassDevice    = "device"
+	AuditClassAnonymous = "anonymous"
+)
+
+// ImportData holds the rows written by an import.
+// Sequences set each table's AUTOINCREMENT counter to at least the given value.
 type ImportData struct {
 	Users         []User
 	Devices       []Device
@@ -99,9 +108,8 @@ type ImportData struct {
 	ShareEventSeq int64
 }
 
-// ImportAll writes d into an empty database in a single transaction, parents
-// before children (users before devices, uploads before their chunks). Any
-// error rolls everything back.
+// ImportAll writes d into an empty database in one transaction, parent rows before child rows.
+// Any error rolls everything back.
 func (s *DB) ImportAll(d ImportData) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -114,7 +122,7 @@ func (s *DB) ImportAll(d ImportData) error {
 	return tx.Commit()
 }
 
-// importRows runs the inserts of ImportAll inside tx.
+// importRows runs the inserts of d inside tx.
 func importRows(tx *sql.Tx, d ImportData) error {
 	for _, u := range d.Users {
 		if _, err := tx.Exec(`INSERT INTO users (username,password_hash,created) VALUES (?,?,?)`,
@@ -123,11 +131,11 @@ func importRows(tx *sql.Tx, d ImportData) error {
 		}
 	}
 	for _, v := range d.Devices {
-		if _, err := tx.Exec(`INSERT INTO devices (`+deviceCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if _, err := tx.Exec(`INSERT INTO devices (`+deviceCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			v.ID, v.Label, v.TokenHash, v.Origin, nullStr(v.Username), v.ClientID, v.PublicKey, v.Created, v.LastSeen,
 			v.LastAddress, v.LastVersion, b2i(v.Revoked), v.JailRoot, b2i(v.ReadOnly), b2i(v.CanBrowse),
 			b2i(v.CanDownload), b2i(v.CanUpload), b2i(v.CanModify), b2i(v.CanDelete), b2i(v.CanShare),
-			b2i(v.ViewApps), b2i(v.LaunchApps)); err != nil {
+			b2i(v.ViewApps), b2i(v.LaunchApps), b2i(v.CanWake)); err != nil {
 			return fmt.Errorf("insert device %q: %w", v.ID, err)
 		}
 	}
@@ -198,30 +206,29 @@ func raiseSequences(tx *sql.Tx, seqs map[string]int64) error {
 	return nil
 }
 
-// deviceCols lists the devices columns in the order scanDevice reads them.
+// deviceCols is the devices column list, in scan order.
 const deviceCols = `id,label,token_hash,origin,username,client_id,public_key,created,last_seen,last_address,last_version,
-revoked,jail_root,read_only,can_browse,can_download,can_upload,can_modify,can_delete,can_share,view_apps,launch_apps`
+revoked,jail_root,read_only,can_browse,can_download,can_upload,can_modify,can_delete,can_share,view_apps,launch_apps,can_wake`
 
-// scanDevice reads one devices row selected with deviceCols.
+// scanDevice reads one devices row from a scanner.
 func scanDevice(sc interface{ Scan(...any) error }) (Device, error) {
 	var d Device
 	var username sql.NullString
-	var revoked, ro, br, dl, up, mod, del, sh, va, la int
+	var revoked, ro, br, dl, up, mod, del, sh, va, la, wk int
 	err := sc.Scan(&d.ID, &d.Label, &d.TokenHash, &d.Origin, &username, &d.ClientID, &d.PublicKey, &d.Created, &d.LastSeen,
-		&d.LastAddress, &d.LastVersion, &revoked, &d.JailRoot, &ro, &br, &dl, &up, &mod, &del, &sh, &va, &la)
+		&d.LastAddress, &d.LastVersion, &revoked, &d.JailRoot, &ro, &br, &dl, &up, &mod, &del, &sh, &va, &la, &wk)
 	if err != nil {
 		return d, err
 	}
 	d.Username = username.String
 	d.Revoked, d.ReadOnly, d.CanBrowse, d.CanDownload, d.CanUpload = revoked != 0, ro != 0, br != 0, dl != 0, up != 0
 	d.CanModify, d.CanDelete, d.CanShare, d.ViewApps, d.LaunchApps = mod != 0, del != 0, sh != 0, va != 0, la != 0
+	d.CanWake = wk != 0
 	return d, nil
 }
 
-// DeviceByToken finds the device whose token hashes to the stored value.
-// Like the old store it returns nil, nil when there is none, and also when
-// the device is an admin one (login/register) whose account no longer exists.
-// A revoked device is still returned: the caller refuses it.
+// DeviceByToken returns the device whose token hashes to the stored value, or nil, nil when there is none.
+// It also returns nil, nil for an admin device whose account no longer exists; a revoked device is still returned.
 func (s *DB) DeviceByToken(token string) (*Device, error) {
 	row := s.db.QueryRow(`SELECT `+deviceCols+` FROM devices WHERE token_hash=? AND
 (origin NOT IN ('login','register') OR (username IS NOT NULL AND EXISTS (SELECT 1 FROM users WHERE users.username=devices.username)))`,

@@ -12,7 +12,7 @@ import java.io.File
 /**
  * Hands a local file to another app through a FileProvider content URI, so the receiver gets read access to that
  * one file without any storage permission. Only files under the paths declared in `rfe_file_paths.xml` (the app's
- * cache/share and cache/open folders) can be exposed.
+ * cache/share, cache/open and cache/updates folders and its private downloads folder) can be exposed.
  */
 object ExternalFiles {
   fun authority(ctx: Context) = ctx.packageName + ".rfe.fileprovider"

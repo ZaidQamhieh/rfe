@@ -1,7 +1,17 @@
-import { backupStatus, type StatusInput } from './photoBackupStatus';
+import { backupStatus, savedStatusRow, type StatusInput } from './photoBackupStatus';
 
 const base: StatusInput = { hostChosen: true, enabled: true, computer: 'Desk', backedUp: 0, pending: 0, last: null };
 const status = (over: Partial<StatusInput>) => backupStatus({ ...base, ...over });
+
+describe('savedStatusRow: the This phone line from the saved settings alone', () => {
+  it('reads the row from the saved settings and the count, with no run inputs', () => {
+    expect(savedStatusRow({ hostChosen: true, enabled: true, computer: 'Desk', backedUp: 0 })).toEqual({ key: 'phBackupOnEmpty' });
+    expect(savedStatusRow({ hostChosen: true, enabled: true, computer: 'Desk', backedUp: 12 })).toEqual({ key: 'phBackupOnCount', params: { count: 12 } });
+    expect(savedStatusRow({ hostChosen: true, enabled: false, computer: 'Desk', backedUp: 12 })).toEqual({ key: 'phBackupOff' });
+    expect(savedStatusRow({ hostChosen: false, enabled: false, computer: '', backedUp: 0 })).toEqual({ key: 'phPhotoBackupHint' });
+    expect(savedStatusRow({ hostChosen: false, enabled: true, computer: '', backedUp: 0 })).toEqual(backupStatus({ ...base, hostChosen: false, computer: '' }).row);
+  });
+});
 
 describe('backupStatus: one state per situation, each with its own text keys', () => {
   it('never set up: the hint, and the set-up action lives on the set-up card', () => {
@@ -27,6 +37,23 @@ describe('backupStatus: one state per situation, each with its own text keys', (
     expect(s.headline).toEqual({ key: 'backupStatusOn' });
     expect(s.detail).toEqual({ key: 'backupStatusOnDetail', params: { computer: 'Desk' } });
     expect(s.tone).toBe('neutral');
+  });
+
+  it('on, nothing backed up and the computer not reached yet: waiting for it, not success (rfe-pksk.3)', () => {
+    const s = status({ reached: false });
+    expect(s.state).toBe('waitingForComputer');
+    expect(s.row).toEqual({ key: 'phBackupWaitingComputer' });
+    expect(s.headline).toEqual({ key: 'backupWaitingComputer' });
+    expect(s.detail).toEqual({ key: 'backupWaitingComputerDetail', params: { computer: 'Desk' } });
+    expect(s.tone).toBe('neutral');
+  });
+
+  it('waiting ends once the computer is reached, and never hides off, a problem, running work or an earlier backup', () => {
+    expect(status({ reached: true }).state).toBe('idleEmpty');
+    expect(status({ reached: false, enabled: false }).state).toBe('off');
+    expect(status({ reached: false, last: { kind: 'skipped', reason: 'unreachable' } }).state).toBe('unreachable');
+    expect(status({ reached: false, pending: 2 }).state).toBe('running');
+    expect(status({ reached: false, backedUp: 12 }).state).toBe('upToDate');
   });
 
   it('on and up to date: the count and the computer', () => {

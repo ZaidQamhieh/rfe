@@ -13,13 +13,10 @@ import { clientForHost, pairingDeps } from '../../services';
 import { useHosts } from '../hosts/useHosts';
 import { AddressField } from './fields';
 import { groupFingerprint } from './identity';
+import { syncFederatedRenewals } from './federatedRenewal';
 import { checkKnownPin, loginWithAccountServer, probeTarget, type PairingTarget } from './pairingService';
 
-/**
- * Sign in to a computer with an account server: the saved computer the user picks (already logged in there with a
- * password) vouches for this phone at the address typed here. The member computer must already trust that server;
- * this form never changes that.
- */
+/** Signs this phone in to the computer at the typed address through a chosen saved account server. */
 export function AccountServerForm({ prefillAddress, onPaired }: { prefillAddress?: string; onPaired: (label: string) => void }) {
   const c = useScheme();
   const dialogs = useDialogs();
@@ -48,9 +45,10 @@ export function AccountServerForm({ prefillAddress, onPaired }: { prefillAddress
     setError(null);
     try {
       const target = await probeTarget(pairingDeps, address);
-      // First contact: nothing is sent to this computer, beyond a challenge, until the user has trusted it.
+      // Asks the user to confirm an unknown computer's certificate before signing in.
       if ((await checkKnownPin(pairingDeps, target)) === 'new' && !(await confirmTrust(target))) return;
-      const host = await loginWithAccountServer(pairingDeps, target, await clientForHost(server));
+      const host = await loginWithAccountServer(pairingDeps, target, await clientForHost(server), server.id);
+      void syncFederatedRenewals({ pairing: pairingDeps, clientFor: clientForHost });
       onPaired(host.label);
     } catch (e) {
       setError(t('loginFailed', { error: humanizeError(e) }));

@@ -17,7 +17,10 @@ export function sessionUpdateCheck(): Promise<AppRelease | null> {
   session ??= checkForUpdate()
     .then(async (release) => {
       if (release && !(await isApkReady(release))) {
-        const nets = await networkTransports().catch(() => [] as string[]);
+        const nets = await networkTransports().catch((e: unknown) => {
+          ignoreError('network probe')(e);
+          return [] as string[];
+        });
         if (nets.includes('wifi') || nets.includes('ethernet')) void downloadUpdate(release).catch(ignoreError('update download'));
       }
       return release;

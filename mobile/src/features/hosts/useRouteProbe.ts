@@ -43,27 +43,31 @@ export function useRouteProbe(host: Host, enabled = true): RouteProbe {
     }
   }, [host]);
 
+  /** Runs one probe and settles its result only while [current] still holds. */
+  const run = useCallback(
+    (current: () => boolean) => {
+      void fetchOnce().then((r) => {
+        if (current()) settle(r);
+      });
+    },
+    [fetchOnce, settle],
+  );
+
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     const mine = ++seq.current;
-    void fetchOnce().then((r) => {
-      if (!live || mine !== seq.current) return;
-      settle(r);
-    });
+    run(() => live && mine === seq.current);
     return () => {
       live = false;
     };
-  }, [enabled, fetchOnce, settle]);
+  }, [enabled, run]);
 
   const rerun = () => {
     const mine = ++seq.current;
     setRunning(true);
     setState((s) => ({ ...s, results: null }));
-    void fetchOnce().then((r) => {
-      if (mine !== seq.current) return;
-      settle(r);
-    });
+    run(() => mine === seq.current);
   };
 
   return { ...state, running, rerun };

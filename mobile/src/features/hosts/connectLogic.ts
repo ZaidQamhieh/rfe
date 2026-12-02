@@ -1,7 +1,9 @@
-import { routeAddresses, type Host, type HostRoute } from '../../core/models/host';
+import { ROUTE_NAME, routeAddresses, type Host, type HostRoute } from '../../core/models/host';
 import { t } from '../../i18n';
 import type { ProbeResult } from './diagnostics';
-import { relativeLabel } from './relative';
+import { offlineLine } from '../../core/reachability';
+
+export { ROUTE_NAME };
 
 /** What one connection route looks like right now. `current` is the route requests are going through. */
 export type RouteState = 'checking' | 'current' | 'ready' | 'denied' | 'mismatch' | 'noPin' | 'noResponse' | 'dns' | 'error' | 'notConfigured';
@@ -15,9 +17,9 @@ export type RouteRow = {
   latencyMs?: number;
 };
 
-const TITLE: Record<RouteRow['route'], string> = { lan: t('routeLocalNetworkName'), tailscale: t('routeTailscaleName'), directHttps: t('routeInternetName') };
 const ROUTE_ORDER: RouteRow['route'][] = ['lan', 'tailscale', 'directHttps'];
 
+/** The name of each connection route; lazy so it follows the current language. */
 const isReachable = (r: ProbeResult) => r.failure === 'none';
 
 /** Which address counts as the current route: the one the client is using if it answered, else the first route that did. */
@@ -50,12 +52,11 @@ function stateOf(r: ProbeResult, current: string | null): RouteState {
  * found. Slots the host has no address for stay in the list as `notConfigured` so the owner can see what is missing.
  * [results] is null while the first probe is running.
  */
-export function buildRouteRows(host: Host, results: ProbeResult[] | null, clientAddress: string | null): RouteRow[] {
+export function buildRouteRows(host: Host, results: ProbeResult[] | null, current: string | null): RouteRow[] {
   const configured = new Map(routeAddresses(host).map((r) => [r.route, r.address]));
-  const current = pickCurrent(results, clientAddress);
   return ROUTE_ORDER.map((route): RouteRow => {
     const address = configured.get(route) ?? null;
-    const base = { route, title: TITLE[route], address };
+    const base = { route, title: ROUTE_NAME[route](), address };
     if (address === null) return { ...base, state: 'notConfigured' };
     const r = results?.find((p) => p.address === address);
     if (!r) return { ...base, state: 'checking' };
@@ -75,7 +76,7 @@ export function summarize(rows: RouteRow[]): ConnectionSummary {
 
 export type ConnectHeadline = {
   /** Lamp and short phrase for the nameplate. */
-  lamp: 'go' | 'wait';
+  lamp: 'go' | 'off' | 'wait';
   phrase: string;
   /** The sentence above the buttons, and an optional second sentence under it. */
   title: string;
@@ -95,14 +96,7 @@ export function connectHeadline(summary: ConnectionSummary, name: string, lastSe
   if (summary === 'checking') return { lamp: 'wait', phrase: t('checkingStatus'), title: t('connectCheckingTitle', { name }), body: null, lost: false, retryLabel: t('connectCheckAgain'), detailsLabel: t('detailsButton') };
   const buttons = { lost: true, retryLabel: t('giTryNow'), detailsLabel: t('giCheckConnection') };
   if (summary === 'attention') return { lamp: 'wait', phrase: t('connectAttention'), title: t('connectAttentionTitle', { name }), body: t('connectAttentionBody'), ...buttons };
-  const since = lastSeen ? relativeLabel(lastSeen, now) : null;
-  return {
-    lamp: 'wait',
-    phrase: since ? t('statusOfflineLastSeen', { relative: since }) : t('offlineStatus'),
-    title: since ? t('connectLostSince', { name, relative: since }) : t('connectStopped', { name }),
-    body: t('giLostBody'),
-    ...buttons,
-  };
+  return { lamp: 'off', phrase: offlineLine(lastSeen, now), title: t('stateOfflineTitle', { name }), body: t('giLostBody', { name }), ...buttons };
 }
 
 export const STATE_LABEL: Record<RouteState, string> = {

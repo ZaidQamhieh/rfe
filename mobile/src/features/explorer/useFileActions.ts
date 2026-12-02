@@ -4,10 +4,12 @@ import { useState } from 'react';
 import type { BatchResult, Entry } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
 import { useDialogs, useToast } from '../../design/components';
-import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
 import { humanizeError } from '../../core/humanizeError';
 import { enqueueUploads, PartialUploadError } from '../transfers/enqueueUploads';
+import { isConnectionFailure, queueWhenOffline, seenOf, type ChangeSpec } from '../transfers/pendingChanges';
+import { pendingChanges } from '../transfers/pendingStore';
+import { isOffline, offlineGate } from '../../core/reachability';
 import { cleanUploadName, planUploads, type Resolution, type UploadItem } from '../transfers/uploadPlan';
 import { formatSize } from '../../core/format';
 import { clientForHost } from '../../services';
@@ -20,8 +22,9 @@ import { currentPath, type Explorer, type ExplorerState } from './explorerStore'
 import { chooseDeleteMode } from './deleteChoice';
 import { basenameOf, folderLabel, isFsRoot, isSameName, joinRemotePath, renameDestination } from './paths';
 import { InFlightGate } from './inFlight';
+import { independentRenames } from './independentRenames';
 import { invalidNameReason } from './nameValidation';
-import { deleteSubtitle } from './selectionLogic';
+import { deleteManySubtitle, deleteOneSubtitle } from './selectionLogic';
 import { compareVerdict, sizeVerdict, type Verdict } from './compareFiles';
 import { moveUndo, renameUndo, type UndoOp } from './undoPlan';
 import { destinationProblem, pasteSources, transferFullySucceeded } from './pasteLogic';
@@ -30,11 +33,17 @@ import { destinationProblem, pasteSources, transferFullySucceeded } from './past
 export function useFileActions(host: Host, ex: Explorer & { getState(): ExplorerState }) {
   const dialogs = useDialogs();
   const toast = useToast();
-  const c = useScheme();
   const askConflict = useConflictPrompt();
   const clip = useFileClipboard();
   const [extractGate] = useState(() => new InFlightGate());
   const [compressGate] = useState(() => new InFlightGate());
+
+  /** When a change failed because the computer cannot be reached, queues it and says so; resolves true then. */
+  async function queuedOffline(error: unknown, specs: ChangeSpec[]): Promise<boolean> {
+    if (!(await queueWhenOffline(pendingChanges, host.id, error, specs))) return false;
+    toast.info(t('pcQueued'));
+    return true;
+  }
 
   /** Runs an undo from the toast and says how it went. */
   async function undo(op: UndoOp) {
@@ -48,7 +57,7 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
 
   async function reportBatch(res: BatchResult, verb: string, undoOp?: UndoOp | null) {
     if (res.failed.length === 0) {
-      toast.success(t('batchSuccessNItems', { verb, count: res.results.length }), undoOp ? () => void undo(undoOp) : undefined);
+      toast.success(t('batchSuccessNItems', { verb, count: res.results.length }), undoOp ? () => void undo(undoOp) : undefined, offlineGate(host.id));
       return;
     }
     await dialogs.report({
@@ -79,7 +88,7 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
    */
   async function transferInto(dest: string, paths: readonly string[], isCut: boolean, retry: () => void): Promise<boolean> {
     const operationLabel = isCut ? t('moveLabel') : t('copyLabel');
-    if (destinationProblem(paths, dest)) {
+    if (destinationProblem(paths, dest) === 'inside-itself') {
       toast.error(t('cannotPasteIntoItself'));
       return false;
     }
@@ -112,7 +121,7 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
     try {
       const res = isCut ? await ex.moveSelected(dest, { sources, duplicate, overwrite }) : await ex.copySelected(dest, { sources, duplicate, overwrite });
       // A plain move can be put back; keep-both and overwrite changed names or removed files, so they cannot.
-      await reportBatch(res, isCut ? t('movedLabel') : t('copiedLabel'), isCut && !duplicate && !overwrite ? moveUndo(sources, dest, res.results) : null);
+      await reportBatch(res, isCut ? t('movedLabel') : t('copiedLabel'), moveUndo(sources, dest, res.results, { copy: !isCut, duplicate, overwrite }));
       // A partial failure keeps the clipboard (and selection) so the failed items can be pasted again.
       return transferFullySucceeded(res);
     } catch (e) {
@@ -188,13 +197,14 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
    * Queues [items] for upload into [dest] and reports the result. When one fails after others were queued, the retry
    * button queues only the files still to do, so the ones already on their way are not queued twice.
    */
-  async function queueUploads(dest: string, items: UploadItem[]): Promise<void> {
+  async function queueUploads(dest: string, items: UploadItem[], offline: boolean): Promise<void> {
     try {
-      const queued = await enqueueUploads(host, dest, items);
-      toast.success(items.length === 1 ? t('uploadingFile', { name: items[0].targetName }) : t('uploadingNFiles', { count: queued }));
+      const queued = await enqueueUploads(host, dest, items, { offline });
+      if (offline) toast.info(t('uploadQueuedOffline'));
+      else toast.success(items.length === 1 ? t('uploadingFile', { name: items[0].targetName }) : t('uploadingNFiles', { count: queued }));
     } catch (e) {
       const partial = e instanceof PartialUploadError ? e : null;
-      const retry = partial ? (partial.remaining.length > 0 ? () => void queueUploads(dest, partial.remaining) : undefined) : () => void upload();
+      const retry = partial ? (partial.remaining.length > 0 ? () => void queueUploads(dest, partial.remaining, offline) : undefined) : () => void upload();
       toast.error(t('operationFailed', { operation: t('uploadFileTooltip'), error: humanizeError(partial ? partial.failure : e) }), retry);
     }
   }
@@ -213,7 +223,15 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
     const files = picked.assets.map((a) => ({ name: a.name, uri: a.uri, size: a.size }));
     let resolution: Resolution = 'skip';
     try {
-      const colliding = await ex.collidingBasenames(dest, files.map((f) => cleanUploadName(f.name)));
+      let colliding = new Set<string>();
+      let offline = false;
+      try {
+        colliding = await ex.collidingBasenames(dest, files.map((f) => cleanUploadName(f.name)));
+      } catch (e) {
+        // Offline the folder cannot be read. Nothing is queued to overwrite, so a taken name waits for the owner later.
+        if (!isConnectionFailure(e)) throw e;
+        offline = true;
+      }
       if (colliding.size > 0) {
         const res = await askConflict(colliding.size, files.length, dest);
         if (res === 'cancel') return;
@@ -224,8 +242,8 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
         toast.info(t('uploadAllExist', { folder: folderLabel(dest) }));
         return;
       }
-      if (!(await roomForUpload(dest, items.reduce((n, i) => n + (i.source.size ?? 0), 0)))) return;
-      await queueUploads(dest, items);
+      if (!offline && !(await roomForUpload(dest, items.reduce((n, i) => n + (i.source.size ?? 0), 0)))) return;
+      await queueUploads(dest, items, offline || isOffline(host.id));
     } catch (e) {
       toast.error(t('operationFailed', { operation: t('uploadFileTooltip'), error: humanizeError(e) }), () => void upload());
     }
@@ -236,16 +254,17 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
     const picked = [...ex.getState().selected];
     const count = picked.length;
     if (count === 0) return;
-    const choice = await chooseDeleteMode(dialogs, {
-      subtitle: deleteSubtitle({ count, hostLabel: host.label, name: count === 1 ? basenameOf(picked[0]) : undefined }),
-      tint: c.error,
-    });
+    // What was chosen, as listed now: a queued delete must not hit anything else.
+    const chosen = ex.getState().entries.filter((e) => picked.includes(e.path));
+    const subtitle = count === 1 ? deleteOneSubtitle({ name: basenameOf(picked[0]), hostLabel: host.label }) : deleteManySubtitle({ count, hostLabel: host.label });
+    const choice = await chooseDeleteMode(dialogs, { subtitle });
     if (choice === null) return;
     const permanent = choice === 'forever';
     try {
       const res = await ex.deleteSelected({ permanent });
       await reportBatch(res, permanent ? t('deletedLabel') : t('movedToTrashLabel'));
     } catch (e) {
+      if (chosen.length === count && (await queuedOffline(e, chosen.map((c) => ({ kind: 'delete', path: c.path, permanent, seen: seenOf(c) }))))) return ex.clearSelection();
       toast.error(t('deleteFailed', { error: humanizeError(e) }));
     }
   }
@@ -264,15 +283,20 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
       // Checked against the listing as it is now, so a name made while the prompt was open is not reused.
       const zipName = freeZipName(zipFileName(typed), ex.getState().entries.map((e) => e.name));
       const dest = joinRemotePath(dir, zipName);
-      toast.info(t('compressingTo', { name: zipName }));
-      try {
-        const entry = await ex.compressSelected(dest, paths);
-        ex.clearSelection();
-        toast.success(t('compressedTo', { name: entry.name }));
-      } catch (e) {
-        toast.error(t('compressFailed', { error: humanizeError(e) }));
-      }
+      await compressInto(dest, zipName, paths);
     });
+  }
+
+  /** Runs the compress; a failure offers a retry with the same name, so what was typed is not lost. */
+  async function compressInto(dest: string, zipName: string, paths: string[]): Promise<void> {
+    toast.info(t('compressingTo', { name: zipName }));
+    try {
+      const entry = await ex.compressSelected(dest, paths);
+      ex.clearSelection();
+      toast.success(t('compressedTo', { name: entry.name }));
+    } catch (e) {
+      toast.error(t('compressFailed', { error: humanizeError(e) }), () => void compressGate.run(() => compressInto(dest, zipName, paths)));
+    }
   }
 
   /** Extracts one selected archive into a new folder beside it, then refreshes the listing and says where it went. A second call while one runs is ignored. */
@@ -293,11 +317,13 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
     const title = isFolder ? t('newFolderButton') : t('newFileButton');
     const name = await dialogs.prompt({ title, placeholder: t('nameHint'), confirmLabel: t('createButton') });
     if (!name) return;
+    const path = joinRemotePath(currentPath(ex.getState()), name);
     try {
-      if (isFolder) await ex.createFolder(name, { open: true });
+      if (isFolder) await ex.createFolder(name);
       else await ex.createFile(name);
       toast.success(t('createdName', { name }));
     } catch (e) {
+      if (await queuedOffline(e, [{ kind: isFolder ? 'newFolder' : 'newFile', path }])) return;
       toast.error(t('createFailed', { name, error: humanizeError(e) }));
     }
   }
@@ -305,6 +331,7 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
   /** Renames one item: a prompt prefilled with its current name, checked as the Details sheet checks it, then Undo on the toast. */
   async function renameOne(path: string) {
     const current = basenameOf(path);
+    const chosen = ex.getState().entries.find((e) => e.path === path);
     const name = await dialogs.prompt({ title: t('renameButton'), placeholder: t('newNameLabel'), initialValue: current, confirmLabel: t('renameButton') });
     if (!name || isSameName(current, name)) return;
     const bad = invalidNameReason(name);
@@ -312,23 +339,29 @@ export function useFileActions(host: Host, ex: Explorer & { getState(): Explorer
     try {
       await ex.rename(path, name);
     } catch (e) {
+      if (chosen && (await queuedOffline(e, [{ kind: 'rename', path, to: renameDestination(path, name), seen: seenOf(chosen) }]))) return ex.clearSelection();
       toast.error(t('renameFailed', { error: humanizeError(e) }));
       return;
     }
     ex.clearSelection();
     // The host refuses to replace anything, so undoing into a name that was taken meanwhile fails instead of overwriting.
     const back = renameUndo(path, renameDestination(path, name));
-    toast.success(t('renamedTo', { newName: name }), back ? () => void undo(back) : undefined);
+    toast.success(t('renamedTo', { newName: name }), back ? () => void undo(back) : undefined, offlineGate(host.id));
   }
 
-  /** Applies [newNames] (aligned with [paths]) through the store's two-phase rename, then reports per-item failures. */
+  /**
+   * Applies [newNames] (aligned with [paths]) through the store's two-phase rename, then reports per-item failures.
+   * When the computer cannot be reached before anything moved, the renames are queued if their order cannot matter.
+   */
   async function applyBatchRename(paths: string[], newNames: string[]) {
+    const queueable = independentRenames(ex.getState().entries, paths, newNames);
     try {
       const res = await ex.batchRename(paths.map((path, i) => ({ path, newName: newNames[i] })));
       ex.clearSelection();
       await reportBatch(res, t('renamedLabel'));
     } catch (e) {
-      toast.error(t('renameFailed', { error: humanizeError(e) }));
+      if (queueable && (await queuedOffline(e, queueable))) return ex.clearSelection();
+      toast.error(t('renameFailed', { error: humanizeError(e) }), () => void applyBatchRename(paths, newNames));
     }
   }
 

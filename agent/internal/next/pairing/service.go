@@ -1,13 +1,7 @@
-// Package pairing is agent-next's pairing, registration, login and device
-// token service. It keeps the old agent's trust model: the phone pins the
-// agent's self-signed certificate fingerprint when it pairs; a device is paired
-// by a one-time code (owner, or guest with a jail) or by an approve-on-PC
-// request (short match code shown on the PC, phone polls with a secret nonce);
-// every device holds a revocable bearer token of which only the SHA-256 hash is
-// stored; a device paired by code or approval starts browse-only, and a device
-// that proved the account password (login or registration) bypasses the file
-// grants. The package has no HTTP: it takes plain values and returns *Error
-// values that carry the OpenAPI error code.
+// Package pairing provides device pairing, registration, login and bearer-token devices.
+// A device pins the agent's TLS certificate fingerprint, is paired by a one-time code or an approve-on-PC request,
+// and holds a revocable token stored only as a SHA-256 hash. Paired devices start browse-only, while a device that
+// proved the account password bypasses file grants. The package has no HTTP: it returns errors carrying the OpenAPI error code.
 package pairing
 
 import (
@@ -23,9 +17,7 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/store"
 )
 
-// Code and token sizes. The code is eight characters of a 32-letter alphabet
-// without look-alikes (about 40 bits), so the rate limits below are what keep
-// it from being guessed.
+// Code is eight characters from a 32-letter alphabet without look-alikes (about 40 bits).
 const (
 	CodeLength   = 8
 	CodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -37,9 +29,8 @@ const (
 	uuidBytes           = 16
 )
 
-// Lifetimes. A code stays valid for DefaultCodeTTL unless the owner asks for
-// another, up to MaxCodeTTL; a pair request must be answered within
-// PairRequestTTL; a challenge nonce is single-use within NonceTTL.
+// A code is valid for DefaultCodeTTL unless the owner sets another up to MaxCodeTTL; a pair request expires after PairRequestTTL;
+// a challenge nonce is single-use within NonceTTL.
 const (
 	DefaultCodeTTL = 60 * time.Minute
 	MaxCodeTTL     = 30 * 24 * time.Hour
@@ -47,18 +38,15 @@ const (
 	NonceTTL       = 2 * time.Minute
 )
 
-// Rate limits (attempts per window per source address; the shared window that
-// caps all sources together is GlobalRateFactor times larger).
+// Rate limits count attempts per source address per window; the shared window for all sources is GlobalRateFactor times larger.
 const (
 	RateWindow              = time.Minute
 	GlobalRateFactor        = 4
-	PairAttempts            = 10
-	RegisterAttempts        = 10
 	LoginAttempts           = 10
 	PairRequestAttempts     = 6
 	PairPollAttempts        = 120 // polling every ~2 s for the request's lifetime is legitimate
 	ChallengeAttempts       = 30
-	AccountFailures         = 30 // failed logins per account from any address
+	AccountFailures         = 30 // failed password checks per account from one source (FR-20)
 	AccountFailureWindow    = 15 * time.Minute
 	maxLimiterKeys          = 10000
 	maxOutstandingNonces    = 4096
@@ -72,19 +60,39 @@ const (
 	unnamedDeviceLabel      = "unnamed-device"
 	maxCodeMintAttempts     = 3
 	deviceProofVersion      = "v2"
-	pairRequestMaxPending   = 3
-	pairRequestMaxPerIP     = 3
-	pairRequestMaxCommitted = 30
+	pairRequestMaxPending   = PairQueueCap
+	pairRequestMaxPerIP     = PairQueueCap
+	pairRequestMaxCommitted = PairQueueCap
 )
 
-// Auditor records account and device events; *audit.Log satisfies it. A nil
-// Auditor records nothing.
+// Pending pairing queue: one live request per source, at most PairQueueCap at once; a request younger than PairQueueProtect is never evicted.
+// A request is closed after PairTypedMismatches wrong typed codes.
+const (
+	PairQueueCap        = 64
+	PairQueueProtect    = 60 * time.Second
+	PairTypedMismatches = 5
+	PairTypedMisses     = 5                // typed codes that fit no request before typed approval locks
+	PairTypedLock       = 60 * time.Second // how long typed approval stays locked
+	typedCodeDigits     = 8
+)
+
+// Audit action names for lockout, QR and typed-code events; none records a code, QR secret or token.
+const (
+	ActionPairLocked       = audit.ActionPairLocked
+	ActionPairLockCleared  = audit.ActionPairLockCleared
+	ActionPairLockReset    = audit.ActionPairLockReset
+	ActionPairCodeMismatch = audit.ActionPairCodeMismatch
+	ActionPairLockOverflow = audit.ActionPairLockOverflow
+	ActionQRSpent          = audit.ActionQRSpent
+	ActionQRClosed         = audit.ActionQRClosed
+)
+
+// Auditor records account and device events; a nil Auditor records nothing.
 type Auditor interface {
 	Try(ev audit.Event)
 }
 
-// Passwords hashes and checks account passwords. The default is the old
-// agent's scheme, so imported accounts keep working.
+// Passwords hashes and checks account passwords.
 type Passwords struct {
 	Hash     func(password string) (string, error)
 	Verify   func(hash, password string) bool
@@ -116,9 +124,20 @@ type Options struct {
 type Service struct {
 	o Options
 
-	pairLim, registerLim, requestLim, revealLim *dualLimiter
-	loginLim, pollLim, challengeLim             *limiter
-	accountFails                                *limiter
+	requestLim, revealLim           *dualLimiter
+	loginLim, pollLim, challengeLim *limiter
+	locks                           *lockTable // wrong code guesses per source (FR-16)
+	gmu                             sync.Mutex // makes the lock check and the count of one guess a single step
+	guessBudget                     *limiter   // wrong guesses per minute over all sources
+	qr                              qrState    // the one live QR secret (FR-17)
+
+	qmu              sync.Mutex     // serialises the pending queue and the typed-code counters
+	mismatch         map[string]int // typed-code mismatches per request id
+	typedMisses      int            // typed codes that fit no request (no id named), for the whole computer
+	typedLockedUntil time.Time      // typed approval is refused until then
+	accountFails     *limiter       // wrong passwords per (account, source), see failKey
+	accountGate      *accountGate   // one password check per account every AccountCheckGap (FR-20)
+	assertionLim     *limiter
 
 	nmu    sync.Mutex
 	nonces map[string]time.Time
@@ -150,25 +169,34 @@ func New(o Options) (*Service, error) {
 	now := o.Now
 	return &Service{
 		o:            o,
-		pairLim:      newDualLimiter(PairAttempts, RateWindow, GlobalRateFactor, maxLimiterKeys, now),
-		registerLim:  newDualLimiter(RegisterAttempts, RateWindow, GlobalRateFactor, maxLimiterKeys, now),
+		locks:        newLockTable(MaxSourceEntries, now),
+		guessBudget:  newGuessBudget(now),
+		mismatch:     make(map[string]int),
 		requestLim:   newDualLimiter(PairRequestAttempts, RateWindow, GlobalRateFactor, maxLimiterKeys, now),
 		revealLim:    newDualLimiter(PairRequestAttempts*GlobalRateFactor, RateWindow, GlobalRateFactor, maxLimiterKeys, now),
 		loginLim:     newLimiter(LoginAttempts, RateWindow, maxLimiterKeys, now),
 		pollLim:      newLimiter(PairPollAttempts, RateWindow, maxLimiterKeys, now),
 		challengeLim: newLimiter(ChallengeAttempts, RateWindow, maxLimiterKeys, now),
 		accountFails: newLimiter(AccountFailures, AccountFailureWindow, maxLimiterKeys, now),
+		accountGate:  newAccountGate(now),
+		assertionLim: newLimiter(assertionIssueRate, time.Minute, maxLimiterKeys, now),
 		nonces:       make(map[string]time.Time),
 	}, nil
 }
 
-// unixNow is the injected clock in Unix seconds, the unit the store keeps.
+// unixNow returns the injected clock's time in Unix seconds.
 func (s *Service) unixNow() int64 { return s.o.Now().Unix() }
 
-// audit records an event; a nil Auditor drops it.
+// audit records an owner-caused event; a nil Auditor drops it.
 func (s *Service) audit(action, actor, target, detail string) {
+	s.auditAs(audit.ClassOwner, action, actor, target, detail)
+}
+
+// auditAs records an event under the retention class of its actor (anonymous or device),
+// so one class cannot evict another's rows.
+func (s *Service) auditAs(class, action, actor, target, detail string) {
 	if s.o.Audit != nil {
-		s.o.Audit.Try(audit.Event{Action: action, Actor: actor, Target: target, Detail: detail})
+		s.o.Audit.Try(audit.Event{Action: action, Actor: actor, Target: target, Detail: detail, Class: class})
 	}
 }
 
@@ -212,14 +240,13 @@ func (s *Service) newCredentials() (id, token string, err error) {
 	return id, token, err
 }
 
-// hashCode is the stored form of a pairing code. The database looks a code up
-// by this hash, so the comparison never runs over the secret itself.
+// hashCode returns the stored form of a pairing code, so lookups never touch the secret itself.
 func hashCode(code string) string {
 	return store.HashToken(code)
 }
 
-// sanitizeLabel bounds and cleans a device name that an unauthenticated peer
-// chose: control characters are dropped and it is cut to maxLabelRunes.
+// sanitizeLabel cleans an unauthenticated device name: it drops control characters and cuts it to maxLabelRunes,
+// and replaces a name that looks like the local owner's audit prefix with the unnamed label.
 func sanitizeLabel(s string) string {
 	out := make([]rune, 0, maxLabelRunes)
 	for _, r := range s {
@@ -231,15 +258,24 @@ func sanitizeLabel(s string) string {
 			break
 		}
 	}
-	if len(out) == 0 {
+	if len(out) == 0 || startsLikeLocalActor(string(out)) {
 		return unnamedDeviceLabel
 	}
 	return string(out)
 }
 
-// PairResult is what a successful pairing, registration or login hands back.
-// DeviceToken is the only copy of the token; the caller decides how it travels
-// (JSON body, or an HttpOnly cookie for the browser companion).
+// localActorPrefix starts the audit actor of the local owner ("local:<uid>").
+const localActorPrefix = "local:"
+
+// startsLikeLocalActor reports whether a name could pass for the local owner:
+// it starts with localActorPrefix after spaces, in any letter case.
+func startsLikeLocalActor(s string) bool {
+	s = strings.TrimSpace(s)
+	return len(s) >= len(localActorPrefix) && strings.EqualFold(s[:len(localActorPrefix)], localActorPrefix)
+}
+
+// PairResult is the result of a successful pairing, registration or login.
+// DeviceToken is the only copy of the token.
 type PairResult struct {
 	DeviceToken      string
 	DeviceID         string

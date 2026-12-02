@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '@/lib/auth-context';
 import { APP_HOME, PAGES, type PageId } from '@/lib/routes';
+import { AccountGate } from '@/pages/auth/AccountGate';
 import { Login } from '@/pages/auth/Login';
 import { PairCode } from '@/pages/auth/PairCode';
 import { Register } from '@/pages/auth/Register';
@@ -35,9 +36,9 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
+      <Route path="/login" element={<AccountGate><Login /></AccountGate>} />
       <Route path="/pair" element={<PairCode />} />
-      <Route path="/register" element={<Register />} />
+      <Route path="/register" element={<AccountGate><Register /></AccountGate>} />
       <Route
         path="/app"
         element={

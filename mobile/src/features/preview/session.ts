@@ -10,15 +10,17 @@ import type { Host } from '../../core/models/host';
  */
 export type PreviewSession = { host: Host; entries: Entry[]; index: number; onChanged?: () => void };
 
-export const usePreviewSession = create<{ session: PreviewSession | null; open: (s: PreviewSession) => void }>((set) => ({
-  session: null,
-  open: (session) => set({ session }),
-}));
+/** A one-slot store: the opener sets the session and the destination route reads it. */
+function sessionStore<T>() {
+  return create<{ session: T | null; open: (s: T) => void }>((set) => ({
+    session: null,
+    open: (session) => set({ session }),
+  }));
+}
+
+export const usePreviewSession = sessionStore<PreviewSession>();
 
 /** Text handed from the text viewer to the editor route (avoids a second fetch, like Flutter). `onSaved` also fires after a reload. */
 export type EditorSession = { host: Host; entry: Entry; text: string; onSaved?: (e: Entry) => void };
 
-export const useEditorSession = create<{ session: EditorSession | null; open: (s: EditorSession) => void }>((set) => ({
-  session: null,
-  open: (session) => set({ session }),
-}));
+export const useEditorSession = sessionStore<EditorSession>();

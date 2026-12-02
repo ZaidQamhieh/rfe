@@ -21,11 +21,19 @@ func openStream(t *testing.T, r *rig, token string) *sseStream {
 	t.Helper()
 	srv := httptest.NewServer(r.h)
 	t.Cleanup(srv.Close)
+	return streamFrom(t, srv, token)
+}
+
+// streamFrom opens GET /v1/events on srv, with a bearer token when one is given.
+func streamFrom(t *testing.T, srv *httptest.Server, token string) *sseStream {
+	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/v1/events", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)

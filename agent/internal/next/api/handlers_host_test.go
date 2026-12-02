@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +48,12 @@ func newHostRig(t *testing.T, mutate func(*api.HostServices)) *hostRig {
 	if mutate != nil {
 		mutate(&host)
 	}
+	// The setup below registers an owner over HTTPS, which the account gate refuses while the option is off; the
+	// option the test chose applies once the setup is done.
+	var setup atomic.Bool
+	setup.Store(true)
+	chosen := host.AccountOption
+	host.AccountOption = func() bool { return setup.Load() || (chosen != nil && chosen()) }
 	h, err := api.New(api.Config{
 		Pairing: panicPairing{r.svc}, Devices: r.db, System: stubSystem{}, Policy: r.set, Logger: r.logs,
 		Apps: apps.New(apps.Config{Lister: fakeLister{}, Launcher: r.launcher, Audit: log}),
@@ -59,6 +66,11 @@ func newHostRig(t *testing.T, mutate func(*api.HostServices)) *hostRig {
 	hr := &hostRig{rig: r, log: log}
 	hr.admin, _ = r.registerAdmin(newPhone("admin-phone", 1))
 	hr.dev, hr.devID = r.pairDevice(newPhone("dev-phone", 2))
+	yes := true
+	if err := r.db.UpdateDevice(hr.devID, store.DeviceUpdate{Wake: &yes}); err != nil { // a code-paired device starts without the wake grant
+		t.Fatal(err)
+	}
+	setup.Store(false)
 	return hr
 }
 
@@ -421,4 +433,15 @@ func TestHostRoutesAnswer501WhenServicesAreNotWired(t *testing.T) {
 		}
 		h.do(rt.method, rt.path, rt.token, body).wantError(t, http.StatusNotImplemented, "NOT_IMPLEMENTED")
 	}
+}
+
+func TestWakeNeedsTheDeviceGrant(t *testing.T) {
+	h := newHostRig(t, func(s *api.HostServices) {
+		s.Wake = hostops.NewWaker(&fakeSender{}, hostops.WakerOptions{})
+	})
+	no := false
+	if err := h.db.UpdateDevice(h.devID, store.DeviceUpdate{Wake: &no}); err != nil {
+		t.Fatal(err)
+	}
+	h.do(http.MethodPost, "/wol", h.dev, map[string]string{"mac": hostMAC}).wantError(t, http.StatusForbidden, "CAPABILITY_DENIED")
 }

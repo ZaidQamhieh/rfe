@@ -1,5 +1,5 @@
 import type { Entry } from '../../core/api/models';
-import { deleteSubtitle, pathsText, rangePaths, selectedBytes } from './selectionLogic';
+import { deleteManySubtitle, deleteOneSubtitle, pathsText, rangePaths, selectedBytes } from './selectionLogic';
 
 const f = (name: string, size?: number, isDir = false): Entry => ({ name, path: `/r/${name}`, isDir, isSymlink: false, size });
 
@@ -33,11 +33,11 @@ describe('pathsText', () => {
   });
 });
 
-describe('deleteSubtitle', () => {
+describe('delete subtitles', () => {
   it('names the host and, for one item, the item', () => {
-    expect(deleteSubtitle({ count: 1, hostLabel: 'Desktop', name: 'a.txt' })).toContain('"a.txt"');
-    expect(deleteSubtitle({ count: 1, hostLabel: 'Desktop', name: 'a.txt' })).toContain('Desktop');
-    const many = deleteSubtitle({ count: 3, hostLabel: 'Laptop' });
+    expect(deleteOneSubtitle({ hostLabel: 'Desktop', name: 'a.txt' })).toContain('"a.txt"');
+    expect(deleteOneSubtitle({ hostLabel: 'Desktop', name: 'a.txt' })).toContain('Desktop');
+    const many = deleteManySubtitle({ count: 3, hostLabel: 'Laptop' });
     expect(many).toContain('Laptop');
     expect(many).toContain('3');
   });

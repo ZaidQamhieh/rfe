@@ -8,6 +8,9 @@ import { resolveRoots, type RootResolution } from '../explorer/rootResolution';
 import { loadRoots, saveRoots } from '../explorer/rootsCache';
 import { placesFor, type Place } from './nameplateLogic';
 
+/** The OS hint for resolving roots, or null when the OS is unknown. */
+const osHint = (os: string | undefined) => (os ? { os } : null);
+
 /**
  * The places this phone may start browsing on [host]: its shared folders or drives. Asks the computer when it is online
  * and otherwise (or if asking fails) falls back to what it last allowed, so the list survives being offline. Null until
@@ -23,7 +26,7 @@ export function usePlaces(host: Host, health: Health | null, online: boolean, dr
         try {
           const status = await (await clientForHost(host)).status();
           if (!status.accessDenied) await saveRoots(keyValue, host.id, { roots: status.roots, os, drives: drives ?? undefined }).catch(ignoreError('save roots'));
-          return { res: resolveRoots(status, os ? { os } : null), drives };
+          return { res: resolveRoots(status, osHint(os)), drives };
         } catch (e) {
           // Logged, then the cached answer below stands in.
           ignoreError('load places')(e);
@@ -31,7 +34,7 @@ export function usePlaces(host: Host, health: Health | null, online: boolean, dr
       }
       const cached = await loadRoots(keyValue, host.id);
       if (!cached) return null;
-      return { res: resolveRoots({ roots: cached.roots, accessDenied: false }, os ? { os } : cached.os ? { os: cached.os } : null), drives: drives ?? cached.drives ?? null };
+      return { res: resolveRoots({ roots: cached.roots, accessDenied: false }, osHint(os || cached.os)), drives: drives ?? cached.drives ?? null };
     })().then(
       (r) => live && setRes(r),
       () => live && setRes(null),

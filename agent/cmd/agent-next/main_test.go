@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ZaidQamhieh/rfe/agent/internal/datalock"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/api"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/daemon"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/legacyimport"
@@ -83,6 +84,9 @@ func dirState(t *testing.T, dir string) map[string]string {
 		if d.IsDir() {
 			state[rel] = "dir"
 			return nil
+		}
+		if rel == datalock.FileName {
+			return nil // the lock file is made by every command that takes the data-dir lock; its pid text is no state
 		}
 		state[rel] = hashFile(t, p)
 		return nil
@@ -149,6 +153,10 @@ func serve(t *testing.T, dataDir, pinned string) *served {
 		TrashDir: filepath.Join(t.TempDir(), "trash"), Logf: t.Logf,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.StartLocal(); err != nil { // the admin commands reach the daemon through its local socket
+		d.Close()
 		t.Fatal(err)
 	}
 	ln, err := net.Listen("tcp", loopbackAny)
@@ -321,7 +329,7 @@ func TestServeAndPairRefuseAnUnimportedOldDatabase(t *testing.T) {
 	before := dirState(t, f.DataDir)
 	for _, args := range [][]string{
 		{cmdServe, "-" + flagAddr, loopbackAny, "-" + flagData, f.DataDir},
-		{cmdPair, "-" + flagData, f.DataDir},
+		{cmdPair, "--" + flagOffline, "-" + flagData, f.DataDir},
 	} {
 		code, _, errOut := cli(args...)
 		if code != exitFail || !strings.Contains(errOut, needsImportText) {
@@ -424,7 +432,7 @@ func TestPairCodeIsAcceptedByTheServer(t *testing.T) {
 	f, oldFingerprint := oldAgentDir(t)
 	importOld(t, f.DataDir)
 
-	code, out, errOut := cli(cmdPair, "-"+flagData, f.DataDir)
+	code, out, errOut := cli(cmdPair, "--"+flagOffline, "-"+flagData, f.DataDir)
 	if code != exitOK {
 		t.Fatalf("pair: exit %d, stderr %q", code, errOut)
 	}
@@ -484,7 +492,7 @@ func TestPairCodeIsAcceptedByTheServer(t *testing.T) {
 // creates the owner account, and the directory gets its own certificate.
 func TestPairOnAFreshDataDirMintsAnOwnerCode(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "fresh")
-	code, out, errOut := cli(cmdPair, "-"+flagData, dir)
+	code, out, errOut := cli(cmdPair, "--"+flagOffline, "-"+flagData, dir)
 	if code != exitOK {
 		t.Fatalf("pair: exit %d, stderr %q", code, errOut)
 	}

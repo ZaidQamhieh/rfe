@@ -80,7 +80,7 @@ function rejectOnAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /** Native transport surface (implemented by modules/rfe-transport; faked in tests). */
-export type TransportResponse = { status: number; headers: Record<string, string>; bodyText: string };
+type TransportResponse = { status: number; headers: Record<string, string>; bodyText: string };
 
 export interface Transport {
   request(args: {
@@ -111,6 +111,8 @@ export const ERR_PATH_NOT_FOUND = 'PATH_NOT_FOUND';
 const HTTP_NOT_FOUND = 404;
 /** The status an agent answers a missing, revoked or unknown token with. */
 export const HTTP_UNAUTHORIZED = 401;
+/** First agent API revision that searches inside file contents (the `content` search option). */
+export const CONTENT_SEARCH_API_VERSION = 3;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -121,6 +123,10 @@ export class AgentApiError extends Error {
     message: string,
     /** The transport failure behind a CONNECTION error, so diagnostics can tell DNS from a timeout. */
     readonly cause?: unknown,
+    /** Seconds the agent asked the caller to wait (its Retry-After header), when it sent a positive one. */
+    readonly retryAfterSeconds?: number,
+    /** Set on a CONNECTION error from an already paired computer, so it can be reported as offline. */
+    readonly pairedHostId?: string,
   ) {
     super(message);
     this.name = 'AgentApiError';
@@ -131,12 +137,20 @@ export class AgentApiError extends Error {
 export const statusError = (status: number) => new AgentApiError(status, status === 403 ? 'FORBIDDEN' : 'UNKNOWN', httpStatusMessage(status));
 
 /** The message for an HTTP status the agent gave no text for, e.g. "HTTP 404". */
-export const httpStatusMessage = (status: number): string => `HTTP ${status}`;
+const httpStatusMessage = (status: number): string => `HTTP ${status}`;
 const BARE_HTTP_STATUS_MESSAGE = /^HTTP \d+$/;
 /** True when a message is only the bare status, as a streamed call (which does not read the body) carries. */
 export const isBareHttpStatusMessage = (message: string): boolean => BARE_HTTP_STATUS_MESSAGE.test(message);
 
 /** The error for a success reply the app cannot read (not JSON, or not the expected shape). */
+/** The Retry-After header as whole seconds (1..3600), or undefined when it is missing, not a number or not positive. */
+export function retryAfterSeconds(headers: Record<string, string> | undefined): number | undefined {
+  if (!headers) return undefined;
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === 'retry-after');
+  const n = key === undefined ? NaN : Number.parseInt(headers[key], 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 3600) : undefined;
+}
+
 const badReplyError = (status: number) => new AgentApiError(status, BAD_RESPONSE, t('computerReplyUnreadable'));
 
 const isSafeToRetryOnFallback = (m: string) => m === 'GET' || m === 'HEAD';
@@ -155,7 +169,7 @@ function bodyWithDeviceId<T extends { deviceId?: string }>(a: T) {
   return { ...rest, ...(deviceId ? { deviceId } : {}) };
 }
 
-export type AgentClientOptions = {
+type AgentClientOptions = {
   transport: Transport;
   deviceToken?: string;
   /** Secure-store pin (never the metadata mirror). */
@@ -165,6 +179,8 @@ export type AgentClientOptions = {
   probeLanFirst?: boolean;
   /** Per-request timeout for the native transport (connect/read/write). */
   timeoutMs?: number;
+  /** Called after each successful answer to a client that holds a token. */
+  onContact?: () => void;
 };
 
 /**
@@ -264,15 +280,18 @@ export class AgentClient {
     try {
       res = await this.send(this.addrIndex, method, path, o.query, o.json, o.text, o.signal, o.headers);
     } catch (e) {
+      const pin = this.pinFailure(e);
+      if (pin) throw pin;
       const code = errCode(e);
-      if (code === ERR_CERT_PIN_MISMATCH) throw new CertPinMismatch();
-      if (code === ERR_PIN_POLICY) throw new MissingCertPin();
       if (code !== ERR_CONNECTION || !isSafeToRetryOnFallback(method) || this.addresses.length < 2) {
         throw this.toApiError(e);
       }
       res = await this.fallback(method, path, o, e);
     }
-    return { body: this.parse(res), headers: res.headers };
+    const body = this.parse(res);
+    // Only a client holding a token talks to a computer that is already paired.
+    if (this.opts.deviceToken) this.opts.onContact?.();
+    return { body, headers: res.headers };
   }
 
   private async fallback(
@@ -291,8 +310,9 @@ export class AgentClient {
         AgentClient.lastGoodRoute.set(this.host.id, i);
         return res;
       } catch (e) {
-        // A pin mismatch is a security failure, not a reason to try another URL.
-        if (errCode(e) === ERR_CERT_PIN_MISMATCH) throw new CertPinMismatch();
+        // A pin failure is a security failure, not a reason to try another URL.
+        const pin = this.pinFailure(e);
+        if (pin) throw pin;
         if (errCode(e) !== ERR_CONNECTION) throw this.toApiError(e);
         last = e;
       }
@@ -300,10 +320,18 @@ export class AgentClient {
     throw this.toApiError(last);
   }
 
+  private pinFailure(e: unknown): Error | null {
+    const code = errCode(e);
+    if (code === ERR_CERT_PIN_MISMATCH) return new CertPinMismatch();
+    if (code === ERR_PIN_POLICY) return new MissingCertPin();
+    return null;
+  }
+
   private toApiError(e: unknown): Error {
     if (e instanceof AgentApiError || e instanceof CertPinMismatch || e instanceof MissingCertPin) return e;
     if (errCode(e) === ERR_CONNECTION) {
-      return new AgentApiError(0, 'CONNECTION', t('connectionLostMessage'), e);
+      // Only a client holding a token talks to a computer that is already paired.
+      return new AgentApiError(0, 'CONNECTION', t('connectionLostMessage'), e, undefined, this.opts.deviceToken ? this.host.id : undefined);
     }
     return new AgentApiError(0, 'UNKNOWN', e instanceof Error ? e.message : String(e));
   }
@@ -328,6 +356,8 @@ export class AgentClient {
       res.status,
       typeof b.code === 'string' ? b.code : 'UNKNOWN',
       typeof b.message === 'string' ? b.message : httpStatusMessage(res.status),
+      undefined,
+      retryAfterSeconds(res.headers),
     );
   }
 
@@ -361,6 +391,12 @@ export class AgentClient {
   thumbnailSpec(remotePath: string, size = DEFAULT_THUMB_SIZE): { url: string; headers: Record<string, string>; pin: string } {
     if (this.pin === null) throw new MissingCertPin();
     return { url: `https://${this.activeAddress}/v1/thumb?path=${encodeURIComponent(remotePath)}&size=${size}`, headers: this.specHeaders(), pin: this.pin };
+  }
+
+  /** URL + credentials for the native app-icon fetch (`GET /apps/{id}/icon`, PNG or SVG), shaped like [thumbnailSpec]. */
+  appIconSpec(appId: string): { url: string; headers: Record<string, string>; pin: string } {
+    if (this.pin === null) throw new MissingCertPin();
+    return { url: `https://${this.activeAddress}/v1/apps/${encodeURIComponent(appId)}/icon`, headers: this.specHeaders(), pin: this.pin };
   }
 
   private versionHeaders(): Record<string, string> {
@@ -451,6 +487,23 @@ export class AgentClient {
   async launchApp(id: string): Promise<void> {
     const d = await this.call('POST', `/apps/${encodeURIComponent(id)}/launch`);
     if (!isObject(d) || d.status !== 'started') throw new Error(t('unexpectedLaunchResponse'));
+  }
+
+  /**
+   * Asks the agent to close one process of a running app by its opaque id: `force` false is a polite close, true ends it
+   * at once. Resolves with the agent's status ("terminating" or "killed").
+   */
+  async killAppProcess(appId: string, processId: string, force: boolean): Promise<'terminating' | 'killed'> {
+    const d = await this.call('POST', `/apps/${encodeURIComponent(appId)}/processes/${encodeURIComponent(processId)}/kill`, { json: { force } });
+    if (!isObject(d) || (d.status !== 'terminating' && d.status !== 'killed')) throw new Error(t('unexpectedKillResponse'));
+    return d.status;
+  }
+
+  /** Stops every listed process of a running app in one request (force = SIGKILL); resolves with how many were signalled. */
+  async killApp(appId: string, force: boolean): Promise<number> {
+    const d = await this.call('POST', `/apps/${encodeURIComponent(appId)}/kill`, { json: { force } });
+    if (!isObject(d) || typeof d.count !== 'number') throw new Error(t('unexpectedKillResponse'));
+    return d.count;
   }
 
   async challenge(): Promise<string> {

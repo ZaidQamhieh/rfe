@@ -2,19 +2,14 @@ package main
 
 import (
 	"fmt"
+	"github.com/ZaidQamhieh/rfe/agent/internal/svc"
 	"os"
 	"path/filepath"
 )
 
-// cmdInstall sets up the agent to auto-start at login, per-user and with no
-// root/admin required: a systemd --user unit on Linux, a launchd
-// LaunchAgent on macOS, or a Scheduled Task on Windows. See
-// install_linux.go / install_darwin.go / install_windows.go for the
-// platform-specific installService/uninstallService implementations.
+// cmdInstall registers the agent to start at login, per user and without root or admin: a systemd --user unit on Linux, a LaunchAgent on macOS, or a Scheduled Task on Windows.
 func cmdInstall(args []string) error {
-	// The service always runs against the standard data folder; accepting -data (or a different
-	// $RFE_DATA_DIR) and silently dropping it would leave the service and the admin CLI on different
-	// databases (audit F-91).
+	// Only -launcher is accepted, and a RFE_DATA_DIR that differs from the standard data folder is refused.
 	useLauncher := false
 	if len(args) == 1 && args[0] == "-launcher" {
 		useLauncher = true
@@ -34,32 +29,29 @@ func cmdInstall(args []string) error {
 		if herr != nil {
 			return herr
 		}
-		if exe, err = adoptLauncher(filepath.Dir(exe), filepath.Join(home, launcherRootName), version); err != nil {
+		if exe, err = svc.AdoptLauncher(filepath.Dir(exe), filepath.Join(home, svc.LauncherRootName), version); err != nil {
 			return err
 		}
 	}
-	return installService(exe)
+	return svc.Install(exe)
 }
 
-// cmdUninstall removes whatever cmdInstall set up.
+// cmdUninstall removes the auto-start setup.
 func cmdUninstall(args []string) error {
-	return uninstallService()
+	return svc.Uninstall()
 }
 
 // cmdStart starts the already-installed user-level service.
 func cmdStart(args []string) error {
-	return startService()
+	return svc.Start()
 }
 
 // cmdStop stops the service while keeping its start-at-login registration.
 func cmdStop(args []string) error {
-	return stopService()
+	return svc.Stop()
 }
 
-// resolveExecutable returns the real, symlink-resolved path to the running
-// binary, so the installed auto-start entry keeps working even if the
-// process was launched via a symlink (e.g. some package managers, `go
-// install`).
+// resolveExecutable returns the symlink-resolved path of the running binary.
 func resolveExecutable() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {

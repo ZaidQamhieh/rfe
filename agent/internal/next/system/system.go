@@ -1,13 +1,4 @@
-// Package system is the health, status and metrics service of agent-next.
-//
-// It is a plain Service with no HTTP: the API layer decides who may call which
-// method (Health is public, Status needs a device, Metrics is admin only) and
-// serialises the returned structs. Every data source (clock, settings, network
-// addresses, disk, row counts, sidecars, CPU and memory) is injected behind a
-// small interface so the service is testable without a real host.
-//
-// Nothing here returns a filesystem path, a token or a key. The TLS
-// fingerprint in Status is the public value a phone pins at pairing.
+// Package system reports the agent's health, status and live metrics as plain structs.
 package system
 
 import (
@@ -19,25 +10,24 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/minclient"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/settings"
 	"github.com/ZaidQamhieh/rfe/agent/internal/sidecar"
 )
 
-// HealthOK is the value of Health.Status while the agent is serving.
+// HealthOK is the status value reported while the agent is serving.
 const HealthOK = "ok"
 
 // percentScale converts a 0..1 ratio to a 0..100 percentage.
 const percentScale = 100
 
-// ErrUnsupported is returned by a HostSampler on a platform where CPU or memory
-// figures cannot be read; Metrics then reports 0 for that figure without logging.
+// ErrUnsupported means the platform cannot supply CPU or memory figures.
 var ErrUnsupported = errors.New("system: not supported on this platform")
 
 // Clock supplies the current time.
 type Clock interface{ Now() time.Time }
 
 // SettingsSource supplies the live owner settings (display name, read-only).
-// *settings.Service satisfies it.
 type SettingsSource interface{ Get() settings.Settings }
 
 // Addresses are the host's detected network addresses, without ports.
@@ -56,7 +46,7 @@ type DiskSource interface {
 	Usage() (free, total uint64, err error)
 }
 
-// CountsSource reports the number of rows per data table. *store.DB satisfies it.
+// CountsSource reports the number of rows per data table.
 type CountsSource interface {
 	Counts() (map[string]int, error)
 }
@@ -76,8 +66,7 @@ type MemInfo struct {
 	Available uint64 // memory that can be handed to programs without swapping
 }
 
-// HostSampler reads whole-host CPU and memory figures. A platform that cannot
-// supply them returns ErrUnsupported.
+// HostSampler reads whole-host CPU and memory figures, or fails on platforms that cannot supply them.
 type HostSampler interface {
 	CPU() (CPUTimes, error)
 	Memory() (MemInfo, error)
@@ -93,12 +82,13 @@ type TrafficSource interface {
 // when absent.
 type Config struct {
 	Version     string
-	APIVersion  int      // protocol revision advertised to clients
-	Features    []string // optional capability ids; reported sorted
-	GOOS        string   // operating system reported to clients; defaults to runtime.GOOS
-	GOARCH      string   // CPU architecture reported in Status.Platform; defaults to runtime.GOARCH
-	Port        string   // port appended to detected hosts to form host:port addresses
-	Fingerprint string   // lowercase hex SHA-256 of the TLS leaf certificate
+	APIVersion  int        // protocol revision advertised to clients
+	Features    []string   // optional capability ids; reported sorted
+	MinClient   func() int // minimum client apiVersion now in force; nil reports minclient.Compiled
+	GOOS        string     // operating system reported to clients; defaults to runtime.GOOS
+	GOARCH      string     // CPU architecture reported in Status.Platform; defaults to runtime.GOARCH
+	Port        string     // port appended to detected hosts to form host:port addresses
+	Fingerprint string     // lowercase hex SHA-256 of the TLS leaf certificate
 	Started     time.Time
 
 	Clock      Clock // defaults to the system clock
@@ -114,13 +104,13 @@ type Config struct {
 	Logf func(format string, args ...any)
 }
 
-// HealthDetail holds the fields only an authenticated caller may see, so an
-// unpaired caller cannot fingerprint or map the host.
+// HealthDetail holds the identity and network fields returned only to authenticated callers.
 type HealthDetail struct {
 	Name             string   `json:"name"`
 	Version          string   `json:"version"`
 	APIVersion       int      `json:"apiVersion"`
 	Features         []string `json:"features"`
+	MinClientAPI     int      `json:"minClientApiVersion"`
 	OS               string   `json:"os"`
 	ReadOnly         bool     `json:"readOnly"`
 	Address          string   `json:"address"`
@@ -128,15 +118,13 @@ type HealthDetail struct {
 	MACAddress       string   `json:"macAddress,omitempty"`
 }
 
-// Health is the liveness answer. Detail is nil (and flattened away in JSON)
-// for an unauthenticated caller, leaving only Status.
+// Health is the liveness answer; the detail fields are present only for authenticated callers.
 type Health struct {
 	Status string `json:"status"`
 	*HealthDetail
 }
 
-// Status is the authenticated self-report: the contract's AgentStatus fields
-// plus identity, addresses, fingerprint, row counts and sidecar state.
+// Status is the authenticated self-report of identity, addresses, fingerprint, row counts and sidecar state.
 type Status struct {
 	Name             string          `json:"name"`
 	Version          string          `json:"version"`
@@ -153,8 +141,7 @@ type Status struct {
 	Sidecars         *sidecar.Report `json:"sidecars,omitempty"`
 }
 
-// Metrics is a live host reading. RxBytes and TxBytes are cumulative since the
-// agent started; clients diff successive readings against TsMs to get a rate.
+// Metrics is a live host reading; RxBytes and TxBytes are cumulative since the agent started.
 type Metrics struct {
 	RxBytes    int64   `json:"rxBytes"`
 	TxBytes    int64   `json:"txBytes"`
@@ -178,8 +165,7 @@ type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now() }
 
-// New validates cfg and returns a Service. It copies the feature list, so later
-// changes to the caller's slice do not reach the service.
+// New validates cfg and returns a Service that holds its own copy of the feature list.
 func New(cfg Config) (*Service, error) {
 	switch {
 	case cfg.Settings == nil:
@@ -226,6 +212,7 @@ func (s *Service) Health(authenticated bool) Health {
 		Version:          s.cfg.Version,
 		APIVersion:       s.cfg.APIVersion,
 		Features:         append([]string{}, s.features...),
+		MinClientAPI:     s.minClient(),
 		OS:               s.cfg.GOOS,
 		ReadOnly:         set.ReadOnly,
 		Address:          joinAddress(addrs.LAN, s.cfg.Port),
@@ -233,6 +220,14 @@ func (s *Service) Health(authenticated bool) Health {
 		MACAddress:       addrs.MAC,
 	}
 	return h
+}
+
+// minClient is the minimum client apiVersion in force: the configured source, never below the compiled-in floor.
+func (s *Service) minClient() int {
+	if s.cfg.MinClient == nil {
+		return minclient.Compiled
+	}
+	return max(minclient.Compiled, s.cfg.MinClient())
 }
 
 // Status returns the agent's self-report. A failing disk or row-count source is
@@ -275,10 +270,8 @@ func (s *Service) Status() (Status, error) {
 	return st, nil
 }
 
-// Metrics returns a live reading. CPU is the busy share since the previous call
-// (since boot on the first call); RAM is used memory as a share of the total.
-// A figure the host cannot supply is 0; an unexpected read failure is also 0
-// and is passed to Config.Logf.
+// Metrics returns a live reading: CPU is the busy share since the previous call (since boot on the first call),
+// RAM is used memory as a share of the total. Figures that cannot be read are 0 and unexpected failures are logged.
 func (s *Service) Metrics() Metrics {
 	rx, tx := s.cfg.Throughput.Totals()
 	return Metrics{
@@ -290,9 +283,8 @@ func (s *Service) Metrics() Metrics {
 	}
 }
 
-// cpuPercent turns two cumulative CPU readings into the busy percentage
-// between them, comparing against the previous reading kept in the service. If
-// the counters went backwards it falls back to the since-boot ratio.
+// cpuPercent returns the busy percentage between the previous and the current CPU reading,
+// or the since-boot ratio if the counters went backwards.
 func (s *Service) cpuPercent() float64 {
 	cur, err := s.cfg.Host.CPU()
 	if err != nil {

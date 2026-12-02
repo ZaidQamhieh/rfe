@@ -16,6 +16,7 @@ async fn ask(
     dir: &TempDir,
     store: &Offloaded,
 ) -> Result<PairWait, AgentError> {
+    a.open_pairing_dialog();
     flows::request_pairing(dir.path(), &a.host, fp, "Desktop (PC approval)", store).await
 }
 
@@ -29,6 +30,9 @@ fn saved(p: PairProgress) -> flows::Saved {
 #[tokio::test]
 async fn the_match_code_equals_the_one_the_agent_shows_the_owner() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     if !a.require_pair_request().await {
         return;
     }
@@ -51,6 +55,9 @@ async fn the_match_code_equals_the_one_the_agent_shows_the_owner() {
 #[tokio::test]
 async fn pending_then_approved_stores_the_token_once() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     if !a.require_pair_request().await {
         return;
     }
@@ -102,6 +109,9 @@ async fn pending_then_approved_stores_the_token_once() {
 #[tokio::test]
 async fn a_rejected_request_stores_nothing() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     if !a.require_pair_request().await {
         return;
     }
@@ -127,6 +137,9 @@ async fn a_rejected_request_stores_nothing() {
 #[tokio::test]
 async fn an_unknown_request_or_a_wrong_nonce_reads_as_expired() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     if !a.require_pair_request().await {
         return;
     }
@@ -161,6 +174,9 @@ async fn an_unknown_request_or_a_wrong_nonce_reads_as_expired() {
 #[tokio::test]
 async fn a_locked_keystore_stops_the_request_before_the_agent_hears_of_it() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     if !a.require_pair_request().await {
         return;
     }
@@ -210,6 +226,9 @@ impl SecretStore for LocksAfterFirstWrite {
 #[tokio::test]
 async fn an_approval_that_cannot_be_stored_says_it_is_used_up() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     if !a.require_pair_request().await {
         return;
     }
@@ -240,18 +259,23 @@ async fn an_approval_that_cannot_be_stored_says_it_is_used_up() {
 }
 
 #[tokio::test]
-async fn a_fourth_waiting_request_is_told_the_pc_is_busy() {
+async fn a_second_waiting_request_from_one_source_is_told_the_pc_is_busy() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     if !a.require_pair_request().await {
         return;
     }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
-    let dirs: Vec<_> = (0..4).map(|_| TempDir::new().unwrap()).collect();
-    for d in &dirs[..3] {
-        ask(&a, &fp, d, &store).await.expect("under the limit");
-    }
-    let err = ask(&a, &fp, &dirs[3], &store).await.unwrap_err();
+    // FR-18: a source keeps one live request (the queue itself holds 64), so a second one
+    // from the same address is told the PC is busy.
+    let dirs: Vec<_> = (0..2).map(|_| TempDir::new().unwrap()).collect();
+    ask(&a, &fp, &dirs[0], &store)
+        .await
+        .expect("under the limit");
+    let err = ask(&a, &fp, &dirs[1], &store).await.unwrap_err();
     match &err {
         AgentError::Server { code, .. } => assert_eq!(code, "PAIR_BUSY"),
         other => panic!("{other:?}"),
@@ -264,13 +288,18 @@ async fn a_fourth_waiting_request_is_told_the_pc_is_busy() {
 #[tokio::test]
 async fn an_agent_without_approval_is_told_so_in_words() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     if a.supports_pair_request().await {
         eprintln!("skipped: this agent supports approval");
         return;
     }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
-    let err = ask(&a, &fp, &TempDir::new().unwrap(), &store)
+    // No dialog is opened: an older agent has no local socket to open it over, and the answer under test is its refusal.
+    let dir = TempDir::new().unwrap();
+    let err = flows::request_pairing(dir.path(), &a.host, &fp, "Desktop (PC approval)", &store)
         .await
         .unwrap_err();
     let text = err.to_string();

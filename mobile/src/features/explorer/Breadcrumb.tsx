@@ -15,11 +15,16 @@ const MAX_VISIBLE_CRUMBS = 4;
 const PATH_HEIGHT = 36;
 
 /** Indices of the middle crumbs folded into the "…" crumb (index 0 and the tail always stay visible). */
-function collapsedCrumbIndices(stackLength: number, maxVisible = MAX_VISIBLE_CRUMBS): number[] {
-  if (stackLength <= maxVisible) return [];
-  const visibleTail = Math.min(Math.max(maxVisible - 1, 1), stackLength);
+function collapsedCrumbIndices(stackLength: number): number[] {
+  if (stackLength <= MAX_VISIBLE_CRUMBS) return [];
+  const visibleTail = Math.min(Math.max(MAX_VISIBLE_CRUMBS - 1, 1), stackLength);
   const firstVisibleTail = stackLength - visibleTail;
   return Array.from({ length: firstVisibleTail - 1 }, (_, i) => i + 1);
+}
+
+/** Light selection tick. Haptics are optional on a device, so a failure to play one is ignored here and never fails the caller. */
+function selectionTick(): void {
+  Haptics.selectionAsync().catch(() => {});
 }
 
 /** Returns a function that copies a path to the clipboard with a tick of haptics and a toast. */
@@ -27,7 +32,7 @@ function useCopyPath() {
   const toast = useToast();
   return async (path: string) => {
     await Clipboard.setStringAsync(path);
-    Haptics.selectionAsync().catch(() => {});
+    selectionTick();
     toast.info(t('copiedPath', { path }));
   };
 }

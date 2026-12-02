@@ -1,14 +1,15 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { statusError } from '../../core/api/agentClient';
+import { AgentApiError, ERR_CONNECTION, statusError } from '../../core/api/agentClient';
 import type { Entry } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
 import { fetchCancelNative, fetchToFileNative } from '../../core/native';
 import { offlineDeps } from '../offline/offlineDeps';
 import { keepOfflineCopy, restoreOfflineCopy } from '../offline/offlineBodies';
 import { clientForHost } from '../../services';
-import { hashKey } from '../explorer/thumbnails';
+import { hashKey } from '../../core/hash';
+import { t } from '../../i18n';
 import { previewExtension } from './previewKind';
 
 // Size caps from preview_common.dart.
@@ -18,8 +19,6 @@ export const MAX_AUDIO_PREVIEW_BYTES = 100 * 1024 * 1024;
 export const MAX_OFFICE_PREVIEW_BYTES = 30 * 1024 * 1024;
 export const MAX_EDITABLE_BYTES = 5 * 1024 * 1024;
 const PREVIEW_CACHE_MAX_BYTES = 256 * 1024 * 1024;
-/** Bottom padding for scrolling viewers so the pager's "n of m" chip never hides the last line. */
-export const PAGER_CHIP_CLEARANCE = 56;
 
 class TooLargeError extends Error {
   constructor(readonly size: number) {
@@ -34,6 +33,12 @@ function previewCacheName(hostId: string, e: Pick<Entry, 'path' | 'name' | 'modi
   return `${hashKey(`${hostId}@${e.path}@${e.modified ?? ''}@${e.size ?? ''}`)}${ext ? `.${ext}` : ''}`;
 }
 
+/** The file:// URI of this entry's finished copy in the preview cache, or null when it was never fetched. */
+export function cachedPreviewUri(hostId: string, entry: Pick<Entry, 'path' | 'name' | 'modified' | 'size'>): string | null {
+  const f = new File(cacheDir(), previewCacheName(hostId, entry));
+  return f.exists ? f.uri : null;
+}
+
 let dir: Directory | null = null;
 function cacheDir(): Directory {
   if (!dir) {
@@ -43,19 +48,24 @@ function cacheDir(): Directory {
   return dir;
 }
 
+/** Suffix the native fetch gives a download in progress; such files are not finished cache entries. */
+const PARTIAL_SUFFIX = '.part';
+export const isPartialFile = (uri: string) => uri.endsWith(PARTIAL_SUFFIX);
+
+/** Deletes the oldest cache files until the cache is under 80% of its cap; a file that cannot be deleted stays counted. */
 function evictIfNeeded(keep: string) {
-  try {
-    const files = cacheDir().list().filter((f): f is File => f instanceof File && f.uri !== keep && !f.uri.endsWith('.part'));
-    let total = files.reduce((n, f) => n + (f.size ?? 0), 0);
-    if (total <= PREVIEW_CACHE_MAX_BYTES) return;
-    files.sort((a, b) => (a.modificationTime ?? 0) - (b.modificationTime ?? 0));
-    for (const f of files) {
-      if (total <= PREVIEW_CACHE_MAX_BYTES * 0.8) break;
-      total -= f.size ?? 0;
+  const files = cacheDir().list().filter((f): f is File => f instanceof File && f.uri !== keep && !isPartialFile(f.uri));
+  let total = files.reduce((n, f) => n + (f.size ?? 0), 0);
+  if (total <= PREVIEW_CACHE_MAX_BYTES) return;
+  files.sort((a, b) => (a.modificationTime ?? 0) - (b.modificationTime ?? 0));
+  for (const f of files) {
+    if (total <= PREVIEW_CACHE_MAX_BYTES * 0.8) break;
+    try {
       f.delete();
+    } catch {
+      continue;
     }
-  } catch {
-    // best-effort housekeeping
+    total -= f.size ?? 0;
   }
 }
 
@@ -63,6 +73,11 @@ const codeOf = (e: unknown) => (typeof e === 'object' && e !== null && 'code' in
 
 /** Plain path of a file:// URI, percent-decoded, as the native module takes it. */
 export const localPath = (uri: string) => decodeURIComponent(uri.replace('file://', ''));
+
+/** A native download that could not reach a paired computer, renamed so the message says it is offline; other errors pass through. */
+export function offlineAware(e: unknown, hostId: string): unknown {
+  return codeOf(e) === ERR_CONNECTION ? new AgentApiError(0, 'CONNECTION', t('connectionLostMessage'), e, undefined, hostId) : e;
+}
 
 /**
  * Fetches a file's bytes to the preview cache through the pinned native client and returns its
@@ -87,9 +102,10 @@ export async function fetchPreviewFile(host: Host, entry: Entry, maxBytes: numbe
     r = await fetchToFileNative(id, spec.url, spec.headers, spec.pin, nativePath, 60_000, maxBytes);
   } catch (e) {
     if (codeOf(e) === 'ERR_TOO_LARGE') throw new TooLargeError(entry.size ?? maxBytes + 1);
+    if (codeOf(e) !== ERR_CONNECTION) throw e;
     // Host unreachable: a pinned folder's file opens from its encrypted offline copy.
-    if (codeOf(e) === 'ERR_CONNECTION' && (await restoreOfflineCopy(offlineDeps, host, entry, nativePath))) return file.uri;
-    throw e;
+    if (await restoreOfflineCopy(offlineDeps, host, entry, nativePath)) return file.uri;
+    throw offlineAware(e, host.id);
   }
   if (r.status < 200 || r.status >= 300) throw statusError(r.status);
   evictIfNeeded(file.uri);

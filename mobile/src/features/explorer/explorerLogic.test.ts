@@ -36,6 +36,7 @@ describe('paths (POSIX and Windows)', () => {
   it('buildPathStack and within-root stacks', () => {
     expect(buildPathStack('/home/x/Storage')).toEqual(['/', '/home', '/home/x', '/home/x/Storage']);
     expect(buildPathStack('C:\\a\\b')).toEqual(['C:\\', 'C:\\a', 'C:\\a\\b']);
+    expect(buildPathStack('\\\\host\\share\\a\\b')).toEqual(['\\\\host\\share\\', '\\\\host\\share\\a', '\\\\host\\share\\a\\b']);
     expect(buildPathStackWithinRoot('/home/x', '/home/x/a/b')).toEqual(['/home/x', '/home/x/a', '/home/x/a/b']);
     expect(buildPathStackWithinRoot('/home/x', '/etc/passwd')).toEqual(['/home/x']);
     expect(buildPathStackWithinRoot('C:\\Users', 'c:\\users\\me')).toEqual(['C:\\Users', 'c:\\users\\me']);

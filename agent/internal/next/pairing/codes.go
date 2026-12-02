@@ -4,23 +4,27 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"time"
 
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/audit"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/store"
 )
 
-// QRPayload is the JSON the QR code carries for the phone: where to connect,
-// the certificate fingerprint to pin and the one-time code.
+// QRPayload is the JSON the phone reads from the QR code: the address to
+// connect to, the certificate fingerprint to pin and the one-time code.
 type QRPayload struct {
 	Address          string `json:"address"`
 	TailscaleAddress string `json:"tailscaleAddress,omitempty"`
 	CertFingerprint  string `json:"certFingerprint"`
 	PairingCode      string `json:"pairingCode"`
+	// Username is the suggested owner account name, empty for other codes.
+	Username string `json:"username,omitempty"`
 }
 
-// MintedCode is a freshly minted one-time code. ExpiresInSeconds is the TTL
-// actually applied (after the default and the cap), never the requested one.
+// MintedCode is a freshly minted one-time code; ExpiresInSeconds is the
+// lifetime applied to it, in seconds.
 type MintedCode struct {
 	Code             string
 	ExpiresInSeconds int64
@@ -28,7 +32,7 @@ type MintedCode struct {
 	QR               QRPayload
 }
 
-// Mint makes an ordinary single-use code: it pairs a device, browse-only.
+// Mint makes a single-use code that pairs a device with browse-only access.
 func (s *Service) Mint(ttl time.Duration) (MintedCode, error) {
 	return s.mint(ttl, store.PairingCode{})
 }
@@ -38,9 +42,19 @@ func (s *Service) MintOwner(ttl time.Duration) (MintedCode, error) {
 	return s.mint(ttl, store.PairingCode{CanRegister: true})
 }
 
-// MintGuest makes a single-use code whose device is read-only and jailed to
-// jailRoot. An empty jailRoot is refused: a guest code must never be wider
-// than asked for. The caller has validated jailRoot against the allowed roots.
+// RevokeCode deletes a stored, unspent code and reports whether it was there.
+func (s *Service) RevokeCode(code string) (bool, error) {
+	return s.o.Store.DeletePairingCode(hashCode(code))
+}
+
+// CodeLive reports whether code is stored, unspent and not yet expired.
+func (s *Service) CodeLive(code string) bool {
+	_, err := s.o.Store.PeekPairingCode(hashCode(code), s.unixNow())
+	return err == nil
+}
+
+// MintGuest makes a single-use read-only code whose device is jailed to
+// jailRoot; an empty jailRoot is refused.
 func (s *Service) MintGuest(ttl time.Duration, jailRoot string) (MintedCode, error) {
 	if jailRoot == "" {
 		return MintedCode{}, badRequest("guest pairing codes require a jailRoot")
@@ -59,8 +73,8 @@ func clampTTL(ttl time.Duration) time.Duration {
 	return ttl
 }
 
-// randomCode draws CodeLength characters from the alphabet. The alphabet has
-// 32 letters, a divisor of 256, so masking one random byte is unbiased.
+// randomCode draws CodeLength characters from the 32-letter alphabet, one
+// masked random byte per character.
 func (s *Service) randomCode() (string, error) {
 	b, err := s.randomBytes(CodeLength)
 	if err != nil {
@@ -73,8 +87,8 @@ func (s *Service) randomCode() (string, error) {
 	return string(b), nil
 }
 
-// mint stores a new code (as a hash) with the given limits. A hash collision
-// with a live code is retried with a new code.
+// mint stores a new code, as a hash, with the given limits; a hash collision
+// with a live code draws a new one.
 func (s *Service) mint(ttl time.Duration, tmpl store.PairingCode) (MintedCode, error) {
 	ttl = clampTTL(ttl)
 	now := s.o.Now()
@@ -107,10 +121,8 @@ type GenerateRequest struct {
 	JailRoot   string `json:"jailRoot"`
 }
 
-// ParseGenerateRequest reads the optional body. An empty body means the
-// defaults; a body that is too large or does not decode is a BAD_REQUEST, so a
-// request for a jailed guest code that is malformed can never fall back to an
-// ordinary, unrestricted code.
+// ParseGenerateRequest reads the optional body: an empty body gives the
+// defaults, and a body that is too large or malformed is a BAD_REQUEST.
 func ParseGenerateRequest(r io.Reader) (GenerateRequest, error) {
 	var req GenerateRequest
 	raw, err := io.ReadAll(io.LimitReader(r, MaxGenerateBodyBytes+1))
@@ -129,10 +141,9 @@ func ParseGenerateRequest(r io.Reader) (GenerateRequest, error) {
 	return req, nil
 }
 
-// Generate mints a code for an admin caller. validateJail checks and
-// normalises a guest jail root against the allowed roots; a guest request with
-// no validator, a refused root or an empty root is a BAD_REQUEST and mints
-// nothing.
+// Generate mints a QR secret of 128 random bits for an admin caller, one live
+// at a time and at most MaxQRTTL long. A guest request needs a validator and a
+// valid non-empty jail root; otherwise it is a BAD_REQUEST and mints nothing.
 func (s *Service) Generate(by Actor, req GenerateRequest, validateJail func(root string) (string, error)) (MintedCode, error) {
 	if !by.Admin {
 		return MintedCode{}, ErrForbidden
@@ -144,7 +155,11 @@ func (s *Service) Generate(by Actor, req GenerateRequest, validateJail func(root
 		ttl = time.Duration(req.TTLSeconds) * time.Second
 	}
 	if !req.Guest {
-		return s.Mint(ttl)
+		minted, err := s.mintQR(QRSecretBytes, ttl, store.PairingCode{})
+		if err == nil {
+			s.auditMinted(by, minted, "QR code")
+		}
+		return minted, err
 	}
 	if validateJail == nil {
 		return MintedCode{}, badRequest("guest pairing codes cannot be validated")
@@ -153,5 +168,18 @@ func (s *Service) Generate(by Actor, req GenerateRequest, validateJail func(root
 	if err != nil {
 		return MintedCode{}, badRequest(err.Error())
 	}
-	return s.MintGuest(ttl, jail)
+	if jail == "" {
+		return MintedCode{}, badRequest("guest pairing codes require a jailRoot")
+	}
+	minted, err := s.mintQR(QRSecretBytes, ttl, store.PairingCode{JailRoot: jail, ReadOnly: true})
+	if err == nil {
+		s.auditMinted(by, minted, "guest QR code")
+	}
+	return minted, err
+}
+
+// auditMinted writes the audit row for a minted code: who, the kind and its
+// lifetime, never the code, the QR payload or a folder path.
+func (s *Service) auditMinted(by Actor, m MintedCode, kind string) {
+	s.audit(audit.ActionPairingCodeMinted, by.AuditName(), "", fmt.Sprintf("%s minted by %s, valid %d s", kind, by.AuditName(), m.ExpiresInSeconds))
 }

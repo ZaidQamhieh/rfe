@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
+	"time"
 )
 
 // Fixed texts of errors the HTTP layer itself raises. None carries request data.
@@ -55,7 +58,15 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if m.Internal {
 		s.logf("api: %s: internal error: %v", r.Pattern, err)
 	}
+	if m.RetryAfter > 0 {
+		setRetryAfter(w, m.RetryAfter)
+	}
 	writeJSON(w, m.Status, ErrorBody{Code: m.Code, Message: m.Message})
+}
+
+// setRetryAfter sets Retry-After to d, rounded up to whole seconds.
+func setRetryAfter(w http.ResponseWriter, d time.Duration) {
+	w.Header().Set(headerRetryAfter, strconv.Itoa(int(math.Ceil(d.Seconds()))))
 }
 
 // decodeJSON reads the request body as one JSON value into dst. An oversized

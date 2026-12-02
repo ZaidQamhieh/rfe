@@ -11,6 +11,7 @@ import { useScheme } from '../../design/theme';
 import { Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { clientForHost } from '../../services';
+import { useHostOffline } from '../hosts/useHostStatus';
 import { destinationStart, startRelayCopy } from '../transfers/relayCopy';
 import { copyRoute, paneOrder, paneUp, relayable } from './dualLogic';
 
@@ -45,7 +46,8 @@ function usePane(initial: Host) {
       if (!next.delete(path)) next.add(path);
       return { ...s, selected: next };
     });
-  return { p, open, switchHost, toggle };
+  const clear = () => setP((s) => ({ ...s, selected: new Set() }));
+  return { p, open, switchHost, toggle, clear };
 }
 
 /** Two folders side by side, on one computer or two: pick files on one side and copy them into the folder open on the other. */
@@ -53,14 +55,19 @@ export function DualPaneScreen({ hosts }: { hosts: Host[] }) {
   const c = useScheme();
   const toast = useToast();
   const left = usePane(hosts[0]);
-  const right = usePane(hosts[1] ?? hosts[0]);
+  const rightHost = hosts[1] ?? hosts[0];
+  const right = usePane(rightHost);
   const [busy, setBusy] = useState(false);
+  const leftPc = useHostOffline(left.p.host);
+  const rightPc = useHostOffline(right.p.host);
+  // A copy needs both computers now.
+  const pcOff = leftPc.offline || rightPc.offline;
   const { switchHost: leftInit } = left;
   const { switchHost: rightInit } = right;
   useEffect(() => {
     void leftInit(hosts[0]);
-    void rightInit(hosts[1] ?? hosts[0]);
-  }, [hosts, leftInit, rightInit]);
+    void rightInit(rightHost);
+  }, [hosts, rightHost, leftInit, rightInit]);
 
   async function copy(from: ReturnType<typeof usePane>, to: ReturnType<typeof usePane>) {
     const src = from.p;
@@ -69,7 +76,7 @@ export function DualPaneScreen({ hosts }: { hosts: Host[] }) {
     if (paths.length === 0 || busy) return;
     setBusy(true);
     try {
-      if (copyRoute(src.host.id, dst.host.id) === 'same') {
+      if (copyRoute(src.host.id, dst.host.id)) {
         const r = await (await clientForHost(src.host)).copy(paths, dst.path);
         if (r.failed.length > 0) toast.error(t('dualCopyFailed', { count: r.failed.length }));
         else toast.success(t('dualCopied', { count: paths.length }));
@@ -80,7 +87,7 @@ export function DualPaneScreen({ hosts }: { hosts: Host[] }) {
       } else {
         toast.error(t('dualFoldersNeedSameComputer'));
       }
-      from.p.selected.clear();
+      from.clear();
     } catch (e) {
       toast.error(humanizeError(e));
     } finally {
@@ -88,7 +95,10 @@ export function DualPaneScreen({ hosts }: { hosts: Host[] }) {
     }
   }
 
-  const pane = (me: ReturnType<typeof usePane>, other: ReturnType<typeof usePane>, arrow: 'right' | 'left') => {
+  const pane = (side: 'left' | 'right') => {
+    const me = side === 'left' ? left : right;
+    const other = side === 'left' ? right : left;
+    const arrow = side === 'left' ? 'right' : 'left';
     const s = me.p;
     const up = paneUp(s.path, s.top);
     return (
@@ -138,7 +148,7 @@ export function DualPaneScreen({ hosts }: { hosts: Host[] }) {
           <Button
             size="s"
             label={(arrow === 'right' ? t('dualCopyRight', { count: s.selected.size }) : t('dualCopyLeft', { count: s.selected.size }))}
-            disabled={s.selected.size === 0 || busy || other.p.loading || other.p.path === ''}
+            disabled={pcOff || s.selected.size === 0 || busy || other.p.loading || other.p.path === ''}
             renderIcon={(k) => <ArrowLeft size={16} color={k} style={arrow === 'right' ? { transform: [{ rotate: '180deg' }] } : undefined} />}
             onPress={() => void copy(me, other)}
           />
@@ -149,8 +159,8 @@ export function DualPaneScreen({ hosts }: { hosts: Host[] }) {
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: c.surface }}>
-      {pane(left, right, 'right')}
-      {pane(right, left, 'left')}
+      {pane('left')}
+      {pane('right')}
     </View>
   );
 }

@@ -1,4 +1,4 @@
-import { FILE_CAPABILITIES, hasAppCapabilities, hasFileCapabilities, type AgentStatus, type Device, type FileCapability } from '../../core/api/models';
+import { FILE_CAPABILITIES, fileGrantsOf, hasAppCapabilities, hasFileCapabilities, type AgentStatus, type Device, type FileCapability } from '../../core/api/models';
 import { t } from '../../i18n';
 
 export type PermissionKey = FileCapability | 'viewApps' | 'launchApps';
@@ -31,7 +31,7 @@ const grantsOf = (granted: (c: FileCapability) => boolean) => Object.fromEntries
  */
 export function buildPermissions(status: Pick<AgentStatus, 'fileCapabilities' | 'readOnly' | 'allowSharing' | 'accessDenied'>, device: Device | undefined, probe: AppsProbe = null): PermissionRow[] {
   const grants: Partial<Record<FileCapability, boolean>> | undefined =
-    status.fileCapabilities ?? (device?.viaLogin ? grantsOf(() => true) : device && hasFileCapabilities(device) ? grantsOf((c) => device[c] === true) : undefined);
+    status.fileCapabilities ?? (device?.viaLogin ? grantsOf(() => true) : device && hasFileCapabilities(device) ? fileGrantsOf(device) : undefined);
   const rows: PermissionRow[] = FILE_CAPABILITIES.map((key): PermissionRow => {
     const granted = grants ? grants[key] === true : null;
     if (granted === true && status.accessDenied) return { key, allowed: false, note: t('trustNoFolderAccess') };

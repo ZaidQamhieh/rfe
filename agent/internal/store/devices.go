@@ -434,8 +434,13 @@ func (s *DB) DeleteDevice(id string) error {
 
 // endDevice runs a device-ending statement and drops the device's outstanding share links in the same
 // transaction, so a revoked or deleted device cannot leave a working link behind. A non-empty kind also
-// appends the device to the revocation log once the transaction has committed and changed a row.
+// appends the device to the revocation log in the same transaction when it changed a row.
 func (s *DB) endDevice(id, stmt, kind string) error {
+	lg, err := s.beginRevocationLog(kind != "")
+	if err != nil {
+		return err
+	}
+	defer lg.Rollback()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -465,16 +470,38 @@ func (s *DB) endDevice(id, stmt, kind string) error {
 			return err
 		}
 	}
+	if changed > 0 {
+		if err := lg.Append(kind, id); err != nil {
+			return fmt.Errorf("revocation log: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
+		// The line stays only when the revocation is in the database, or when that cannot be checked; a failed commit takes it back.
+		if s.deviceEndLanded(id, kind) {
+			lg.Committed()
+		}
 		return err
 	}
+	lg.Committed()
 	if accountDevice == 1 {
 		s.auditEpochBump(epoch, "device with an account revoked or removed")
 	}
-	if kind != "" && changed > 0 {
-		s.logRevocations(kind, id)
-	}
 	return nil
+}
+
+// deviceEndLanded reports whether the revoke or removal of id is in the database; an empty kind (replay) and a read error count as landed.
+func (s *DB) deviceEndLanded(id, kind string) bool {
+	if kind == "" {
+		return true
+	}
+	var n int
+	var err error
+	if kind == RevocationRemove {
+		err = s.db.QueryRow(`SELECT COUNT(*) FROM devices WHERE id=?`, id).Scan(&n)
+	} else {
+		err = s.db.QueryRow(`SELECT COUNT(*) FROM devices WHERE id=? AND revoked=0`, id).Scan(&n)
+	}
+	return err != nil || n == 0
 }
 
 // GetDeviceByID returns the device with the given id, or (nil,nil) if not found.

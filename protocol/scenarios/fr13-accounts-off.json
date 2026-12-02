@@ -1,0 +1,28 @@
+{
+  "id": "fr13-accounts-off",
+  "title": "On a fresh install the account routes are refused over HTTPS (SR-16)",
+  "requirement": "FR-13",
+  "setup": [
+    "accounts:off"
+  ],
+  "steps": [
+    {
+      "do": "call",
+      "method": "POST",
+      "path": "/login",
+      "expect": {
+        "status": 403,
+        "code": "ACCOUNTS_DISABLED"
+      }
+    },
+    {
+      "do": "call",
+      "method": "POST",
+      "path": "/register",
+      "expect": {
+        "status": 403,
+        "code": "ACCOUNTS_DISABLED"
+      }
+    }
+  ]
+}

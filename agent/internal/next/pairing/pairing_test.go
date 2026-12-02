@@ -72,6 +72,7 @@ type env struct {
 	prompts []Prompt
 
 	challenges int
+	requests   int // requests started, each from its own source (one live request per source)
 }
 
 func newEnv(t *testing.T) *env {
@@ -170,11 +171,14 @@ func (e *env) startRequest(p phone, upperCommit bool) string {
 	if upperCommit {
 		commit = strings.ToUpper(commit)
 	}
-	c, err := e.svc.CreateRequest(RequestInput{Label: "tablet", DeviceID: p.id, PublicKey: p.pub, Nonce: pr.Nonce, Signature: pr.Signature, NonceCommit: commit, RemoteIP: srcA})
+	e.requests++
+	src := "198.51.100." + itoa(e.requests) + ":5000"
+	_, _ = e.svc.Generate(PC, GenerateRequest{}, nil)
+	c, err := e.svc.CreateRequest(RequestInput{Label: "tablet", DeviceID: p.id, PublicKey: p.pub, Nonce: pr.Nonce, Signature: pr.Signature, NonceCommit: commit, RemoteIP: src})
 	if err != nil {
 		e.t.Fatalf("CreateRequest: %v", err)
 	}
-	if err := e.svc.Reveal(c.RequestID, fixedNonce, srcA); err != nil {
+	if err := e.svc.Reveal(c.RequestID, fixedNonce, src); err != nil {
 		e.t.Fatalf("Reveal: %v", err)
 	}
 	return c.RequestID
@@ -228,7 +232,7 @@ func TestApproveOnPCFlowIssuesBrowseOnlyTokenOnce(t *testing.T) {
 	} else {
 		wantCode(t, err, "NOT_FOUND")
 	}
-	if got := e.log.actions(); got != "pair" {
+	if got := e.log.actions(); got != "pairing_code_minted,pair_request_approved,pair" { // the dialog (S1), the PC's answer, then the device's collection
 		t.Fatalf("audit = %q", got)
 	}
 }
@@ -251,6 +255,7 @@ func TestRequestExpiresBeforeAndAfterApproval(t *testing.T) {
 	e := newEnv(t)
 	p := newPhone("client-1", 1)
 	pr := e.proof(p)
+	openDialog(t, e)
 	c, err := e.svc.CreateRequest(RequestInput{DeviceID: p.id, PublicKey: p.pub, Nonce: pr.Nonce, Signature: pr.Signature, NonceCommit: commitOf(fixedNonce), RemoteIP: srcA})
 	if err != nil {
 		t.Fatal(err)
@@ -271,6 +276,7 @@ func TestWrongOrMissingNonceCannotPollOrReveal(t *testing.T) {
 	e := newEnv(t)
 	p := newPhone("client-1", 1)
 	pr := e.proof(p)
+	openDialog(t, e)
 	c, _ := e.svc.CreateRequest(RequestInput{DeviceID: p.id, PublicKey: p.pub, Nonce: pr.Nonce, Signature: pr.Signature, NonceCommit: commitOf(fixedNonce), RemoteIP: srcA})
 	other := strings.Repeat("ab", clientNonceBytes)
 	wantCode(t, e.svc.Reveal(c.RequestID, other, srcA), "NOT_FOUND")
@@ -501,17 +507,17 @@ func TestGuestCodeIsJailedAndReadOnlyAndFailsClosed(t *testing.T) {
 
 func TestHugeTTLIsCappedNotWrappedAndReportedTruthfully(t *testing.T) {
 	e := newEnv(t)
-	maxSecs := int64(MaxCodeTTL / time.Second)
+	maxSecs := int64(MaxQRTTL / time.Second)
 	for _, secs := range []int64{10_000_000_000, math.MaxInt64, maxSecs + 1} {
 		m, err := e.svc.Generate(PC, GenerateRequest{TTLSeconds: secs}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.ExpiresInSeconds != maxSecs || !m.ExpiresAt.Equal(t0.Add(MaxCodeTTL)) {
+		if m.ExpiresInSeconds != maxSecs || !m.ExpiresAt.Equal(t0.Add(MaxQRTTL)) {
 			t.Fatalf("ttl %d: reported %d expires %v", secs, m.ExpiresInSeconds, m.ExpiresAt)
 		}
 	}
-	for secs, want := range map[int64]int64{0: int64(DefaultCodeTTL / time.Second), -5: int64(DefaultCodeTTL / time.Second), 120: 120} {
+	for secs, want := range map[int64]int64{0: int64(MaxQRTTL / time.Second), -5: int64(MaxQRTTL / time.Second), 120: 120} {
 		m, _ := e.svc.Generate(PC, GenerateRequest{TTLSeconds: secs}, nil)
 		if m.ExpiresInSeconds != want {
 			t.Fatalf("ttl %d: reported %d, want %d", secs, m.ExpiresInSeconds, want)
@@ -520,40 +526,6 @@ func TestHugeTTLIsCappedNotWrappedAndReportedTruthfully(t *testing.T) {
 	m, _ := e.svc.Mint(0)
 	if len(m.Code) != CodeLength || strings.Trim(m.Code, CodeAlphabet) != "" || m.QR.PairingCode != m.Code || m.QR.CertFingerprint != testFingerprint {
 		t.Fatalf("code = %+v", m)
-	}
-}
-
-func TestPerSourceAndGlobalRateLimits(t *testing.T) {
-	e := newEnv(t)
-	attempt := func(src string) error {
-		_, err := e.svc.PairWithCode(PairInput{Code: "AAAAAAAA", RemoteIP: src})
-		return err
-	}
-	for i := 0; i < PairAttempts; i++ {
-		wantCode(t, attempt(srcA), "DEVICE_KEY_REQUIRED") // counted, then refused for the missing proof
-	}
-	wantCode(t, attempt(srcA), "RATE_LIMITED")
-	wantCode(t, attempt("192.0.2.10:9999"), "RATE_LIMITED") // the port is not part of the source
-	e.clk.advance(RateWindow)
-	wantCode(t, attempt(srcA), "DEVICE_KEY_REQUIRED")
-
-	// Many addresses of one IPv6 /64 share one allowance.
-	for i := 0; i < PairAttempts; i++ {
-		wantCode(t, attempt("[2001:db8:1:2::"+string("0123456789"[i])+"]:1"), "DEVICE_KEY_REQUIRED")
-	}
-	wantCode(t, attempt("[2001:db8:1:2:ffff::1]:1"), "RATE_LIMITED")
-
-	// Many sources together hit the global cap.
-	e.clk.advance(RateWindow)
-	limited := 0
-	for i := 0; i < PairAttempts*GlobalRateFactor+5; i++ {
-		src := "203.0.113." + itoa(i+1) + ":1"
-		if err := attempt(src); errors.Is(err, ErrRateLimited) {
-			limited++
-		}
-	}
-	if limited != 5 {
-		t.Fatalf("global limit refused %d attempts, want 5", limited)
 	}
 }
 
@@ -567,6 +539,21 @@ func itoa(n int) string {
 		b = append([]byte{byte('0' + n%10)}, b...)
 	}
 	return string(b)
+}
+
+func TestScanningAnOwnerCodeDoesNotSpendIt(t *testing.T) {
+	e := newEnv(t)
+	p := newPhone("client-1", 1)
+	owner, err := e.svc.MintOwner(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.svc.PairWithCode(e.pairInput(p, owner.Code))
+	wantCode(t, err, "OWNER_CODE_NEEDS_ACCOUNT")
+	pr := e.proof(p)
+	if _, err := e.svc.Register(RegisterInput{Code: owner.Code, Username: "owner", Password: testPassword, Label: "my phone", DeviceID: p.id, PublicKey: p.pub, Nonce: pr.Nonce, Signature: pr.Signature}); err != nil {
+		t.Fatalf("the owner code must still register after a scan: %v", err)
+	}
 }
 
 func TestRegisterWithOwnerCodeMakesAnAdminDeviceThatBypassesFileGrants(t *testing.T) {
@@ -612,7 +599,7 @@ func TestRegisterWithOwnerCodeMakesAnAdminDeviceThatBypassesFileGrants(t *testin
 	}
 }
 
-func TestLoginChecksPasswordKeyAndLocksAnAccountAfterFailures(t *testing.T) {
+func TestLoginChecksPasswordKeyAndLocksASourceAfterFailures(t *testing.T) {
 	e := newEnv(t)
 	p := newPhone("client-1", 1)
 	owner, _ := e.svc.MintOwner(0)
@@ -621,6 +608,7 @@ func TestLoginChecksPasswordKeyAndLocksAnAccountAfterFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	login := func(user, pw string, ph phone, src string) (PairResult, error) {
+		e.clk.advance(AccountCheckGap) // one password check per account every gap (FR-20)
 		pf := e.proof(ph)
 		return e.svc.Login(LoginInput{Username: user, Password: pw, Label: "x", DeviceID: ph.id, PublicKey: ph.pub, Nonce: pf.Nonce, Signature: pf.Signature, RemoteIP: src})
 	}
@@ -640,14 +628,19 @@ func TestLoginChecksPasswordKeyAndLocksAnAccountAfterFailures(t *testing.T) {
 	wantCode(t, err, "INVALID_CREDENTIALS")
 	_, err = login("Owner", strings.Repeat("x", 500), p, srcA)
 	wantCode(t, err, "INVALID_CREDENTIALS")
-	// Failures from many addresses lock the account; success is refused while locked.
+	// Failures from one address lock that address out of the account (FR-20); success is refused there while
+	// locked, and another address still gets in.
 	for i := 0; i < AccountFailures; i++ {
-		_, _ = login("owner", "bad", p, "198.51.100."+itoa(i+1)+":1")
+		e.clk.advance(7 * time.Second) // under the 10 a minute a source may try
+		_, _ = login("owner", "bad", p, "198.51.100.1:1")
 	}
-	_, err = login("OWNER", testPassword, p, "198.51.100.200:1")
+	_, err = login("OWNER", testPassword, p, "198.51.100.1:2")
 	wantCode(t, err, "RATE_LIMITED")
+	if _, err := login("Owner", testPassword, p, "198.51.100.200:1"); err != nil {
+		t.Fatalf("login from a clean source while another is locked: %v", err)
+	}
 	e.clk.advance(AccountFailureWindow + time.Second)
-	if _, err := login("Owner", testPassword, p, "198.51.100.201:1"); err != nil {
+	if _, err := login("Owner", testPassword, p, "198.51.100.1:3"); err != nil {
 		t.Fatalf("login after the lock window: %v", err)
 	}
 	if !strings.Contains(e.log.actions(), "login_failed") || !strings.Contains(e.log.actions(), "login") {

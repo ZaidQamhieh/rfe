@@ -40,7 +40,7 @@ rfeModule('features', ['ui'], function () {
   };
   /* How many favorites the quick menu lists. */
   const FAV_MENU_MAX = 6;
-  A.favItems = () => (X.favs.length ? ['-', { head: 'Favorites' }].concat(X.favs.slice(0, FAV_MENU_MAX).map((f) => ({ icon: f.t === 'dir' ? 'star' : 'file', label: f.name, sub: A.hostName(f.host), onClick: () => A.openPath(f.host, f.path, f.t !== 'dir') }))) : []);
+  A.favItemsHooks.push(() => (X.favs.length ? ['-', { head: 'Favorites' }].concat(X.favs.slice(0, FAV_MENU_MAX).map((f) => ({ icon: f.t === 'dir' ? 'star' : 'file', label: f.name, sub: A.hostName(f.host), onClick: () => A.openPath(f.host, f.path, f.t !== 'dir') }))) : []));
   /* Opens a folder, or a file inside its folder with the file selected. */
   A.openPath = (host, path, select) => {
     A.go('files'); if (A.mainPane.host !== host) A.setMainHost(host);
@@ -50,7 +50,8 @@ rfeModule('features', ['ui'], function () {
   };
   const addRecent = (host, path, name) => { X.recents = X.recents.filter((r) => !(r.host === host && r.path === path)); X.recents.unshift({ host, path, name, at: E.now() }); X.recents.length = Math.min(X.recents.length, 12); persist(); };
   A.addRecent = addRecent;
-  const pd0 = A.previewDialog; A.previewDialog = (host, dir, n) => { addRecent(host, U.join(dir, n.n), n.n); return pd0(host, dir, n); };
+  /* Opening a file on a computer puts it in the recent list. */
+  A.previewDialogHooks.push((host, dir, n) => { if (host !== 'local') addRecent(host, n.path || U.join(dir, n.n), n.n); });
   /* An offline copy is a download kept in a folder of this computer; it counts as there once the transfer is done. */
   const offlineDir = () => (E.settings.downloadDir || (E.local && E.local.path) || '') + '/RFE offline';
   A.isPinned = (h, p) => X.pins.some((x) => x.host === h && x.path === p);
@@ -268,18 +269,25 @@ rfeModule('features', ['ui'], function () {
   /* No computer added: the code comes from the agent on this PC, so a phone can still be paired with it. */
   const LOCAL = { id: '', name: 'this PC', fp: '', local: true };
   const qrObj = () => { try { return JSON.parse(X.pair.qr || '{}'); } catch (e) { return {}; } };
-  const life = () => X.pair.life || 600000;
+  const life = () => X.pair.life || E.PAIR_LIFE_DEFAULT * A.T.minute;
   const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   async function newCode(silent) {
     const s = pairSrv() || LOCAL; if (!s || X.pair.busy) return; X.pair.busy = true; X.pair.err = ''; refreshPair();
+    const gen = X.pair.gen || 0;
     try {
-      const r = await E.call('generate_pairing_code', { host: s.id, ttlSeconds: (+S.pairLife || E.PAIR_LIFE_DEFAULT) * 60 });
+      const r = await E.call('generate_pairing_code', { host: s.id, ttlSeconds: Math.min(+S.pairLife || E.PAIR_LIFE_DEFAULT, E.PAIR_LIFE_MAX) * 60 });
       if (r.status !== 'ok') { X.pair.code = ''; X.pair.qr = ''; X.pair.err = 'This login cannot create pairing codes. Sign in to ' + s.name + ' with its owner account.'; }
+      else if (gen !== (X.pair.gen || 0)) { E.call('close_pairing_qr', {}).catch(fail); }
       else { X.pair.code = r.code; X.pair.qr = r.qr; X.pair.life = r.expiresInSeconds * 1000; X.pair.exp = Date.now() + X.pair.life; if (!silent) audit('New pairing code generated for ' + s.name); }
     } catch (e) { X.pair.code = ''; X.pair.qr = ''; X.pair.err = e.message; }
     X.pair.busy = false; refreshPair();
   }
   A.pairNewCode = newCode;
+  /* The pairing dialog closed (button, Escape or backdrop): the agent ends its live QR now rather than at its 5 minutes, and the card forgets the code so the next opening mints a new one. */
+  function closePairQr() {
+    X.pair.gen = (X.pair.gen || 0) + 1; X.pair.code = ''; X.pair.qr = ''; X.pair.exp = 0; refreshPair();
+    E.call('close_pairing_qr', {}).catch(fail);
+  }
   function pairInner() {
     const s = pairSrv() || (X.pair.isLocal || X.pair.wantLocal ? LOCAL : null); const p = X.pair; const ms = p.exp - Date.now(); const dead = !!p.code && ms <= 0; const q = qrObj();
     const chips = '<div class="fxchips" role="group" aria-label="Computer">' + (online().length ? online() : []).map((x) => '<button class="chip' + (s && x.id === s.id ? ' on' : '') + '" aria-pressed="' + !!(s && x.id === s.id) + '" data-fx="pair.srv|' + esc(x.id) + '">' + ic('server') + esc(x.name) + '</button>').join('') + '</div>';
@@ -290,7 +298,7 @@ rfeModule('features', ['ui'], function () {
     const addrs = [q.address && ['LAN', q.address], q.tailscaleAddress && ['Tailscale', q.tailscaleAddress]].filter(Boolean);
     return head + chips +
       '<div class="qrwrap"><div class="qrbox' + (dead ? ' dead' : '') + '" id="pairQR">' + A.qrSvg(p.qr, { px: 212, fg: '#0b1110', bg: 'var(--qr-bg)', border: 2, label: 'Pairing QR code for ' + s.name }) + (dead ? '<div class="qrx"><b>This pairing code has expired</b><button class="btn f sm" data-fx="pair.new">' + ic('refresh') + 'New code</button></div>' : '') + '</div></div>' +
-      '<div class="pcode"><span class="srOnly">Pairing code: </span><span id="pairCode">' + esc(p.code.slice(0, 4) + ' ' + p.code.slice(4)) + '</span><button class="ib sm" data-fx="pair.copycode" title="Copy code" aria-label="Copy code">' + ic('copy') + '</button></div>' +
+      '<div class="pcode"><span class="srOnly">Pairing code: </span><span id="pairCode" class="pgrid">' + (p.code.match(/.{1,4}/g) || []).map((g) => '<b class="pg">' + esc(g) + '</b>').join(' ') + '</span><button class="ib sm" data-fx="pair.copycode" title="Copy code" aria-label="Copy code">' + ic('copy') + '</button></div>' +
       '<div class="ptimer"><div class="bar"><i id="pairBar" style="width:' + Math.max(0, Math.min(100, ms / life() * 100)) + '%"></i></div><small id="pairT">' + (dead ? 'Expired' : 'Expires in ' + mmss(ms)) + '</small></div>' +
       '<details class="adtech ptech"><summary>Technical details</summary>' + (addrs.length ? addrs.map((a) => '<div class="paddr"><span>' + ic(a[0] === 'LAN' ? 'wifi' : 'globe') + '<code>' + esc(a[1]) + '</code></span></div>').join('') : '') +
       '<div class="paddr"><span class="fp">SHA-256 ' + esc(s.fp.slice(0, 23)) + '…</span></div></details>' +
@@ -304,29 +312,34 @@ rfeModule('features', ['ui'], function () {
   }, 1000);
   /* A card is shown: make sure there is a code for it. */
   A.ensureCode = (allowLocal) => { let s = pairSrv(); if (s && X.pair.isLocal) { X.pair.isLocal = false; X.pair.code = ''; } if (!s && allowLocal) { s = LOCAL; X.pair.wantLocal = true; if (!X.pair.isLocal) X.pair.code = ''; } if (s && (!X.pair.code || X.pair.exp - Date.now() <= 0) && !X.pair.busy && !X.pair.err) newCode(true); };
-  A.pairDialog = () => { A.dialog({ title: '', width: 440, cls: 'fxpd', body: '<div class="fxpair fxc flat"></div>', actions: [{ label: 'Done', kind: 'tx' }, { label: 'Manage devices', kind: 'f', icon: 'phone', cb: () => { A.go('devices'); } }], onOpen: (ctl) => { $('.fxpair', ctl.el).innerHTML = pairInner(); A.ensureCode(true); }, noFocus: true }); const h = $('.dlg.fxpd h2'); if (h) h.remove(); };
+  A.pairDialog = () => { A.dialog({ title: '', width: 440, cls: 'fxpd', body: '<div class="fxpair fxc flat"></div>', actions: [{ label: 'Done', kind: 'tx' }, { label: 'Manage devices', kind: 'f', icon: 'phone', cb: () => { A.go('devices'); } }], onOpen: (ctl) => { $('.fxpair', ctl.el).innerHTML = pairInner(); A.ensureCode(true); }, onClose: closePairQr, noFocus: true }); const h = $('.dlg.fxpd h2'); if (h) h.remove(); };
 
   /* ---------- the devices of the server and the pairing requests waiting for an answer ---------- */
   /* True while the page that shows the devices list is open: the old Devices page, or (v5 window) the Computers page with its devices section. */
-  A.devPageOpen = () => st.view === 'devices' || (st.view === 'servers' && !!A.v5on && A.v5on());
+  A.devPageOpen = () => st.view === 'devices' || st.view === 'servers';
   A.loadDevices = async () => {
-    const s = pairSrv(); if (!s || X.devBusy) return; X.devBusy = true; X.devErr = '';
+    const s = pairSrv(); if (!s || X.devBusy) return; X.devBusy = true; const failedBefore = !!X.devErr; X.devErr = '';
+    let timer;
     try {
-      const [plain, access] = await Promise.all([E.call('list_devices', { host: s.id }), E.call('device_access_all', { host: s.id }).catch(() => null)]);
+      const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('the computer did not answer in time')), A.T.devLoad); });
+      const [plain, access] = await Promise.race([Promise.all([E.call('list_devices', { host: s.id }), E.call('device_access_all', { host: s.id }).catch(() => null)]), late]);
       const acc = {}; (access || []).forEach((a) => { acc[a.id] = a; });
       X.devForbidden = !access;
       X.devices = plain.map((d) => ({ id: d.id, name: d.label || 'Device', paired: (d.created || 0) * 1000, last: (d.lastSeen || 0) * 1000, revoked: !!d.revoked, current: !!d.current, addr: d.lastAddress || '', ver: d.lastVersion || '', viaLogin: !!d.viaLogin, a: acc[d.id] || null }));
-    } catch (e) { X.devErr = 'The list could not be refreshed: ' + e.message; X.devices = []; }
-    X.devBusy = false; X.devAt = E.now(); if (A.devPageOpen()) A.pageDevices();
+    } catch (e) { X.devErr = 'The list could not be refreshed: ' + ((e && e.message) || e); X.devices = []; if (!failedBefore) A.snack(X.devErr, { error: true }); }
+    finally { clearTimeout(timer); X.devBusy = false; X.devAt = E.now(); }
+    if (A.devPageOpen()) A.pageDevices();
   };
   /* The computers whose waiting phones are listed: the online ones, or this PC's own agent when none is. */
+  /* The agent answers another computer's pairing requests with this sentence: that computer has none to show here, so it is not an error. */
+  const OTHER_PC_INBOX = 'This can only be approved or changed on that computer';
   const inboxHosts = () => { const o = online(); const l = o.length ? null : A.localPC && A.localPC.srv(); return l ? [l] : o; };
   /* A failed look at one computer keeps that computer's last requests and records why in X.inboxErr (host -> message), so the page shows the old list with a Try again button rather than a list that looks empty. */
   A.loadInbox = async () => {
     if (S.requireApproval === false) { if (X.inbox.length || (X.inboxErr && X.inboxErr.size)) { X.inbox = []; X.pending = null; X.inboxErr = new Map(); A.renderRail(); if (A.devPageOpen()) A.pageDevices(); } return; }
-    const list = []; const prev = X.inbox; const hosts = inboxHosts(); X.inboxDenied = X.inboxDenied || new Set(); X.inboxErr = X.inboxErr || new Map();
+    const list = []; const prev = X.inbox; const hosts = inboxHosts(); X.inboxDenied = X.inboxDenied || new Set(); X.inboxAdmin = X.inboxAdmin || new Set(); X.inboxErr = X.inboxErr || new Map(); const readAt = Date.now();
     const errKey0 = [...X.inboxErr].join();
-    await Promise.all(hosts.map((s) => E.call('list_pair_requests', { host: s.id }).then((r) => { X.inboxErr.delete(s.id); if (r.forbidden) X.inboxDenied.add(s.id); else X.inboxDenied.delete(s.id); for (const q of r.requests || []) list.push(Object.assign({ host: s.id }, q)); }).catch((e) => { X.inboxErr.set(s.id, (e && e.message) || String(e)); for (const q of prev) if (q.host === s.id) list.push(q); })));
+    await Promise.all(hosts.map((s) => E.call('list_pair_requests', { host: s.id }).then((r) => { X.inboxErr.delete(s.id); if (r.forbidden) { X.inboxDenied.add(s.id); X.inboxAdmin.delete(s.id); } else { X.inboxDenied.delete(s.id); X.inboxAdmin.add(s.id); } for (const q of r.requests || []) list.push(Object.assign({ host: s.id, expiresAtMs: typeof q.expiresInSeconds === 'number' ? readAt + q.expiresInSeconds * 1000 : undefined }, q)); }).catch((e) => { const msg = (e && e.message) || String(e); if (msg.startsWith(OTHER_PC_INBOX)) { X.inboxErr.delete(s.id); return; } X.inboxErr.set(s.id, msg); for (const q of prev) if (q.host === s.id) list.push(q); })));
     for (const id of [...X.inboxErr.keys()]) if (!hosts.some((s) => s.id === id)) X.inboxErr.delete(id);
     const key0 = X.inbox.map((x) => x.host + x.id).join(); X.inbox = list; X.pending = list[0] || null;
     if (list.map((x) => x.host + x.id).join() !== key0) A.renderRail();
@@ -336,7 +349,20 @@ rfeModule('features', ['ui'], function () {
     if (fresh && A.osNotify) A.osNotify('pair', fresh.label + ' wants to pair');
   };
   /* The inline notice for a failed look at the pairing requests ('' when the last look worked): what went wrong and a Try again button (`retry` is that button's markup, since each page styles buttons its own way). The list shown with it is the last good one. */
-  A.inboxErrHtml = (retry) => { const e = X.inboxErr && X.inboxErr.size ? [...X.inboxErr.values()][0] : ''; return e ? '<p class="k-note prn inberr" role="alert">' + ic('warning', { size: 14 }) + 'Pairing requests could not be refreshed: ' + esc(e) + '. The list below may be out of date. ' + retry + '</p>' : ''; };
+  A.inboxErrHtml = (retry) => {
+    const e = X.inboxErr && X.inboxErr.size ? [...X.inboxErr.values()][0] : ''; const pc = e || !A.localPC ? '' : A.localPC.err();
+    const say = e ? 'Pairing requests could not be refreshed: ' + e : pc ? 'The agent on this PC could not be read: ' + pc : '';
+    return say ? '<p class="k-note prn inberr" role="alert">' + ic('warning', { size: 14 }) + esc(say) + '. The list below may be out of date. ' + retry + '</p>' : '';
+  };
+  /* Drops the pairing requests whose time is up, by the seconds the agent said they had left when they were read, so an expired request leaves the list now and not at the next read. Returns true when it removed any. */
+  A.pruneInbox = (now) => {
+    now = now === undefined ? Date.now() : now;
+    const keep = X.inbox.filter((q) => !(typeof q.expiresAtMs === 'number' && q.expiresAtMs <= now));
+    if (keep.length === X.inbox.length) return false;
+    X.inbox = keep; X.pending = keep[0] || null; A.renderRail(); if (A.devPageOpen()) A.pageDevices();
+    return true;
+  };
+  setInterval(() => { if (!A.paused) A.pruneInbox(); }, A.T.liveTick);
   /* Whether to look for pairing requests now: not while paused or with no computer online, and not while the window is hidden unless
      desktop notifications are on (the request is then announced by the system, which is how a hidden window learns of it). */
   A.inboxPollDue = (o) => !o.paused && !!o.online && (o.visible || !!o.notify);
@@ -376,13 +402,17 @@ rfeModule('features', ['ui'], function () {
     const s = E.server(q.host);
     A.dialog({
       icon: 'phone', title: 'Accept ' + q.label + '?', width: 460,
-      body: '<p class="fxp">' + esc(q.label) + ' (' + esc(q.address || 'unknown address') + ') asked to pair with ' + esc(s ? s.name : q.host) + '. Accept only if the code matches the one shown on the device asking.</p><div class="pcode" style="margin:.625rem 0"><span>' + esc(q.matchCode) + '</span></div>' + (q.replaces ? '<div class="hint" style="margin:0">Approving replaces the paired device “' + esc(q.replaces) + '”.</div>' : '') + '<div class="hint" style="margin:.5rem 0 0">An approved device starts with browse access only. Change what it may do under Permissions.</div>',
-      enter: 'go', actions: [{ label: 'Cancel', kind: 'tx' }, { id: 'go', label: 'Accept', kind: 'f', icon: 'check', cb: () => answer(q, true) }]
+      body: '<p class="fxp">' + esc(q.label) + ' (' + esc(q.address || 'unknown address') + ') asked to pair with ' + esc(s ? s.name : q.host) + '. Type the 8-digit code that device shows.</p><div class="fld"><label for="pairin">Code shown on the device</label><input id="pairin" inputmode="numeric" maxlength="11" placeholder="1234 5678" spellcheck="false" autocomplete="off"><span class="err" id="pairine"></span></div>' + (q.replaces ? '<div class="hint" style="margin:0">Approving replaces the paired device “' + esc(q.replaces) + '”.</div>' : '') + '<div class="hint" style="margin:.5rem 0 0">An approved device starts with browse access only. Change what it may do under Permissions.</div>',
+      enter: 'go', actions: [{ label: 'Cancel', kind: 'tx' }, { id: 'go', label: 'Accept', kind: 'f', icon: 'check', cb: (c) => {
+        const code = c.el.querySelector('#pairin').value.replace(/[\s-]/g, '');
+        if (!/^\d{8}$/.test(code)) { c.el.querySelector('#pairine').textContent = 'The code is 8 digits'; return false; }
+        answer(q, true, code);
+      } }]
     });
   }
-  async function answer(q, approve) {
+  async function answer(q, approve, code) {
     try {
-      const r = await E.call('answer_pair_request', { host: q.host, id: q.id, approve });
+      const r = await E.call('answer_pair_request', { host: q.host, id: q.id, approve, code });
       if (r === 'gone') A.snack('That request already expired or was answered on the PC.');
       else { audit((approve ? 'Accepted' : 'Refused') + ' pairing request from ' + q.label); A.snack((approve ? 'Accepted ' : 'Refused ') + q.label); }
     } catch (e) { fail(e); }
@@ -391,7 +421,7 @@ rfeModule('features', ['ui'], function () {
 
   /* ---------- delegated actions ---------- */
   const H = {
-    'inbox.retry': () => A.loadInbox(), 'pair.new': () => newCode(), 'pair.link': () => { A.copy(X.pair.qr, 'Pairing data copied'); }, 'pair.copycode': () => { A.copy(X.pair.code, 'Code copied'); },
+    'inbox.retry': () => { A.loadInbox(); if (A.localPC) A.localPC.probe(true); }, 'pair.new': () => newCode(), 'pair.link': () => { A.copy(X.pair.qr, 'Pairing data copied'); }, 'pair.copycode': () => { A.copy(X.pair.code, 'Code copied'); },
     'pair.save': () => { const s = pairSrv(); let svg; try { svg = QR.svg(X.pair.qr, { px: 512, border: 4 }); } catch (e) { fail(e); return; } A.saveLocal('rfe-pairing-' + s.name.replace(/[^\w.-]+/g, '-') + '.svg', svg).then((r) => A.snack('Saved ' + r.name + ' to ' + r.dir, { action: 'Show', onAction: () => A.openPath('local', r.path, true) })).catch(fail); },
     'pair.srv': (id) => { X.pair.host = id; X.pair.code = ''; X.pair.err = ''; X.devices = []; X.devAt = 0; refreshPair(); newCode(true); A.loadDevices(); },
     'dev.approve': (i) => { const q = X.inbox[+i || 0]; if (q) approveDialog(q); },

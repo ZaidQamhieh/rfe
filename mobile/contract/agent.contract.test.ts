@@ -7,6 +7,7 @@
  * mode, an unreachable host, name conflicts and stale writes.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -38,6 +39,20 @@ async function freePort(): Promise<number> {
   });
 }
 
+/** One request to the agent's local socket, as the owner's tools make it (no token, same OS user). Resolves the status. */
+function localCall(dataDir: string, method: string, route: string, body?: unknown): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? '' : JSON.stringify(body);
+    const req = httpRequest(
+      { socketPath: path.join(dataDir, 'local', 'api.sock'), method, path: '/v1' + route,
+        headers: payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {} },
+      (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)); },
+    );
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
 async function startAgent(o: { readOnly?: boolean; seed?: (root: string) => void } = {}): Promise<Running> {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rfe-contract-'));
   const root = path.join(base, 'root');
@@ -63,6 +78,8 @@ async function startAgent(o: { readOnly?: boolean; seed?: (root: string) => void
       await new Promise((r) => setTimeout(r, 100));
     }
   }
+  // SR-16: sign-in and account routes stay off until an option is on; these tests cover those routes, so turn one on.
+  if ((await localCall(dataDir, 'PATCH', '/settings', { addCentral: true })) !== 200) throw new Error('could not turn the account option on');
   const pem = fs.readFileSync(path.join(dataDir, 'agent-cert.pem'), 'utf8');
   const pin = createHash('sha256').update(new X509Certificate(pem).raw).digest('hex');
   return { proc, address, dataDir, root, pin };
@@ -322,11 +339,17 @@ live('agent contract (read-only host)', () => {
       ['rename', () => c.rename(file, path.join(a.root, 'moved.txt'))],
     ];
     for (const [name, attempt] of attempts) expect([name, await codeOf(attempt())]).toEqual([name, '403:READ_ONLY']);
-    // Batch endpoints answer 200 and report the refusal per item.
-    const del = await c.delete([file]);
-    expect(del.failed.map((f) => f.errorCode)).toEqual(['READ_ONLY']);
-    const mv = await c.move([file], path.join(a.root, 'elsewhere'));
-    expect(mv.failed.length).toBe(1);
+    // Batch endpoints: the old agent answered 200 with a READ_ONLY result per item; agent-next refuses the whole
+    // request with 403 READ_ONLY (docs/agent-next-differences.md R1). Either way nothing is touched.
+    const refused = async (p: Promise<{ failed: { errorCode?: string }[] }>) => {
+      try {
+        return (await p).failed.map((f) => f.errorCode).join() === 'READ_ONLY' ? 'READ_ONLY' : 'ALLOWED';
+      } catch (e) {
+        return e instanceof AgentApiError && e.statusCode === 403 ? e.code : 'ERROR';
+      }
+    };
+    expect(await refused(c.delete([file]))).toBe('READ_ONLY');
+    expect(await refused(c.move([file], path.join(a.root, 'elsewhere')))).toBe('READ_ONLY');
     expect(fs.readFileSync(file, 'utf8')).toBe('x');
     expect(fs.readdirSync(a.root)).toEqual(['r.txt']);
   });
@@ -336,6 +359,8 @@ live('agent contract (approve-on-computer pairing)', () => {
   let a: Running;
   beforeAll(async () => {
     a = await startAgent();
+    // S1: a pair request is taken only while the owner's pairing dialog is open.
+    if ((await localCall(a.dataDir, 'POST', '/pairing/generate')) !== 200) throw new Error('could not open the pairing dialog');
   }, 60_000);
   afterAll(() => stop(a));
 

@@ -94,6 +94,16 @@ func fakeAgentMain() {
 		<-ch
 		logLine("term")
 		os.Exit(0)
+	case "locked":
+		// locked:N exits with ExitDataLocked on its first N starts (as an agent that finds an offline command
+		// holding the data dir lock), then exits 0.
+		logLine(version)
+		n, _ := strconv.Atoi(arg)
+		data, _ := os.ReadFile(os.Getenv(fakeLogEnv))
+		if starts := strings.Count(string(data), version+"\n"); starts <= n {
+			os.Exit(ExitDataLocked)
+		}
+		os.Exit(0)
 	case "pend":
 		logLine(version)
 		if _, err := NewStore(os.Getenv(RootEnv)).Apply(EvSetPending, arg); err != nil {
@@ -299,5 +309,83 @@ func TestRunRecoversStaleLockAndReleasesItOnExit(t *testing.T) {
 	}
 	if _, err := os.Stat(r.store.LockPath()); !os.IsNotExist(err) {
 		t.Fatalf("lock file left behind: %v", err)
+	}
+}
+
+// runFast runs the launcher with a 1 ms first retry delay so the locked-exit tests do not wait for real backoff.
+func (r *rig) runFast(signals <-chan os.Signal) (int, error) {
+	return Run(Config{Root: r.root, Env: r.env, Signals: signals, LockedRetryDelay: time.Millisecond,
+		Logf: func(f string, a ...any) { r.t.Logf(f, a...) }})
+}
+
+// TestHandoverRaceWithOfflineCommand: v1 hands over to the pending v2 with exit 75, and v2 finds the data dir
+// locked by an offline command twice before it can start. Neither locked exit may count as a failed attempt.
+func TestHandoverRaceWithOfflineCommand(t *testing.T) {
+	r := newRig(t, "v1=pend:v2,v2=locked:2", "v1", "v2")
+	r.setState(State{Current: "v1"})
+	code, err := r.runFast(nil)
+	if err != nil || code != 0 || r.started() != "v1 v2 v2 v2" {
+		t.Fatalf("code %d err %v started %q", code, err, r.started())
+	}
+	s := r.state()
+	if s.Pending != "v2" || s.Current != "v1" || s.Attempts["v2"] != 0 || s.IsBad("v2") {
+		t.Fatalf("a locked exit was counted against the version: %+v", s)
+	}
+}
+
+// TestLockedExitIsNotCountedEvenPastMaxAttempts: more locked exits than MaxAttempts never mark the version bad,
+// and do not use up the start budget either.
+func TestLockedExitIsNotCountedEvenPastMaxAttempts(t *testing.T) {
+	r := newRig(t, "v1=locked:5", "v1")
+	r.setState(State{Current: "v1"})
+	code, err := r.runFast(nil)
+	if err != nil || code != 0 || r.started() != "v1 v1 v1 v1 v1 v1" {
+		t.Fatalf("code %d err %v started %q", code, err, r.started())
+	}
+	if s := r.state(); s.IsBad("v1") || s.Attempts["v1"] != 0 {
+		t.Fatalf("state after locked exits: %+v", s)
+	}
+}
+
+// TestLockedForeverGivesUpWithTheLockedCode: a lock that is never released ends the launcher run with the locked
+// exit code (for the OS supervisor), still without marking anything bad.
+func TestLockedForeverGivesUpWithTheLockedCode(t *testing.T) {
+	r := newRig(t, "v1=exit:76,v2=exit:76", "v1", "v2")
+	r.setState(State{Current: "v1", Pending: "v2"})
+	code, err := r.runFast(nil)
+	if err != nil || code != ExitDataLocked {
+		t.Fatalf("code %d err %v, want %d", code, err, ExitDataLocked)
+	}
+	if got := strings.Count(r.started(), "v2"); got != maxLockedRetries+1 {
+		t.Fatalf("v2 was started %d times, want %d", got, maxLockedRetries+1)
+	}
+	if s := r.state(); s.Pending != "v2" || s.Attempts["v2"] != 0 || s.IsBad("v2") {
+		t.Fatalf("state: %+v", s)
+	}
+}
+
+// TestSignalDuringLockedBackoffStopsTheLauncher: a stop request while the launcher waits to retry ends the run.
+func TestSignalDuringLockedBackoffStopsTheLauncher(t *testing.T) {
+	r := newRig(t, "v1=exit:76", "v1")
+	r.setState(State{Current: "v1"})
+	sig := make(chan os.Signal, 1)
+	done := make(chan int, 1)
+	go func() {
+		code, _ := Run(Config{Root: r.root, Env: r.env, Signals: sig, LockedRetryDelay: time.Hour,
+			Logf: func(f string, a ...any) {
+				r.t.Logf(f, a...)
+				if strings.Contains(f, "starting it again") { // the child is gone: the launcher is in its backoff
+					sig <- syscall.SIGTERM
+				}
+			}})
+		done <- code
+	}()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("code %d, want 0", code)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the launcher kept waiting after a stop request")
 	}
 }

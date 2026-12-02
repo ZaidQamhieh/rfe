@@ -18,6 +18,7 @@ type counters struct {
 	publishTempFoundInDest        atomic.Int64
 	enospcWriteChunk              atomic.Int64
 	enospcPublish                 atomic.Int64
+	recordFailedAfterPublish      atomic.Int64
 }
 
 // Metrics is a point-in-time reading of the upload observability counters and gauges, as served (admin
@@ -36,6 +37,9 @@ type Metrics struct {
 	// EnospcWriteChunk and EnospcPublish count disk-full errors while writing a chunk and while publishing.
 	EnospcWriteChunk int64 `json:"enospcWriteChunk"`
 	EnospcPublish    int64 `json:"enospcPublish"`
+	// RecordFailedAfterPublish counts uploads whose file was published but whose completion could not be recorded
+	// (the client still got success).
+	RecordFailedAfterPublish int64 `json:"recordFailedAfterPublish"`
 	// OpenSessions is the number of open upload sessions when the metrics were read.
 	OpenSessions int `json:"openSessions"`
 	// OldestOpenSessionAgeSeconds is how long the least recently active open session has been idle (0 when
@@ -53,6 +57,7 @@ func (m *Manager) Metrics(now time.Time) (Metrics, error) {
 		PublishTempFoundInDest:        m.stats.publishTempFoundInDest.Load(),
 		EnospcWriteChunk:              m.stats.enospcWriteChunk.Load(),
 		EnospcPublish:                 m.stats.enospcPublish.Load(),
+		RecordFailedAfterPublish:      m.stats.recordFailedAfterPublish.Load(),
 	}
 	open, err := m.db.ListOpenTransfers()
 	if err != nil {

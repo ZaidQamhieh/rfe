@@ -1,13 +1,13 @@
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, FlatList, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, FlatList, RefreshControl, ScrollView, View } from 'react-native';
 
 import { listAllEntries } from '../../core/api/listAll';
 import { can, type Entry } from '../../core/api/models';
 import { ignoreError } from '../../core/log';
 import type { Host } from '../../core/models/host';
-import { Button, Chip, OfflineBanner, Pressable, Text, useDialogs, useToast } from '../../design/components';
+import { Button, Chip, Pressable, Text, useDialogs, useToast } from '../../design/components';
 import { ClipboardPaste, Monitor, Copy, CopyPlus, FolderInput, FolderOutput, GitCompare, Upload, Eye, EyeOff, HardDrive, Bookmark, FileUp, LayoutGrid, RefreshCw, Route, Search, SlidersHorizontal, Trash2 } from 'lucide-react-native';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
@@ -24,8 +24,10 @@ import { fetchPreviewFile } from '../preview/previewFile';
 import { isPreviewable, previewableSiblings } from '../preview/previewKind';
 import { usePreviewSession } from '../preview/session';
 import { enqueueDownloads } from '../transfers/enqueueDownloads';
+import { startFolderPoll } from './folderPoll';
 import { BrowseHeader, SelectionBar, SelectionHeader, SelectionTools, type OverflowAction, type SelectionChip } from './Bars';
 import { BatchRenameSheet } from './BatchRenameSheet';
+import { independentRenames } from './independentRenames';
 import { BreadcrumbBar } from './Breadcrumb';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { CreateMenu } from './CreateMenu';
@@ -34,7 +36,9 @@ import { RelayCopySheet } from './RelayCopySheet';
 import { DayHeader, EntryGridCell } from './EntryGridCell';
 import { EntryTile } from './EntryTile';
 import { FolderSkeleton, PreviewsOffNote, StatusBlock, type StatusAction } from './FolderStates';
+import { OfflineHostBanner } from './OfflineHostBanner';
 import { useThumbsDenied } from './Thumbnail';
+import { useHostOffline } from '../hosts/useHostStatus';
 import { thumbnails } from './thumbnails';
 import { buildGridRows, cellSize, folderSummary, formatDayLabel } from './gridLogic';
 import { MetaSheet } from './MetaSheet';
@@ -73,6 +77,8 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
   const toast = useToast();
   const dialogs = useDialogs();
   const { ex, state, view, display, hidden, hiddenCount } = useExplorer(host, rootPath);
+  // Watched here so the open folder learns the computer stopped answering without waiting for its next listing.
+  const { offline: hostOffline } = useHostOffline(host);
   const actions = useFileActions(host, ex);
   const collections = useCollections();
   const clip = useFileClipboard((s) => s.clip);
@@ -129,6 +135,9 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
     [ex, host.id],
   );
 
+  // Files added on the computer by other programs, or a revoked phone, show up without a manual refresh: the open folder is read again every few seconds while this screen is in front.
+  useFocusEffect(useCallback(() => startFolderPoll(() => ex.quietRefresh(), () => AppState.currentState === 'active'), [ex]));
+
   // Leave selection mode once the last selected item is gone (after an action or by unticking it).
   const selectedCount = state.selected.size;
   useEffect(() => {
@@ -179,18 +188,17 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
     return [...new Set(collections.bookmarks.filter((b) => b.hostId === host.id && b.tag && visible.has(b.remotePath)).map((b) => b.tag!))];
   }, [collections.bookmarks, display, host.id]);
   const byTag = filterByTag(display, activeTag, taggedPaths);
-  const entries = byTag;
 
   const openPreview = usePreviewSession((x) => x.open);
   const startPreview = useCallback(
     (e: Entry) => {
       // Swipe order follows what is on screen (sorted, visibility- and tag-filtered).
-      const sib = previewableSiblings(entries, e);
+      const sib = previewableSiblings(byTag, e);
       const onChanged = () => void ex.refresh();
       openPreview(sib.index >= 0 ? { host, entries: sib.entries, index: sib.index, onChanged } : { host, entries: [e], index: 0, onChanged });
       router.push('/preview');
     },
-    [ex, host, router, openPreview, entries],
+    [ex, host, router, openPreview, byTag],
   );
   const openEntry = useCallback(
     async (e: Entry) => {
@@ -214,19 +222,13 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
     // Fetch the folder's files in the background so they open offline (each fetch stores its encrypted copy).
     // Page through the whole folder: the screen may hold only the first page.
     void (async () => {
-      const all: Entry[] = [...ex.getState().entries];
+      let all: Entry[];
       try {
-        let cursor = ex.getState().nextCursor ?? undefined;
-        if (cursor) {
-          const client = await clientForHost(host);
-          while (cursor) {
-            const page = await client.list(path, { cursor });
-            all.push(...page.entries);
-            cursor = page.nextCursor;
-          }
-        }
-      } catch {
-        // Best effort: precache what was loaded.
+        const client = await clientForHost(host);
+        all = await listAllEntries((cursor) => client.list(path, { cursor }));
+      } catch (e) {
+        toast.error(humanizeError(e));
+        return;
       }
       await precachePinnedFolder(offlineDeps, host, all, fetchOfflineFile);
     })().catch(ignoreError('pin precache'));
@@ -248,7 +250,7 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
   function longPressEntry(e: Entry) {
     const picked = ex.getState().selected;
     // On an item that is already selected a long-press still unselects it.
-    if (picked.size > 0 && !picked.has(e.path)) ex.selectRange(entries, e.path);
+    if (picked.size > 0 && !picked.has(e.path)) ex.selectRange(byTag, e.path);
     else ex.toggleSelect(e.path);
   }
 
@@ -286,38 +288,32 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
     }
   }
 
-  const onOverflow = (a: OverflowAction) => {
-    switch (a) {
-      case 'newItem':
-        return setCreateOpen(true);
-      case 'toggleFavorite':
-        return void toggleFavorite();
-      case 'viewOptions':
-        return setViewOpen(true);
-      case 'favorites':
-        return setFavOpen(true);
-      case 'pinOffline':
-        return void togglePin();
-      case 'transfers':
-        return router.navigate('/transfers');
-      case 'trash':
-        return router.push('/trash');
-      case 'commandPalette':
-        return setPaletteOpen(true);
-      default:
-        return;
-    }
+  // One handler per overflow action: the type requires an entry for every action, so none can be dropped.
+  const overflowHandlers: Record<OverflowAction, () => void> = {
+    dual: () => router.navigate('/dual'),
+    newItem: () => setCreateOpen(true),
+    toggleFavorite: () => void toggleFavorite(),
+    viewOptions: () => setViewOpen(true),
+    favorites: () => setFavOpen(true),
+    pinOffline: () => void togglePin(),
+    transfers: () => router.navigate('/transfers'),
+    trash: () => router.push('/trash'),
+    commandPalette: () => setPaletteOpen(true),
   };
+  const onOverflow = (a: OverflowAction) => overflowHandlers[a]();
 
   const goToPath = async () => {
     const typed = await dialogs.prompt({ title: t('goToPathTitle'), placeholder: t('goToPathPlaceholder'), confirmLabel: t('goButton'), mono: true });
     const target = typed === null ? null : normalizeTypedPath(typed);
     if (target) ex.jumpTo(target);
   };
+  const refreshAll = () => { refreshFileCapabilities(); return ex.refresh(); };
+  const foldersFirst = useSettings((s) => s.state.app.foldersFirst);
+  const toggleGrid = () => void useSettings.getState().setApp('gridView', !view.gridView);
   const paletteActions: PaletteAction[] = [
     { id: 'search', label: t('searchButton'), icon: Search, run: () => router.push({ pathname: '/host/[id]/search', params: { id: host.id, path } }) },
-    { id: 'refresh', label: t('refreshTooltip'), icon: RefreshCw, run: () => { refreshFileCapabilities(); return ex.refresh(); } },
-    { id: 'grid', label: t('toggleGridList'), icon: LayoutGrid, run: () => void useSettings.getState().setApp('gridView', !view.gridView) },
+    { id: 'refresh', label: t('refreshTooltip'), icon: RefreshCw, run: () => refreshAll() },
+    { id: 'grid', label: t('toggleGridList'), icon: LayoutGrid, run: toggleGrid },
     { id: 'view', label: t('viewOptionsTitle'), icon: SlidersHorizontal, run: () => setViewOpen(true) },
     { id: 'favorites', label: t('favoritesTitle'), icon: Bookmark, run: () => setFavOpen(true) },
     { id: 'transfers', label: t('transfersMenuItem'), icon: FileUp, run: () => router.navigate('/transfers') },
@@ -332,20 +328,22 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
   const soleArchive = soleExtractableArchive(state.entries, state.selected);
   const selectedPaths = useMemo(() => [...state.selected], [state.selected]);
   const showPaste = clip !== null && clip.paths.length > 0 && clip.hostId === host.id && can(caps, 'modify');
+  // These need the computer now and are not queued, so they show grayed while it is offline.
+  const needsPcOff = hostOffline || state.offline;
 
   const pickedFiles = selectedCount === 2 ? state.entries.filter((e) => state.selected.has(e.path)) : [];
   const selectionChips: SelectionChip[] = [
     ...(selectedCount > 0 ? [{ key: 'paths', label: t('copyPathsTooltip', { count: selectedCount }), icon: Copy, onPress: () => void copySelectedPaths() }] : []),
-    ...(selectedCount > 0 && can(caps, 'modify') ? [{ key: 'dup', label: t('duplicateButton'), icon: CopyPlus, onPress: () => void actions.duplicateSelection() }] : []),
-    ...(selectedCount > 0 && can(caps, 'modify') && can(caps, 'delete') ? [{ key: 'moveTo', label: t('moveToTooltip'), icon: FolderInput, onPress: () => setPickFor('move') }] : []),
-    ...(selectedCount > 0 && can(caps, 'modify') ? [{ key: 'copyTo', label: t('copyToTooltip'), icon: FolderOutput, onPress: () => setPickFor('copy') }] : []),
-    ...(selectedCount > 0 && can(caps, 'download') && state.entries.filter((e) => state.selected.has(e.path)).every((e) => !e.isDir) ? [{ key: 'relay', label: t('relayCopyTooltip'), icon: Monitor, onPress: () => setRelayOpen(true) }] : []),
+    ...(selectedCount > 0 && can(caps, 'modify') ? [{ key: 'dup', label: t('duplicateButton'), icon: CopyPlus, disabled: needsPcOff, onPress: () => void actions.duplicateSelection() }] : []),
+    ...(selectedCount > 0 && can(caps, 'modify') && can(caps, 'delete') ? [{ key: 'moveTo', label: t('moveToTooltip'), icon: FolderInput, disabled: needsPcOff, onPress: () => setPickFor('move') }] : []),
+    ...(selectedCount > 0 && can(caps, 'modify') ? [{ key: 'copyTo', label: t('copyToTooltip'), icon: FolderOutput, disabled: needsPcOff, onPress: () => setPickFor('copy') }] : []),
+    ...(selectedCount > 0 && can(caps, 'download') && state.entries.filter((e) => state.selected.has(e.path)).every((e) => !e.isDir) ? [{ key: 'relay', label: t('relayCopyTooltip'), icon: Monitor, disabled: needsPcOff, onPress: () => setRelayOpen(true) }] : []),
     ...(pickedFiles.length === 2 && pickedFiles.every((e) => !e.isDir) ? [{ key: 'compare', label: t('compareTooltip'), icon: GitCompare, onPress: () => void actions.compareSelection() }] : []),
   ];
 
   const back = atRoot(state) ? onLeaveRoot : () => void ex.popDirectory();
   const header = multi ? (
-    <SelectionHeader count={selectedCount} bytes={selectedBytes(state.entries, state.selected)} all={entries.length > 0 && entries.every((x) => state.selected.has(x.path))} onClose={endSelection} onSelectAll={() => ex.selectAll(entries)} onClearSelection={ex.clearSelection} />
+    <SelectionHeader count={selectedCount} bytes={selectedBytes(state.entries, state.selected)} all={byTag.length > 0 && byTag.every((x) => state.selected.has(x.path))} onClose={endSelection} onSelectAll={() => ex.selectAll(byTag)} onClearSelection={ex.clearSelection} />
   ) : (
     <BrowseHeader
       title={folderLabel(path)}
@@ -355,6 +353,7 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
       isCurrentFolderPinned={pinnedHere}
       canCreate={can(caps, 'modify')}
       onSearch={() => router.push({ pathname: '/host/[id]/search', params: { id: host.id, path } })}
+      searchDisabled={hostOffline || state.offline}
       onOverflow={onOverflow}
     />
   );
@@ -364,9 +363,9 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
     <View>
       <BreadcrumbBar pathStack={state.pathStack} onNavigateTo={ex.navigateTo} onJumpTo={ex.jumpTo} rootLabel={host.label} />
       {multi ? (
-        <SelectionTools count={selectedCount} canModify={can(caps, 'modify')} extras={selectionChips} onInvertSelection={() => ex.invertSelection(entries)} onRename={() => void actions.renameOne(selectedPaths[0])} onBatchRename={() => setRenameOpen(true)} onBookmark={bookmarkSelected} onDetails={detailsOfSelected} />
-      ) : entries.length > 0 || reading ? (
-        <ToolsRow summary={folderSummary(entries, showMore)} reading={reading} sort={view.sort} gridView={view.gridView} onSort={() => setViewOpen(true)} onToggleGrid={() => void useSettings.getState().setApp('gridView', !view.gridView)} />
+        <SelectionTools count={selectedCount} canModify={can(caps, 'modify')} extras={selectionChips} onInvertSelection={() => ex.invertSelection(byTag)} onRename={() => void actions.renameOne(selectedPaths[0])} onBatchRename={() => setRenameOpen(true)} onBookmark={bookmarkSelected} onDetails={detailsOfSelected} />
+      ) : byTag.length > 0 || reading ? (
+        <ToolsRow summary={folderSummary(byTag, showMore)} reading={reading} sort={view.sort} gridView={view.gridView} onSort={() => setViewOpen(true)} onToggleGrid={toggleGrid} />
       ) : null}
     </View>
   );
@@ -380,8 +379,8 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
   // Photo grid: three equal cells per line; with a sort by date each day gets a header line.
   const cell = cellSize(width, GRID_COLUMNS, GRID_GAP);
   const gridRows = useMemo(
-    () => (view.gridView ? buildGridRows(entries, GRID_COLUMNS, { byDay: view.sort.field === 'date', label: (d) => (d ? formatDayLabel(d) : t('undatedLabel')) }) : []),
-    [entries, view.gridView, view.sort.field],
+    () => (view.gridView ? buildGridRows(byTag, GRID_COLUMNS, { byDay: view.sort.field === 'date', label: (d) => (d ? formatDayLabel(d) : t('undatedLabel')) }) : []),
+    [byTag, view.gridView, view.sort.field],
   );
 
   let body: React.ReactNode;
@@ -390,11 +389,11 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
     // The saved folder is no longer one this device may browse (the computer's allowed folders changed): retrying cannot help, so offer the list of shared folders again.
     const rootRejected = state.errorCode === 'FORBIDDEN' && atRoot(state);
     const errorActions: StatusAction[] = [
-      { label: t('retryButton'), onPress: () => { refreshFileCapabilities(); void ex.refresh(); }, icon: (k) => <RefreshCw size={20} color={k} /> },
+      { label: t('retryButton'), onPress: () => void refreshAll(), icon: (k) => <RefreshCw size={20} color={k} /> },
       ...(rootRejected ? [{ label: t('chooseAnotherFolder'), onPress: () => { const cur = useActiveHost.getState().active; if (cur) useActiveHost.getState().setActive({ ...cur, rootPath: undefined, initialPath: undefined }); } }] : []),
     ];
     body = <StatusBlock emoji="desktop_computer" off title={t('folderErrorTitle')} hint={state.error} actions={errorActions} />;
-  } else if (entries.length === 0 && state.entries.length > 0) {
+  } else if (byTag.length === 0 && state.entries.length > 0) {
     // Everything is hidden by a tag or kind filter: say so and offer the way back.
     body = (
       <View>
@@ -402,7 +401,7 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
         <StatusBlock title={t('noMatchesMessage')} hint={t('noMatchesHint')} actions={[{ label: t('showAllButton'), onPress: () => { setTagFilter(null); } }]} />
       </View>
     );
-  } else if (entries.length === 0) {
+  } else if (byTag.length === 0) {
     const emptyActions: StatusAction[] = [
       ...(can(caps, 'upload') ? [{ label: t('sendFilesHere'), onPress: () => void actions.upload(), icon: (k: string) => <Upload size={20} color={k} /> }] : []),
       ...(can(caps, 'modify') ? [{ label: t('newFolderButton'), onPress: () => void actions.createNamed(true) }] : []),
@@ -432,7 +431,7 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
     const common = {
       onEndReached: () => showMore && void ex.loadMore(),
       onEndReachedThreshold: 0.6,
-      refreshControl: <RefreshControl refreshing={state.loading} onRefresh={() => { refreshFileCapabilities(); thumbnails.forgetDenied(host.id); void ex.refresh(); }} />,
+      refreshControl: <RefreshControl refreshing={state.loading} onRefresh={() => { thumbnails.forgetDenied(host.id); void refreshAll(); }} />,
       ListFooterComponent: footer,
       ListHeaderComponent: (
         <View>
@@ -465,7 +464,7 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
       <FlatList
         key="list"
         {...common}
-        data={entries}
+        data={byTag}
         keyExtractor={(e: Entry) => e.path}
         contentContainerStyle={{ paddingBottom: INSET }}
         renderItem={({ item }) => (
@@ -480,17 +479,17 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {header}
-      {state.offline && <OfflineBanner text={t('offlineBannerText')} />}
+      {(state.offline || (hostOffline && !state.loading && !state.error)) && <OfflineHostBanner host={host} cachedAt={state.listedAt} />}
       {pathAndTools}
       {showPaste && !multi && (
         <View style={{ flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Spacing.md2, paddingVertical: 6 }}>
-          <Button label={t('pasteNItems', { count: clip!.paths.length })} renderIcon={(c) => <ClipboardPaste size={16} color={c} />} kind="tonal" size="s" onPress={() => void actions.paste()} />
+          <Button label={t('pasteNItems', { count: clip!.paths.length })} renderIcon={(c) => <ClipboardPaste size={16} color={c} />} kind="tonal" size="s" disabled={needsPcOff} onPress={() => void actions.paste()} />
           <Button label={t('dismissButton')} kind="neutral" size="s" onPress={() => useFileClipboard.getState().clear()} />
         </View>
       )}
       <View style={{ flex: 1 }}>{body}</View>
       {multi && (
-        <SelectionBar count={state.selected.size} onCut={actions.cutSelection} onCopy={actions.copySelection} onCompress={actions.compressSelected} onExtract={soleArchive ? () => void actions.extractArchive(soleArchive) : undefined} onDownload={downloadSelected} onDelete={actions.confirmDelete} caps={caps} />
+        <SelectionBar count={state.selected.size} onCut={actions.cutSelection} onCopy={actions.copySelection} onCompress={actions.compressSelected} onExtract={soleArchive ? () => void actions.extractArchive(soleArchive) : undefined} onDownload={downloadSelected} onDelete={actions.confirmDelete} caps={caps} offline={needsPcOff} />
       )}
       <CreateMenu
         visible={createOpen}
@@ -500,13 +499,15 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
         onUpload={can(caps, 'upload') ? () => void actions.upload() : undefined}
         onPaste={showPaste ? () => void actions.paste() : undefined}
         pasteLabel={showPaste ? t('pasteNItems', { count: clip!.paths.length }) : undefined}
+        pasteDisabled={needsPcOff}
         canModify={can(caps, 'modify')}
       />
-      <ViewOptionsSheet visible={viewOpen} onClose={() => setViewOpen(false)} gridView={view.gridView} density={view.density} sort={view.sort} showHidden={state.showHidden} hiddenCount={hiddenCount} onToggleShowHidden={ex.toggleShowHidden} />
+      <ViewOptionsSheet visible={viewOpen} onClose={() => setViewOpen(false)} gridView={view.gridView} density={view.density} foldersFirst={foldersFirst} sort={view.sort} showHidden={state.showHidden} hiddenCount={hiddenCount} onToggleShowHidden={ex.toggleShowHidden} />
       <CommandPalette visible={paletteOpen} actions={paletteActions} onClose={() => setPaletteOpen(false)} />
       <BatchRenameSheet
         visible={renameOpen}
         names={selectedPaths.map(basenameOf)}
+        blocked={(newNames) => (needsPcOff && !independentRenames(state.entries, selectedPaths, newNames) ? t('offlineReason') : null)}
         onClose={() => setRenameOpen(false)}
         onApply={(newNames) => {
           setRenameOpen(false);
@@ -518,6 +519,7 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
           visible
           host={host}
           originPath={path}
+          startPath={path}
           title={pickFor === 'move' ? t('moveToTitle') : t('copyToTitle')}
           confirmLabel={pickFor === 'move' ? t('moveToTooltip') : t('copyToTooltip')}
           onPick={(dir) => {
@@ -531,7 +533,7 @@ export function ExplorerScreen({ host, rootPath, initialPath, onLeaveRoot }: { h
       {relayOpen && <RelayCopySheet source={host} paths={selectedPaths} onDone={() => { setRelayOpen(false); endSelection(); }} onClose={() => setRelayOpen(false)} />}
       {peekEntry && <PeekSheet host={host} entry={peekEntry} onClose={() => setPeekEntry(null)} />}
       {metaEntry && <MetaSheet visible host={host} entry={metaEntry} onClose={() => setMetaEntry(null)} onChanged={() => void ex.refresh()} onPreview={startPreview} />}
-      <FavoritesSheet visible={favOpen} onClose={() => setFavOpen(false)} host={host} state={state} onOpen={ex.jumpTo} />
+      <FavoritesSheet visible={favOpen} onClose={() => setFavOpen(false)} host={host} path={path} onOpen={ex.jumpTo} />
     </View>
   );
 }

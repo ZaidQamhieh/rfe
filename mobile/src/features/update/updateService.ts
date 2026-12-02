@@ -10,6 +10,18 @@ const PROGRESS_INTERVAL_MS = 300;
 
 /** Fetches the newest published release; null when it is not newer than this build. Throws when the check itself fails. */
 export async function checkForUpdate(): Promise<AppRelease | null> {
+  try {
+    return await checkOnce();
+  } catch (e) {
+    // A release published between the two fetches pairs one manifest with another's signature: look once more.
+    if (e instanceof Error && e.message === SIGNATURE_ERROR) return checkOnce();
+    throw e;
+  }
+}
+
+const SIGNATURE_ERROR = 'The update manifest is not signed by the project';
+
+async function checkOnce(): Promise<AppRelease | null> {
   const res = await fetch(LATEST_MANIFEST_URL, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = await res.text();
@@ -17,7 +29,7 @@ export async function checkForUpdate(): Promise<AppRelease | null> {
   if (text === '') return null;
   // The manifest is trusted only with the project's signature over its exact bytes (audit F-106).
   const sigRes = await fetch(LATEST_SIGNATURE_URL);
-  if (!sigRes.ok || !manifestSignatureOk(body, await sigRes.text())) throw new Error('The update manifest is not signed by the project');
+  if (!sigRes.ok || !manifestSignatureOk(body, await sigRes.text())) throw new Error(SIGNATURE_ERROR);
   const release = parseRelease(JSON.parse(text));
   return isUpdateAvailable(await appBuild(), release) ? release : null;
 }
@@ -41,13 +53,13 @@ const apkFile = (code: number) => {
 const nativePath = (f: File) => decodeURIComponent(f.uri.replace('file://', ''));
 
 async function verified(release: AppRelease, file: File): Promise<boolean> {
-  if (!file.exists || (release.size > 0 && file.size !== release.size)) return false;
+  if (!file.exists || file.size !== release.size) return false;
   return (await sha256File(nativePath(file))).toLowerCase() === release.sha256;
 }
 
 /** True when a complete, verified copy of this release is already on disk. */
 export async function isApkReady(release: AppRelease): Promise<boolean> {
-  return release.size > 0 && (await verified(release, apkFile(release.versionCode)));
+  return verified(release, apkFile(release.versionCode));
 }
 
 /** A running download and everyone listening to its progress (the caller that started it and any that joined). */
@@ -72,19 +84,13 @@ export function downloadUpdate(release: AppRelease, onProgress?: (pct: number) =
     if (await verified(release, file)) return;
     const id = `update${release.versionCode}`;
     let offset = file.exists ? file.size : 0;
-    if (release.size > 0 && offset > release.size) {
+    if (offset > release.size) {
       file.delete();
       offset = 0;
     }
     const timer = setInterval(() => file.exists && report(percent(file.size, release.size)), PROGRESS_INTERVAL_MS);
     try {
-      try {
-        await publicDownload(id, release.url ?? '', nativePath(file), offset);
-      } catch (e) {
-        // The server ignored the resume: the partial file was removed, so start over from the beginning.
-        if ((e as { code?: string }).code !== 'ERR_RANGE') throw e;
-        await publicDownload(id, release.url ?? '', nativePath(file), 0);
-      }
+      await publicDownload(id, release.url, nativePath(file), offset);
     } finally {
       clearInterval(timer);
     }

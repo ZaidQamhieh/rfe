@@ -9,9 +9,12 @@ type ActiveHost = { host: Host; health: Health | null; rootPath?: string; initia
 type State = {
   active: ActiveHost | null;
   setActive(a: ActiveHost | null): void;
+  /** Clears the active host when it is the computer with this id. */
+  clearActiveIfHost(hostId: string): void;
 };
 
 export const useActiveHost = create<State>((set) => ({
   active: null,
   setActive: (active) => set({ active }),
+  clearActiveIfHost: (hostId) => set((s) => (s.active?.host.id === hostId ? { active: null } : s)),
 }));

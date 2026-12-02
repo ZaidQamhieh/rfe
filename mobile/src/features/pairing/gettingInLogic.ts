@@ -1,14 +1,21 @@
+import { AgentApiError } from '../../core/api/agentClient';
 import { isUnsupportedByAgent } from '../../core/api/compat';
+import { CertPinMismatch } from '../../core/api/pin';
 import { PairExpired, PairRejected } from './pairingService';
 
 /** Why a pairing request ended without a new computer, in the words the screen needs (not the technical error). */
-export type PairProblem = 'declined' | 'expired' | 'tooOld' | 'failed';
+export type PairProblem = 'declined' | 'expired' | 'closed' | 'tooOld' | 'identity' | 'failed';
 
-/** Sorts the error from a pairing request into one of four plain outcomes; anything unknown is `failed`. */
+/** The computer's error code for a pair request made while nobody has started adding a device on it. */
+const PAIRING_CLOSED = 'PAIRING_CLOSED';
+
+/** Sorts the error from a pairing request into one of five plain outcomes; anything unknown is `failed`. */
 export function pairProblem(e: unknown): PairProblem {
   if (e instanceof PairRejected) return 'declined';
   if (e instanceof PairExpired) return 'expired';
+  if (e instanceof AgentApiError && e.code === PAIRING_CLOSED) return 'closed';
   if (isUnsupportedByAgent(e)) return 'tooOld';
+  if (e instanceof CertPinMismatch) return 'identity';
   return 'failed';
 }
 

@@ -15,7 +15,7 @@ mkdir -p "$E2E_RUN/bin"
 echo "run dir: $E2E_RUN"
 
 if [ -z "${E2E_AGENT:-}" ]; then
-	(cd "$REPO/agent" && go build -o "$E2E_RUN/bin/agent" ./cmd/agent) || { echo "agent build failed (env)"; exit 3; }
+	(cd "$REPO/agent" && go build -o "$E2E_RUN/bin/agent" ./cmd/agent-next) || { echo "agent build failed (env)"; exit 3; }
 	E2E_AGENT=$E2E_RUN/bin/agent
 fi
 (cd "$HERE/client" && go build -o "$E2E_RUN/bin/client" .) || { echo "client build failed (env)"; exit 3; }

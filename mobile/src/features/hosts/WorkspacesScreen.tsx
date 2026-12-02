@@ -11,10 +11,11 @@ import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
 import { hostStore } from '../../services';
 import { useActiveHost } from '../../state/activeHost';
-import { EmptyPairPrompt } from './EmptyPairPrompt';
+import { EmptyPairPrompt, PAIR_ROUTE } from './EmptyPairPrompt';
 import { OverflowSheet, type OverflowItem } from './OverflowSheet';
 import { WorkspaceRow } from './WorkspaceRow';
 import { activateHost, useWorkspaces, wakeHost } from './useWorkspaces';
+import { HOST_ROUTES } from './computerMenuLogic';
 import { Spacing } from '../../design/tokens';
 
 /** Workspaces: every paired computer, the selected one first. Selecting makes it the computer Home, Files, Apps and Activity use. */
@@ -32,7 +33,7 @@ export function WorkspacesScreen() {
     if (host.id !== selected?.id) activateHost(host);
     router.dismissTo('/');
   };
-  const hostRoute = (host: Host, pathname: string) => router.push({ pathname, params: { id: host.id } } as never);
+  const hostRoute = (host: Host, pathname: typeof HOST_ROUTES.settings | typeof HOST_ROUTES.connect) => router.push({ pathname, params: { id: host.id } });
 
   const rename = async (host: Host) => {
     const label = await dialogs.prompt({
@@ -60,9 +61,10 @@ export function WorkspacesScreen() {
       allowEmpty: true,
     });
     if (note === null || note === (host.note ?? '')) return;
+    const next = note === '' ? undefined : note;
     const { note: _old, ...rest } = host;
-    const updated: Host = note === '' ? rest : { ...rest, note };
-    await hostStore.patchHost(host.id, { note: note === '' ? undefined : note });
+    const updated: Host = next === undefined ? rest : { ...rest, note: next };
+    await hostStore.patchHost(host.id, { note: next });
     const active = useActiveHost.getState().active;
     if (active?.host.id === host.id) useActiveHost.getState().setActive({ ...active, host: updated });
     await reload();
@@ -71,15 +73,14 @@ export function WorkspacesScreen() {
     const ok = await dialogs.confirm({ title: t('forgetComputerTitle'), description: t('forgetComputerConfirm', { hostLabel: host.label }), confirmLabel: t('forgetButton'), cancelLabel: t('cancelButton'), destructive: true });
     if (!ok) return;
     await hostStore.removeHost(host.id);
-    if (useActiveHost.getState().active?.host.id === host.id) useActiveHost.getState().setActive(null);
+    useActiveHost.getState().clearActiveIfHost(host.id);
     await reload();
   };
-  const wake = (host: Host) => wakeHost(host, toast);
 
   const rowItems = (host: Host): OverflowItem[] => [
-    { key: 'settings', label: t('settingsMenuItem'), icon: SlidersHorizontal, onPress: () => hostRoute(host, '/host/[id]/settings') },
-    { key: 'connection', label: t('aboutComputerConnection'), icon: Plug, onPress: () => hostRoute(host, '/host/[id]/connect') },
-    ...(host.macAddress ? [{ key: 'wol', label: t('aboutComputerWake'), icon: Zap, onPress: () => void wake(host) }] : []),
+    { key: 'settings', label: t('settingsMenuItem'), icon: SlidersHorizontal, onPress: () => hostRoute(host, HOST_ROUTES.settings) },
+    { key: 'connection', label: t('aboutComputerConnection'), icon: Plug, onPress: () => hostRoute(host, HOST_ROUTES.connect) },
+    ...(host.macAddress ? [{ key: 'wol', label: t('aboutComputerWake'), icon: Zap, onPress: () => void wakeHost(host, toast) }] : []),
     { key: 'rename', label: t('renameButton'), icon: Pencil, onPress: () => void rename(host) },
     { key: 'note', label: host.note ? t('editNoteMenuItem') : t('addNoteMenuItem'), icon: StickyNote, onPress: () => void editNote(host) },
     { key: 'forget', label: t('forgetComputerMenuItem'), icon: Trash2, destructive: true, onPress: () => void forget(host) },
@@ -131,7 +132,7 @@ export function WorkspacesScreen() {
       <View style={{ flex: 1 }}>{body}</View>
       {hosts && hosts.length > 0 && (
         <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.md2, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderTopColor: c.rule, backgroundColor: c.surface }}>
-          <Button kind="tonal" label={t('switcherAdd')} renderIcon={(k) => <Plus size={20} color={k} />} onPress={() => router.push('/pair')} />
+          <Button kind="tonal" label={t('switcherAdd')} renderIcon={(k) => <Plus size={20} color={k} />} onPress={() => router.push(PAIR_ROUTE)} />
         </View>
       )}
       <OverflowSheet visible={rowMenu !== null} title={rowMenu?.label} items={rowMenu ? rowItems(rowMenu) : []} onClose={() => setRowMenu(null)} />
@@ -139,7 +140,7 @@ export function WorkspacesScreen() {
         visible={pageMenu}
         onClose={() => setPageMenu(false)}
         items={[
-          { key: 'add', label: t('addComputerButton'), icon: Plus, onPress: () => router.push('/pair') },
+          { key: 'add', label: t('addComputerButton'), icon: Plus, onPress: () => router.push(PAIR_ROUTE) },
         ]}
       />
     </View>

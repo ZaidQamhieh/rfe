@@ -77,6 +77,13 @@ describe('Row, Chip and Checkbox', () => {
     expect(t.root.findAll((n) => n.props.accessibilityState?.selected === true).length).toBeGreaterThan(0);
   });
 
+  it('does not wrap a row that has its own button, but no press of its own, in a disabled button', async () => {
+    const t = await render(<Row title="office-pc" subtitle="RFE is running" trailing={<Chip label="Connect" onPress={() => {}} />} />);
+    // Counts, not the nodes: printing a failed match of whole render nodes runs the test process out of memory.
+    expect(t.root.findAll((n) => n.props.disabled === true || n.props.accessibilityState?.disabled === true).length).toBe(0);
+    expect(t.root.findAll((n) => n.props.accessibilityLabel === 'office-pc').length).toBe(0);
+  });
+
   it('reports chip selection and checkbox state to accessibility', async () => {
     const chip = await render(<Chip label="Photos" selected />);
     expect(chip.root.findAll((n) => n.props.accessibilityState?.selected === true).length).toBeGreaterThan(0);

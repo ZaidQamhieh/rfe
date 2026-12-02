@@ -3,12 +3,16 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
+	"github.com/ZaidQamhieh/rfe/agent/internal/localapi"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/authz"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/minclient"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/pairing"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/store"
 )
@@ -17,6 +21,7 @@ import (
 const (
 	headerAuthorization = "Authorization"
 	headerClientVersion = "X-RFE-Client-Version"
+	headerClientAPI     = "X-RFE-Client-Api"
 	headerCacheControl  = "Cache-Control"
 	headerContentType   = "Content-Type"
 	headerRetryAfter    = "Retry-After"
@@ -39,18 +44,17 @@ var probeMethods = []string{
 	http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete,
 }
 
-// call is what the guard learned about an authenticated request. It travels in
-// the request context.
+// call holds what authentication learned about a request, kept in its context.
 type call struct {
 	principal authz.Principal
-	device    *store.Device
+	device    *store.Device // nil for the local owner
 	policy    authz.Policy
+	local     *localapi.Peer // set when the request came over the local socket
 }
 
 type callKey struct{}
 
-// PrincipalFrom returns the authenticated caller the middleware put in ctx. It
-// reports false on a route that needs no credential.
+// PrincipalFrom returns the authenticated caller stored in ctx, and false when there is none.
 func PrincipalFrom(ctx context.Context) (authz.Principal, bool) {
 	c, ok := ctx.Value(callKey{}).(*call)
 	if !ok {
@@ -59,9 +63,7 @@ func PrincipalFrom(ctx context.Context) (authz.Principal, bool) {
 	return c.principal, true
 }
 
-// callOf returns the call of a request that passed the guard of a device or
-// admin route. A handler of such a route always has one; a missing call is an
-// internal error (the table and the handler disagree), never a free pass.
+// callOf returns the call recorded on r, or an error when r has none.
 func callOf(r *http.Request) (*call, error) {
 	c, ok := r.Context().Value(callKey{}).(*call)
 	if !ok {
@@ -70,8 +72,7 @@ func callOf(r *http.Request) (*call, error) {
 	return c, nil
 }
 
-// statusWriter records whether and how a response was started, so recovery
-// knows if it may still send an error and the log can show the status.
+// statusWriter wraps a ResponseWriter and records the status sent and whether the response has started.
 type statusWriter struct {
 	http.ResponseWriter
 	status int
@@ -93,12 +94,10 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// Unwrap lets http.ResponseController reach the real writer.
+// Unwrap returns the wrapped ResponseWriter.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// ServeHTTP is the outermost layer: it recovers panics, sets the headers every
-// answer carries, bounds the body, sends unknown routes to the contract error
-// body and hands everything else to the router.
+// ServeHTTP recovers panics, sets the common response headers, bounds the request body, answers unknown routes with the error body and passes other requests to the router.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	sw := &statusWriter{ResponseWriter: w}
 	start := s.clock.Now()
@@ -129,8 +128,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(sw, r)
 }
 
-// unmatched answers a request no route took: 405 with an Allow header when the
-// path exists under another method, otherwise 404, both in the contract body.
+// unmatched answers a request that no route matched: 405 with an Allow header when the path exists under another method, otherwise 404.
 func (s *Server) unmatched(w http.ResponseWriter, r *http.Request) {
 	var allowed []string
 	for _, m := range probeMethods {
@@ -148,8 +146,7 @@ func (s *Server) unmatched(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusMethodNotAllowed, ErrorBody{Code: CodeBadRequest, Message: msgBadMethod})
 }
 
-// route wraps a handler for one table row: the guard runs first (token, tier,
-// grants, read-only), then the handler, and any error goes through Map.
+// route wraps a handler for one route: it runs the guard, then the handler, and converts any error to a response.
 func (s *Server) route(rt Route, h handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, err := s.guard(rt, r)
@@ -165,11 +162,17 @@ func (s *Server) route(rt Route, h handlerFunc) http.Handler {
 	})
 }
 
-// guard authenticates and authorizes a request for its route. A public route
-// passes untouched. Otherwise the bearer token must name a live device, the
-// admin tier needs an admin device, and authz.Decide must allow the route's
-// action. On success the returned context carries the caller.
+// guard authenticates and authorizes a request for a route and returns a context that carries the caller. Public routes pass unchanged; others need a live device, an admin device for admin routes, and an allowed action.
 func (s *Server) guard(rt Route, r *http.Request) (context.Context, error) {
+	if peer, ok := localapi.PeerFrom(r.Context()); ok {
+		return s.guardLocal(rt, r, peer)
+	}
+	if socketOnlyRoutes[routeKey(rt.Method, rt.Pattern)] {
+		return nil, &apiError{kind: ErrNotFound, msg: msgNoRoute}
+	}
+	if err := s.checkAccountGate(rt); err != nil {
+		return nil, err
+	}
 	if rt.Tier == TierPublic {
 		return r.Context(), nil
 	}
@@ -183,16 +186,11 @@ func (s *Server) guard(rt Route, r *http.Request) (context.Context, error) {
 		device:    dev,
 		policy:    authz.Policy{ReadOnly: set.ReadOnly, Roots: set.Roots},
 	}
-	target := authz.Target{DeviceID: r.PathValue("id")}
-	if rt.Tier == TierAdmin {
-		if d := authz.Decide(c.principal, authz.ActionAdmin, target, c.policy); !d.Allowed {
-			return nil, d.Err
-		}
+	if err := s.checkClientAPI(rt, r); err != nil {
+		return nil, err
 	}
-	if !rt.HandlerDecides() {
-		if d := authz.Decide(c.principal, rt.Action, target, c.policy); !d.Allowed {
-			return nil, d.Err
-		}
+	if err := s.authorize(rt, r, c); err != nil {
+		return nil, err
 	}
 	host := remoteHost(r)
 	if err := s.cfg.Pairing.Touch(dev.ID, host, r.Header.Get(headerClientVersion)); err != nil {
@@ -201,9 +199,53 @@ func (s *Server) guard(rt Route, r *http.Request) (context.Context, error) {
 	return context.WithValue(r.Context(), callKey{}, c), nil
 }
 
-// remoteHost is the caller's address without the port, or the raw value when it
-// has none. Forwarding headers are not trusted: the agent is reached directly.
+// clientAPIExempt lists the routes that stay usable below the minimum client API version, such as device revoke.
+var clientAPIExempt = map[string]bool{routeKey(del, "/devices/{id}"): true}
+
+// checkClientAPI rejects an authenticated remote request whose X-RFE-Client-Api header is missing, not a whole number, or below the minimum, with 426 CLIENT_TOO_OLD. It does nothing while the minimum is the compiled-in floor.
+func (s *Server) checkClientAPI(rt Route, r *http.Request) error {
+	floor := minclient.Compiled
+	if s.cfg.MinClient != nil {
+		floor = s.cfg.MinClient()
+	}
+	if floor <= minclient.Compiled || clientAPIExempt[routeKey(rt.Method, rt.Pattern)] {
+		return nil
+	}
+	client := 0 // a client that sends nothing counts as below any raised floor
+	if v, err := strconv.Atoi(strings.TrimSpace(r.Header.Get(headerClientAPI))); err == nil && v > 0 {
+		client = v
+	}
+	if minclient.Refusal(client, s.cfg.APIVersion, floor) != "client" {
+		return nil
+	}
+	return &apiError{kind: ErrClientTooOld, msg: fmt.Sprintf(
+		"this app is too old for this PC (it needs apiVersion %d or newer, this one sent %d): update the app", floor, client)}
+}
+
+// authorize refuses local-owner-only routes to other callers, requires an admin for admin routes, and checks the route's action against the global policy.
+func (s *Server) authorize(rt Route, r *http.Request, c *call) error {
+	if localOnlyRoutes[routeKey(rt.Method, rt.Pattern)] && !c.principal.LocalOwner {
+		return &apiError{kind: ErrForbidden, msg: msgLocalOnly}
+	}
+	target := authz.Target{DeviceID: r.PathValue("id")}
+	if rt.Tier == TierAdmin {
+		if d := authz.Decide(c.principal, authz.ActionAdmin, target, c.policy); !d.Allowed {
+			return d.Err
+		}
+	}
+	if !rt.HandlerDecides() {
+		if d := authz.Decide(c.principal, rt.Action, target, c.policy); !d.Allowed {
+			return d.Err
+		}
+	}
+	return nil
+}
+
+// remoteHost returns the caller's address without its port, the raw value when there is no port, or local:<user> for a local-socket caller. Forwarding headers are ignored.
 func remoteHost(r *http.Request) string {
+	if peer, ok := localapi.PeerFrom(r.Context()); ok {
+		return peer.Actor()
+	}
 	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return h
 	}

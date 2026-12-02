@@ -1,0 +1,61 @@
+name: compat
+
+# OpenAPI compatibility gate (FR-19): diffs protocol/openapi.yaml against the baseline named in tools/compat-gate.sh
+# and fails on a breaking change. The diff tool is pinned by exact version and SHA-256 in tools/oasdiff.pin.
+
+on:
+  pull_request:
+    paths:
+      - 'protocol/**'
+      - 'tools/compat-*'
+      - 'tools/oasdiff.pin'
+      - '.github/workflows/compat.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'protocol/**'
+      - 'tools/compat-*'
+      - 'tools/oasdiff.pin'
+      - '.github/workflows/compat.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openapi-diff:
+    name: OpenAPI breaking-change gate
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0 # the baseline is read from a tag
+
+      # A pull request is judged by the base branch's gate: the script, its test, the installer, the tool pin and the
+      # allowlist come from the base commit, so the change cannot widen them. The helper is itself read from the base.
+      # Until the base has the gate (the change that brings it in) its own files are used. The workflow file is read
+      # from the pull request as GitHub always does; protect it with required review (CODEOWNERS).
+      - name: Take the gate from the base branch (pull requests)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$BASE_SHA:tools/compat-use-base.sh" 2>/dev/null; then
+            git show "$BASE_SHA:tools/compat-use-base.sh" | bash -s -- "$BASE_SHA"
+          else
+            echo "::notice::the base has no compat gate yet; this change brings it in, so its own files are used"
+          fi
+
+      - name: Install the pinned diff tool
+        run: |
+          bin=$(tools/compat-install-oasdiff.sh "$RUNNER_TEMP/oasdiff")
+          echo "OASDIFF_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Gate script checks
+        run: |
+          bash tools/compat-gate_test.sh
+          bash tools/compat-use-base_test.sh
+
+      - name: Diff against the baseline
+        run: tools/compat-gate.sh

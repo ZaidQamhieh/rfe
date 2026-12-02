@@ -43,6 +43,8 @@ data class TransferRecord(
   val savedName: String? = null,
   /** Upload only: the random key sent as Idempotency-Key when opening the session, journaled before the POST so a retry after a lost answer finds the same session. */
   val idempotencyKey: String? = null,
+  /** Downloads only: why the copy to the shared Downloads folder failed (ERR_STORAGE_FULL, else the error's message). */
+  val publishError: String? = null,
 ) {
   val isUpload get() = direction == "UPLOAD"
 
@@ -55,7 +57,7 @@ data class TransferRecord(
     .put("publicUri", publicUri ?: JSONObject.NULL).put("updatedAt", updatedAt)
     .put("validator", validator ?: JSONObject.NULL).put("sourceModified", sourceModified)
     .put("enqueuedAt", enqueuedAt).put("savedName", savedName ?: JSONObject.NULL)
-    .put("idempotencyKey", idempotencyKey ?: JSONObject.NULL)
+    .put("idempotencyKey", idempotencyKey ?: JSONObject.NULL).put("publishError", publishError ?: JSONObject.NULL)
 
   companion object {
     fun fromJson(j: JSONObject) = TransferRecord(
@@ -73,6 +75,7 @@ data class TransferRecord(
       j.optLong("enqueuedAt", 0),
       if (j.isNull("savedName")) null else j.optString("savedName"),
       if (j.isNull("idempotencyKey")) null else j.optString("idempotencyKey"),
+      if (j.isNull("publishError")) null else j.optString("publishError"),
     )
   }
 }
@@ -106,7 +109,8 @@ class TransferEngine(
   private val timeoutMs: Long = 30000,
   private val uploadChunkSize: Int = 4 * 1024 * 1024,
   private val busyDelayMs: Long = 5_000,
-  /** Copies a finished download somewhere shared and returns its URI; on success the private copy is dropped. */
+  /** Copies a finished download somewhere shared and returns its URI (the private copy is then dropped), null where
+   * that is unavailable, or throws with the reason it failed. */
   private val publisher: ((File) -> String?)? = null,
   /** The name a published copy was saved under, from the URI [publisher] returned. */
   private val publishedName: ((String) -> String?)? = null,
@@ -341,11 +345,13 @@ class TransferEngine(
         if (dest.exists()) dest.delete()
         if (!part.renameTo(dest)) throw IOException("could not finalize download")
         val size = dest.length()
-        // Publishing is best effort: if it fails the download simply stays in app storage.
-        val published = publisher?.let { p -> runCatching { p(dest) }.getOrNull() }
+        // Publishing is best effort: if it fails the download stays in app storage and the record says why.
+        val publication = publisher?.let { p -> runCatching { p(dest) } }
+        val published = publication?.getOrNull()
+        val publishError = publication?.exceptionOrNull()?.let { if (isNoSpace(it)) "ERR_STORAGE_FULL" else it.message ?: it.javaClass.simpleName }
         if (published != null) { dest.delete(); dropStagingDir(dest, id) }
         val savedName = published?.let { u -> publishedName?.let { f -> runCatching { f(u) }.getOrNull() } }
-        update(r.copy(state = TransferState.DONE, received = size, total = size, error = null, publicUri = published, savedName = savedName))
+        update(r.copy(state = TransferState.DONE, received = size, total = size, error = null, publicUri = published, savedName = savedName, publishError = publishError))
       }
     } catch (e: RestartFromZero) {
       if (attempts[id] !== attempt) return

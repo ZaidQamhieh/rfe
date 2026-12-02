@@ -1,12 +1,14 @@
-import { Images, MoreVertical, Pause, Play, ShieldCheck, Trash2, X } from 'lucide-react-native';
+import { Images, MoreVertical, Pause, Play, Share2, ShieldCheck, Trash2, X } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { formatSize } from '../../core/format';
-import { ignoreError } from '../../core/log';
-import { openPublicUri, sha256File, transfers, type TransferRecord } from '../../core/native';
+import { humanizeError } from '../../core/humanizeError';
+import { ignoreError, log } from '../../core/log';
+import { openFileExternal, openPublicUri, shareFileExternal, sha256File, transfers, type TransferRecord } from '../../core/native';
 import { AppBarIconButton, Button, DuoIcon, Emoji, Text, useDialogs, useToast } from '../../design/components';
 import { ProgressBar } from '../../design/components/ProgressBar';
+import { RetryButton } from '../../design/components/RetryButton';
 import { rowDensity } from '../../design/density';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
@@ -17,9 +19,9 @@ import { useAppDensity } from '../../state/density';
 import { emojiNameFor } from '../explorer/entryEmoji';
 import { externalMime } from '../preview/externalFiles';
 import { cancelTransfer } from './cancelTransfer';
+import { localFileOf } from './resolveClash';
 import { etaSeconds, formatEta } from './speedTracker';
-import { hasAutoRetryLeft } from './useAutoRetry';
-import { finishedWhen, isActive, isAutoRetryable, isUpload, savedWhere, transferErrorMessage, transferName, verifyOutcome, type VerifyOutcome } from './transferLogic';
+import { copyFailureMessage, finishedWhen, isActive, isUpload, savedWhere, transferErrorMessage, transferName, verifyOutcome, type VerifyOutcome } from './transferLogic';
 import { movingLine, percentDone } from './transferSections';
 
 const SUMMARY_LEAD = 40;
@@ -114,10 +116,11 @@ export function MovingRow({ r, hostName, speed }: { r: TransferRecord; hostName?
 }
 
 /**
- * A finished, cancelled or failed transfer. A finished download opens with a tap on "Open"; Retry restarts a failed one.
- * The "more" button holds the rarer actions: check a download against the computer's copy, and remove the row.
+ * A finished, cancelled, failed or waiting transfer. A finished download opens with a tap on "Open"; Retry restarts a
+ * failed one. A download that stayed in app storage says why, when known. The "more" button holds the rarer actions: share
+ * such a download, check a download against the computer's copy, cancel one that waits for its computer, and remove the row.
  */
-export function FinishedRow({ r, hostName, onForget, onRetry }: { r: TransferRecord; hostName?: string; onForget: () => void; onRetry: () => void }) {
+export function FinishedRow({ r, awaiting, hostName, onForget, onRetry }: { r: TransferRecord; awaiting?: boolean; hostName?: string; onForget: () => void; onRetry: () => void }) {
   const c = useScheme();
   const toast = useToast();
   const dialogs = useDialogs();
@@ -132,17 +135,26 @@ export function FinishedRow({ r, hostName, onForget, onRetry }: { r: TransferRec
   const up = isUpload(r);
   const failed = r.state === 'FAILED';
   const done = r.state === 'DONE';
-  const openable = done && !!r.publicUri;
+  const download = done && !up;
+  const copyProblem = done ? copyFailureMessage(r) : '';
 
-  const open = async () => {
-    if (!r.publicUri || !(await openPublicUri(r.publicUri, externalMime({ name })))) toast.info(t('trNoApp'));
+  /** Passes the file to another app; says so when there is none, or when the file cannot be handed over. */
+  const handOff = async (run: (mime: string) => Promise<boolean>) => {
+    try {
+      if (!(await run(externalMime({ name })))) toast.info(t('trNoApp'));
+    } catch (e) {
+      log.warn('transfers: hand off', e);
+      toast.info(t('trHandOffFailed'));
+    }
   };
+  const open = () => handOff((mime) => (r.publicUri ? openPublicUri(r.publicUri, mime) : openFileExternal(r.destPath, mime)));
+  const share = () => handOff((mime) => shareFileExternal(r.destPath, mime));
   const verify = async () => {
     setVerified('checking');
     try {
       const host = (await hostStore.listHosts()).find((h) => h.id === r.hostId);
       if (!host) return setVerified('unavailable');
-      const [local, remote] = await Promise.all([sha256File(r.publicUri ?? r.destPath), clientForHost(host).then((cl) => cl.checksum(r.remotePath))]);
+      const [local, remote] = await Promise.all([sha256File(localFileOf(r)), clientForHost(host).then((cl) => cl.checksum(r.remotePath))]);
       setVerified(verifyOutcome(local, remote));
     } catch {
       // The check is advisory: a network or read failure is shown as "could not check", never as a mismatch.
@@ -150,32 +162,37 @@ export function FinishedRow({ r, hostName, onForget, onRetry }: { r: TransferRec
     }
   };
   const more = async () => {
-    const options: { value: 'verify' | 'remove'; label: string; icon: ReactNode }[] = [];
-    if (done && !up && verified !== 'checking') options.push({ value: 'verify', label: t('verifyDownloadButton'), icon: <ShieldCheck size={20} color={c.onSurface} /> });
+    const options: { value: 'share' | 'verify' | 'cancel' | 'remove'; label: string; icon: ReactNode }[] = [];
+    if (download && !r.publicUri) options.push({ value: 'share', label: t('shareTooltip'), icon: <Share2 size={20} color={c.onSurface} /> });
+    if (download && verified !== 'checking') options.push({ value: 'verify', label: t('verifyDownloadButton'), icon: <ShieldCheck size={20} color={c.onSurface} /> });
+    if (awaiting) options.push({ value: 'cancel', label: t('trCancel'), icon: <X size={20} color={c.onSurface} /> });
     options.push({ value: 'remove', label: t('trRemove'), icon: <Trash2 size={20} color={c.error} /> });
     const pick = await dialogs.choose({ title: name, options });
+    if (pick === 'share') void share();
     if (pick === 'verify') void verify();
+    if (pick === 'cancel') void cancelTransfer(r.id, transfers.cancel, (e) => toast.error(humanizeError(e)));
     if (pick === 'remove') onForget();
   };
 
   const place = hostName ? ` ${up ? t('trTo', { computer: hostName }) : t('trFrom', { computer: hostName })}` : '';
   const when = finishedWhen(r);
   const verdict = verified === 'checking' ? t('verifyChecking') : verified === 'verified' ? t('verifyVerified') : verified === 'mismatch' ? t('verifyMismatch') : verified === 'unavailable' ? t('verifyUnavailable') : '';
-  const line = failed ? `${transferErrorMessage(r.error)}${isAutoRetryable(r) && hasAutoRetryLeft(r.id) ? ` ${t('trRetryingSoon')}` : ''}` : done ? `${savedWhere(r)}${place}${when ? ` · ${when}` : ''}` : t('trCancelled');
+  const line = awaiting ? `${t('trWaitingForComputer')}${place && ` ·${place}`}` : failed ? transferErrorMessage(r.error, r.direction) : done ? `${savedWhere(r)}${place}${when ? ` · ${when}` : ''}` : t('trCancelled');
   return (
     <TransferFrame
       r={r}
       end={
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginRight: -12, marginTop: -4 }}>
-          {failed ? <Button kind="neutral" size="s" label={t('trRetry')} onPress={() => void onRetry()} /> : null}
-          {openable ? <Button kind="text" size="s" label={t('trOpen')} onPress={() => void open()} /> : null}
+          {failed ? <RetryButton kind="neutral" size="s" label={awaiting ? t('trRetryNow') : t('trRetry')} onRetry={onRetry} /> : null}
+          {download ? <Button kind="text" size="s" label={t('trOpen')} onPress={() => void open()} /> : null}
           <AppBarIconButton label={t('trMore')} onPress={() => void more()}>
             <DuoIcon icon={MoreVertical} size={24} color={c.onSurfaceVariant} />
           </AppBarIconButton>
         </View>
       }
     >
-      <MetaLine lines={failed ? 3 : 2}>{verdict ? `${line} · ${verdict}` : line}</MetaLine>
+      <MetaLine lines={failed ? 3 : 2} color={awaiting ? c.wait : undefined}>{verdict ? `${line} · ${verdict}` : line}</MetaLine>
+      {copyProblem ? <MetaLine color={c.wait} lines={3}>{copyProblem}</MetaLine> : null}
     </TransferFrame>
   );
 }

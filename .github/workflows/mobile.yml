@@ -61,7 +61,7 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - name: Build the agent
         working-directory: agent
-        run: go build -o "$RUNNER_TEMP/rfe" ./cmd/agent
+        run: go build -o "$RUNNER_TEMP/rfe" ./cmd/agent-next
       - run: npm ci
         working-directory: mobile
       - name: Contract and app-side security tests

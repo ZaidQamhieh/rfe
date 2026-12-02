@@ -1,0 +1,25 @@
+{
+  "id": "pair-lock-after-five-wrong-codes",
+  "title": "Five wrong pairing codes from one source lock it; the next try is refused as RATE_LIMITED (FR-16)",
+  "requirement": "FR-16",
+  "steps": [
+    {
+      "do": "pair_wrong_code",
+      "code": "ABCDEFGH",
+      "repeat": 5,
+      "expect": {
+        "status": 401,
+        "code": "INVALID_CODE"
+      }
+    },
+    {
+      "do": "pair_wrong_code",
+      "code": "ABCDEFGH",
+      "repeat": 1,
+      "expect": {
+        "status": 429,
+        "code": "RATE_LIMITED"
+      }
+    }
+  ]
+}

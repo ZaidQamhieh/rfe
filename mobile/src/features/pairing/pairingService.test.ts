@@ -4,6 +4,7 @@ import { DeviceIdentity } from '../../core/security/deviceIdentity';
 import { MemorySecureStore } from '../../core/security/secureStore';
 import { HostStore, MemoryKeyValueStore } from '../../core/storage/hostStore';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { isUnsupportedByAgent } from '../../core/api/compat';
 
 import { humanizeError } from '../../core/humanizeError';
 import { AgentClient } from '../../core/api/agentClient';
@@ -108,14 +109,21 @@ describe('login and register', () => {
   it('login trims the username but never the password, and posts to /login', async () => {
     const { deps, calls } = setup(okHandler);
     await loginWithAccount(deps, { address: 'a:1', fingerprint: PIN }, { username: ' bob ', password: ' pw ' });
-    expect(calls[1].url.endsWith('/v1/login')).toBe(true);
-    expect(calls[1].body).toMatchObject({ username: 'bob', password: ' pw ' });
+    const login = calls.find((c) => c.url.endsWith('/v1/login'));
+    expect(login).toBeDefined();
+    expect(login!.body).toMatchObject({ username: 'bob', password: ' pw ' });
+  });
+  it('refuses before sending the password when both account options are off', async () => {
+    const { deps, calls } = setup((url) => (url.endsWith('/v1/health') ? { status: 'ok', accountsOn: false } : okHandler(url)));
+    await expect(loginWithAccount(deps, { address: 'a:1', fingerprint: PIN }, { username: 'bob', password: 'pw' })).rejects.toMatchObject({ message: 'accounts are off' });
+    expect(calls.some((c) => c.url.endsWith('/v1/login'))).toBe(false);
   });
   it('register posts the pairing code with the account', async () => {
     const { deps, calls } = setup(okHandler);
     await registerAccount(deps, { address: 'a:1', fingerprint: PIN }, { pairingCode: 'C0DE', username: 'u', password: 'longpassword' });
-    expect(calls[1].url.endsWith('/v1/register')).toBe(true);
-    expect(calls[1].body).toMatchObject({ pairingCode: 'C0DE', username: 'u' });
+    const reg = calls.find((c) => c.url.endsWith('/v1/register'));
+    expect(reg).toBeDefined();
+    expect(reg!.body).toMatchObject({ pairingCode: 'C0DE', username: 'u' });
   });
 });
 
@@ -154,6 +162,10 @@ describe('humanizeError', () => {
   });
   it('says a bare 401 means this computer no longer accepts the phone', () => {
     expect(humanizeError(new AgentApiError(401, 'UNKNOWN', 'HTTP 401'))).toMatch(/no longer accepts this phone/);
+    // A locked pairing source is explained in plain words, not with the agent's wording.
+    const locked = humanizeError(new AgentApiError(429, 'RATE_LIMITED', 'the user is still locked'));
+    expect(locked).toMatch(/too many wrong codes/i);
+    expect(locked).not.toMatch(/the user is still locked/);
     expect(humanizeError(new AgentApiError(401, 'UNAUTHORIZED', 'invalid or revoked token'))).toMatch(/no longer accepts this phone/);
     expect(humanizeError(new AgentApiError(401, 'SOMETHING_ELSE', 'token expired'))).toBe('token expired');
   });
@@ -193,6 +205,15 @@ describe('approve-on-computer pairing', () => {
     expect(h.matchCode).toMatch(/^\d{4} \d{4}$/);
   });
 
+  it('refuses to save a second computer at an address that already holds a different certificate', async () => {
+    const { deps, store } = setup(requestHandler(() => ({ status: 'approved', deviceToken: 'tok', deviceId: 'dev-9', agentName: 'My PC' })));
+    await store.commitPairing({ id: 'old', label: 'Desk', address: '10.0.0.2:8765' }, { token: 'old-tok', fingerprint: 'cd'.repeat(32) });
+    const h = await requestPairing(deps, '10.0.0.2:8765').catch((e: unknown) => e);
+    const outcome = h instanceof Error ? h : await awaitPairing(deps, h as Awaited<ReturnType<typeof requestPairing>>, { sleep: async () => {} }).catch((e: unknown) => e);
+    expect(outcome).toBeInstanceOf(CertPinMismatch);
+    expect((await store.listHosts()).map((x) => x.id)).toEqual(['old']);
+  });
+
   it('polls until approved, then commits the pin and token', async () => {
     let n = 0;
     const { deps, store } = setup(requestHandler(() => (++n < 3 ? { status: 'pending' } : { status: 'approved', deviceToken: 'tok', deviceId: 'dev-9', agentName: 'My PC' })));
@@ -202,6 +223,14 @@ describe('approve-on-computer pairing', () => {
     expect(host).toMatchObject({ id: 'dev-9', label: 'My PC', address: '10.0.0.2:8765' });
     expect(await store.getPin('dev-9')).toBe(PIN);
     expect(await store.getToken('dev-9')).toBe('tok');
+  });
+
+  it('a 400 BAD_REQUEST on the pair request reports the agent as too old to pair', async () => {
+    const { deps } = setup((url) =>
+      url.endsWith('/pair/request') ? new AgentApiError(400, 'BAD_REQUEST', 'bad request') : { nonce: 'n-1', proof: 'v2' },
+    );
+    const err = await requestPairing(deps, '10.0.0.2:8765').catch((e: unknown) => e);
+    expect(isUnsupportedByAgent(err)).toBe(true);
   });
 
   it('a rejection stores nothing', async () => {
@@ -288,6 +317,22 @@ describe('loginWithAccountServer', () => {
     const client = new AgentClient({ id: 'srv', label: 'Server', address: 's:1', certFingerprint: PIN }, { transport, deviceToken: 'srv-tok', pinnedFingerprint: PIN });
     return { client, calls };
   };
+
+  it('records which saved account server signed the sign-in, so the session can be renewed', async () => {
+    const { deps, store } = setup(okHandler);
+    const acct = accountClient(() => ({ assertion: 'pay.sig', exp: 1 }));
+    const host = await loginWithAccountServer(deps, { address: 'm:1', fingerprint: MEMBER }, acct.client, 'acct-1');
+    expect(host.signedInVia).toBe('acct-1');
+    expect((await store.listHosts()).find((h) => h.id === host.id)?.signedInVia).toBe('acct-1');
+  });
+
+  it('returns the host without the account when its saved row has gone', async () => {
+    const { deps, store } = setup(okHandler);
+    const acct = accountClient(() => ({ assertion: 'pay.sig', exp: 1 }));
+    jest.spyOn(store, 'patchHost').mockResolvedValueOnce(false);
+    const host = await loginWithAccountServer(deps, { address: 'm:1', fingerprint: MEMBER }, acct.client, 'acct-1');
+    expect(host.signedInVia).toBeUndefined();
+  });
 
   it('gets the member challenge, has the account server sign for this key, and logs in with the assertion only', async () => {
     const { deps, calls, store } = setup(okHandler);

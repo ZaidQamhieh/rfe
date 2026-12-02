@@ -23,6 +23,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/fsops"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/ratelimit"
 	"github.com/ZaidQamhieh/rfe/agent/internal/store"
 )
 
@@ -220,17 +221,6 @@ func serveShareHandler(db *store.DB, ops *fsops.Ops, sharingEnabled func() bool)
 				ok = false
 			}
 		}
-		var path string
-		if ok {
-			// Single use: the atomic delete decides a race between two requests.
-			var cok bool
-			path, _, cok, err = db.ConsumeShareTokenFor(hash)
-			if err != nil {
-				writeInternal(w, "serve share", err)
-				return
-			}
-			ok = cok
-		}
 		if !ok {
 			// Don't distinguish "expired" from "never existed" (T1/T6).
 			writeShareNotFound(w)
@@ -243,6 +233,7 @@ func serveShareHandler(db *store.DB, ops *fsops.Ops, sharingEnabled func() bool)
 		// O_NONBLOCK prevents a path swapped to a FIFO from pinning an HTTP
 		// handler while Open waits for a writer. It has no effect for regular
 		// files; validate the opened descriptor before sending any bytes.
+		path := tok.Path
 		f, err := serveOps.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
 			writeShareNotFound(w)
@@ -258,6 +249,33 @@ func serveShareHandler(db *store.DB, ops *fsops.Ops, sharingEnabled func() bool)
 			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", shareTooLargeMsg)
 			return
 		}
+		// Single use, spent only now that the file is openable and within the cap, so a refusal above does not burn
+		// the link; the atomic delete decides a race between two requests.
+		if r.Method != http.MethodGet {
+			// HEAD (a link-preview probe) would spend the link on a response without a body.
+			w.Header().Set("Allow", http.MethodGet)
+			writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "share links are fetched with GET")
+			return
+		}
+		// A Range request is honoured (206) but a probe such as bytes=0-0 must not spend the link, nor may
+		// slices leave it reusable: it is spent once the bytes served across ranged requests cover the file
+		// (overlaps over-count, which only spends it sooner). A full request spends it before serving.
+		ranged := r.Header.Get("Range") != ""
+		if !ranged {
+			consumed, _, cok, cerr := db.ConsumeShareTokenFor(hash)
+			if cerr != nil {
+				writeInternal(w, "serve share", cerr)
+				return
+			}
+			if !cok || consumed != path {
+				writeShareNotFound(w)
+				return
+			}
+		}
+		// A conditional request (304, empty body) must not spend the link on nothing.
+		for _, h := range []string{"If-Modified-Since", "If-None-Match", "If-Match", "If-Unmodified-Since"} {
+			r.Header.Del(h)
+		}
 		setUntrustedFileResponseHeaders(w, info.Name())
 
 		if err := db.LogShareServed(hash, clientIP(r)); err != nil {
@@ -271,18 +289,66 @@ func serveShareHandler(db *store.DB, ops *fsops.Ops, sharingEnabled func() bool)
 		// may append to the same inode after Stat; a section reader prevents
 		// that race from streaming more than the checked size/cap.
 		content := io.NewSectionReader(f, 0, info.Size())
-		http.ServeContent(w, r, info.Name(), info.ModTime(), content)
+		if !ranged {
+			http.ServeContent(w, r, info.Name(), info.ModTime(), content)
+			return
+		}
+		cw := &bodyCounter{ResponseWriter: w}
+		http.ServeContent(cw, r, info.Name(), info.ModTime(), content)
+		if shareRangeServed.add(hash, cw.n) >= info.Size() {
+			if _, _, _, cerr := db.ConsumeShareTokenFor(hash); cerr != nil {
+				log.Printf("share: spend %s after ranged reads: %v", hash[:8], cerr)
+			}
+			shareRangeServed.forget(hash)
+		}
 	}
+}
+
+// bodyCounter counts the body bytes written through it.
+type bodyCounter struct {
+	http.ResponseWriter
+	n int64
+}
+
+func (c *bodyCounter) Write(p []byte) (int, error) {
+	n, err := c.ResponseWriter.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// rangeLedger totals the bytes served to ranged reads per share link. It is in memory and bounded: a restart
+// or an overflow resets it, which only gives a link more slices, never fewer, and the link's expiry still applies.
+type rangeLedger struct {
+	mu sync.Mutex
+	m  map[string]int64
+}
+
+const rangeLedgerMax = 4096
+
+var shareRangeServed = &rangeLedger{m: map[string]int64{}}
+
+func (l *rangeLedger) add(hash string, n int64) int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.m) >= rangeLedgerMax {
+		if _, ok := l.m[hash]; !ok {
+			l.m = map[string]int64{}
+		}
+	}
+	l.m[hash] += n
+	return l.m[hash]
+}
+
+func (l *rangeLedger) forget(hash string) {
+	l.mu.Lock()
+	delete(l.m, hash)
+	l.mu.Unlock()
 }
 
 type shareIPRateEntry struct {
 	windowStart time.Time
 	hits        int
 }
-
-// unknownIPKey is the one shared bucket for a request whose source address is empty, so an unattributable
-// request is limited together instead of escaping the limit.
-const unknownIPKey = "<unknown>"
 
 // shareIPLimiter keeps a fixed-size, per-source-IP budget for the public
 // single-use share endpoint. When the map is full, expired entries are
@@ -316,7 +382,7 @@ func (l *shareIPLimiter) allow(ip string) bool {
 
 func (l *shareIPLimiter) allowAt(ip string, now time.Time) bool {
 	if ip == "" {
-		ip = unknownIPKey
+		ip = ratelimit.UnknownKey
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()

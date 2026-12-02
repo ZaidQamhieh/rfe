@@ -6,7 +6,7 @@ import { Emoji, Pressable, Text } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { FontFamily, Radii, Spacing } from '../../design/tokens';
-import { emojiNameFor } from './entryEmoji';
+import { rowEmojiName } from './entryEmoji';
 import { isImageEntry } from './EntryIcon';
 import { formatDuration } from './gridLogic';
 import { Thumbnail } from './Thumbnail';
@@ -67,22 +67,21 @@ function CellCheck({ checked }: { checked: boolean }) {
 /**
  * One square cell of the grid view. A picture fills the cell (it shrinks and gets a 4 dp radius when selected); a folder
  * or other file shows its Fluent emoji with the name under it. A selection box sits top-left in select mode, and a video
- * length shows bottom-right in mono: [durationMs] when the caller gives one, else the length looked up lazily from the
- * computer for a video (the listing itself carries none).
+ * length shows bottom-right in mono, looked up lazily from the computer for a video (the listing itself carries none).
  */
 export function EntryGridCell({
-  entry, hostId, size, selected, multiSelect, isFavorite, isPinned, durationMs, onPress, onLongPress,
+  entry, hostId, size, selected, multiSelect, isFavorite, isPinned, onPress, onLongPress,
 }: {
-  entry: Entry; hostId: string; size: number; selected: boolean; multiSelect: boolean; isFavorite?: boolean; isPinned?: boolean; durationMs?: number;
+  entry: Entry; hostId: string; size: number; selected: boolean; multiSelect: boolean; isFavorite?: boolean; isPinned?: boolean;
   onPress: () => void; onLongPress: () => void;
 }) {
   const c = useScheme();
   const picture = isImageEntry(entry);
   const lookedUp = useVideoDuration(hostId, entry);
-  const duration = formatDuration(durationMs ?? lookedUp);
+  const duration = formatDuration(lookedUp);
   const emoji = (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: Spacing.sm, backgroundColor: c.surfaceContainer }}>
-      <Emoji name={emojiNameFor(entry, { open: entry.isDir && selected })} size={48} />
+      <Emoji name={rowEmojiName(entry, selected)} size={48} />
       <Text numberOfLines={2} ellipsizeMode="middle" style={[LumenType.meta, { textAlign: 'center' }]}>
         {entry.name}
       </Text>

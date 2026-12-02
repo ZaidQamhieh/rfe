@@ -8,6 +8,7 @@ const dir = (path: string): Entry => ({ name: path.split('/').pop()!, path, isDi
 function setup(pages: Record<string, Listing[] | Error>) {
   const waiting: { path: string; cursor?: string; release: () => void }[] = [];
   const picker = createDestinationPicker({
+    roots: async () => [],
     hostId: 'h',
     startPath: '/a',
     visibility: defaultVisibility,

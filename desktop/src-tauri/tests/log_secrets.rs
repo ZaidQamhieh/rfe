@@ -18,6 +18,9 @@ async fn the_log_holds_no_secret_after_a_real_sign_in_and_pairing() {
     applog::set_level(Level::Debug);
     const PW: &str = "pw-that-must-not-be-logged";
     let agent = Agent::start(free_port());
+    if agent.skip_without_local_socket() {
+        return;
+    }
     agent.add_user("owner", PW);
     let fp = capture_fingerprint(&agent.host).await.unwrap();
     let dir = TempDir::new().unwrap();
@@ -39,6 +42,8 @@ async fn the_log_holds_no_secret_after_a_real_sign_in_and_pairing() {
         bad.to_string().contains("Wrong username or password"),
         "{bad}"
     );
+    // The right password follows a wrong one for the same account within 2 s: the FR-20 gate asks it to wait.
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     let saved = flows::login(dir.path(), &agent.host, &fp, "owner", PW, "Desktop", &store)
         .await
         .unwrap();

@@ -1,11 +1,20 @@
 import { AgentApiError } from '../../core/api/agentClient';
 import { codeProblem, hasAddress, pairProblem, spokenCode, waitMinutes } from './gettingInLogic';
+import { CertPinMismatch } from '../../core/api/pin';
 import { PairExpired, PairRejected } from './pairingService';
 
 describe('pairProblem', () => {
   test('a refusal and a timeout are told apart', () => {
     expect(pairProblem(new PairRejected())).toBe('declined');
     expect(pairProblem(new PairExpired())).toBe('expired');
+  });
+  test('a computer whose identity changed is not called unreachable', () => {
+    expect(pairProblem(new CertPinMismatch())).toBe('identity');
+  });
+  test('a computer that has not started adding a device is not called unreachable', () => {
+    expect(pairProblem(new AgentApiError(409, 'PAIRING_CLOSED', 'pairing is not open on the computer'))).toBe('closed');
+    expect(pairProblem(new AgentApiError(409, 'CONFLICT', 'x'))).toBe('failed');
+    expect(pairProblem(new AgentApiError(0, 'CONNECTION', 'x'))).toBe('failed');
   });
   test('anything else is a plain failure', () => {
     expect(pairProblem(new Error('boom'))).toBe('failed');

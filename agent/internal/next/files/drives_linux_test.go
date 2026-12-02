@@ -23,6 +23,40 @@ func TestRealMountPoints(t *testing.T) {
 	}
 }
 
+func TestRealMountPointsSkipsMountsThatCannotFillUp(t *testing.T) {
+	table := strings.Join([]string{
+		"/dev/nvme0n1p2 / btrfs rw,noatime 0 0",
+		"orca-linux.AppImage /tmp/.mount_orca-x fuse.orca-linux.AppImage ro,nosuid,nodev 0 0",
+		"/dev/loop3 /snap/core/1 squashfs ro 0 0",
+		"/dev/sr0 /run/media/u/DISC iso9660 ro,nosuid 0 0",
+		"portal /run/user/1000/doc fuse.portal rw,nosuid 0 0",
+		"gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0",
+		"nsfs /run/docker/netns/1 nsfs rw 0 0",
+		"/dev/nvme0n1p1 /boot vfat rw,relatime 0 0",
+		"/dev/sda1 /mnt/storage ntfs3 rw,noatime 0 0",
+	}, "\n")
+	got := strings.Join(realMountPoints(strings.NewReader(table)), "|")
+	if got != "/boot|/mnt/storage" {
+		t.Errorf("mount points = %q, want only the writable disks", got)
+	}
+}
+
+func TestRealMountPointsSkipsKernelInterfaceMounts(t *testing.T) {
+	table := strings.Join([]string{
+		"/dev/nvme0n1p2 / btrfs rw 0 0",
+		"configfs /sys/kernel/config configfs rw,nosuid 0 0",
+		"binfmt_misc /proc/sys/fs/binfmt_misc binfmt_misc rw 0 0",
+		"ramfs /run/credentials/x ramfs rw 0 0",
+		"rpc_pipefs /var/lib/nfs/rpc_pipefs rpc_pipefs rw 0 0",
+		"selinuxfs /sys/fs/selinux selinuxfs rw 0 0",
+		"/dev/sda1 /mnt/storage ntfs3 rw 0 0",
+	}, "\n")
+	got := strings.Join(realMountPoints(strings.NewReader(table)), "|")
+	if got != "/mnt/storage" {
+		t.Errorf("mount points = %q, want only /mnt/storage", got)
+	}
+}
+
 func TestPlatformDrivesHasTheRootAsOS(t *testing.T) {
 	all, err := platformDrives()
 	if err != nil || len(all) == 0 || all[0].Path != "/" || !all[0].IsOS || all[0].TotalBytes <= 0 {

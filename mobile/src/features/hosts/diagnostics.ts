@@ -42,15 +42,14 @@ export async function probeRoute(d: ProbeDeps, host: Host, route: HostRoute, add
     const started = now();
     const health = await client.health();
     const latencyMs = now() - started;
-    let auth: AuthOutcome = 'notChecked';
-    try {
-      await client.status();
-      auth = 'accepted';
-    } catch (e) {
-      if (e instanceof CertPinMismatch || e instanceof MissingCertPin) throw e;
-      // Reachability and pinned TLS are already established; an unexpected auth-check failure stays "unknown".
-      if (e instanceof AgentApiError && (e.statusCode === 401 || e.statusCode === 403)) auth = 'denied';
-    }
+    const auth = await client.status().then(
+      (): AuthOutcome => 'accepted',
+      (e: unknown): AuthOutcome => {
+        if (e instanceof CertPinMismatch || e instanceof MissingCertPin) throw e;
+        // Only a refused token is 'denied'; any other failure of the check leaves auth 'notChecked'.
+        return e instanceof AgentApiError && (e.statusCode === 401 || e.statusCode === 403) ? 'denied' : 'notChecked';
+      },
+    );
     return { route, address, latencyMs, health, failure: 'none', auth };
   } catch (e) {
     return { route, address, failure: classifyFailure(e), auth: 'notChecked' };

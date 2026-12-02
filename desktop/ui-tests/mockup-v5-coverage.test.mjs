@@ -205,10 +205,10 @@ const CMD = {
   reset_device_key: ["dlg:devkey", /new device/i], list_devices: ["page:devices", /desk-linux/], sign_out: ["menu:account", /Sign out/],
   app_settings: ["set:Appearance", /Theme/], discover_agents: ["dlg:newconn:1", /same network/], diagnostics: ["dlg:diag", /connection|Diagnos/i],
   set_log_level: ["set:Troubleshooting", /Log detail/], check_keystore: ["set:Troubleshooting", /Check the keystore/],
-  list_host_apps: ["tool:apps", /Launch|Open/], launch_host_app: ["dlg:launch", /Open GIMP/], agent_health: ["dlg:status", /How studio-pc is doing/],
+  list_host_apps: ["tool:apps", /Launch|Open/], get_apps_policy: ["tool:apps", /Allowed apps|Open apps/], set_apps_policy: ["tool:apps", /Allowed apps/], launch_host_app: ["dlg:launch", /Open GIMP/], agent_health: ["dlg:status", /How studio-pc is doing/],
   generate_pairing_code: ["dlg:pairphone", /code/i], generate_local_pairing_code: ["dlg:pairphone", /code/i], local_agent_admin: ["page:devices", /Pair a phone/], audit_page: ["page:devices", /Recent security events/], agent_log: ["dlg:agentlog", /studio-pc’s log/], backups_status: ["set:Backup", /Restore/],
   device_access: ["page:devices", /See files[\s\S]*Only look, never change/], device_access_all: ["page:devices", /Only this folder/], set_device_access: ["page:devices", /Only look, never change/],
-  revoke_device: ["dlg:revoke", /Remove Pixel 8/], remove_device: ["dlg:remove", /Remove/], list_pair_requests: ["page:devices", /Asking to join/],
+  revoke_device: ["dlg:revoke", /Remove Pixel 8/], remove_device: ["dlg:remove", /Remove/], list_pair_requests: ["page:devices", /Asking to join/], close_pairing_qr: ["dlg:pairphone", /Done/],
   account_server_status: ["dlg:acctserver", /Account server|account server/], account_server_key: ["dlg:acctserver", /Look up its key/], account_server_enable: ["dlg:acctserver", /Account server|account server/], account_server_trust: ["dlg:acctserver", /Trust this account server/], account_server_untrust: ["dlg:acctuntrust", /Stop trusting/],
   answer_pair_request: ["dlg:accept", /Allow Pixel 9/], list_hosts: ["page:servers", /studio-pc[\s\S]*nas/], switch_host: ["menu:browse", /Browse on/],
   rename_host: ["dlg:srvset", /Name/], remove_host: ["dlg:forget", /Remove media-mini/],
@@ -226,6 +226,7 @@ const CMD = {
   desktop_autostart_state: ["set:Desktop", /Start RFE when I sign in/], desktop_set_autostart: ["set:Desktop", /Start RFE when I sign in/],
   update_check: ["dlg:updates", /Check for updates/], update_download: ["dlg:updates", /Download/],
   choose_download_folder: ["set:Transfers", /Change…/], reset_download_folder: ["set:Transfers", /Reset/],
+  account_options: ["set:Security", /Account server/], account_option_set: ["set:Security", /Account server/],
   events_sync: ["page:devices", /Recent security events/], /* no control of its own: it makes the Devices page (and the others) refresh when a computer pushes a change */
 };
 test("coverage: all backend commands map to a rendered control", async () => {

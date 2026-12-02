@@ -18,8 +18,8 @@ If Go is installed at `~/.local/go`, add it to your PATH (e.g. in `~/.bashrc`):
 ```sh
 cd agent
 go vet ./...
-go build -o bin/agent ./cmd/agent   # no sidecars: search/thumbnails run in-process; tools/install-agent-local.sh installs the full set
-go run ./cmd/agent -addr 127.0.0.1:8765 -name "my-pc"
+go build -o bin/agent ./cmd/agent-next   # no sidecars: search/thumbnails run in-process; tools/install-agent-local.sh installs the full set
+go run ./cmd/agent-next serve -addr 127.0.0.1:8765 -name "my-pc"
 ```
 
 First run writes `agent-cert.pem` / `agent-key.pem`, the SQLite DB, and other state into the
@@ -39,20 +39,20 @@ curl -sk https://127.0.0.1:8765/v1/health
 Pairing codes are minted by the admin CLI, not printed by the running daemon:
 
 ```sh
-go run ./cmd/agent pair         # mints a one-time code + prints a QR in the terminal
-go run ./cmd/agent devices       # list paired devices
-go run ./cmd/agent revoke <id>   # block a device
-go run ./cmd/agent remove <id>   # permanently delete a device row
-go run ./cmd/agent status        # name, addresses, fingerprint, device counts
+go run ./cmd/agent-next pair         # mints a one-time code + prints a QR in the terminal
+go run ./cmd/agent-next devices       # list paired devices
+go run ./cmd/agent-next revoke <id>   # block a device
+go run ./cmd/agent-next remove <id>   # permanently delete a device row
+go run ./cmd/agent-next info          # name, addresses, fingerprint, device counts
 ```
 
 The pair command prints a one-time code, QR, and readable certificate fingerprint. Scan the QR
 displayed on the intended host's local screen, or obtain the QR and fingerprint through a trusted
 independent channel. For manual pairing, compare the fingerprint with `rfe status` on the
 host console before entering the address, code, and fingerprint in the app. Do not trust a QR and
-fingerprint delivered together over the same untrusted network connection. These subcommands work
-whether or not the daemon is running, since they open the same on-disk DB directly (with a
-busy-timeout so concurrent daemon + CLI writes are safe).
+fingerprint delivered together over the same untrusted network connection. Read-only subcommands and `pair`
+work while the daemon runs. `adduser`, `backup`, `restore`, `selfcheck` and `update apply` take the data-dir
+lock (`.rfe-data.lock`) and exit 76 while the daemon holds it; stop the daemon first.
 
 ## App
 
@@ -94,7 +94,7 @@ and `target` files in the checkout.
 ```
 mobile/src/core/      api client, models, storage
 mobile/src/features/  hosts, explorer, transfers, preview, pairing, settings
-agent/cmd/agent/   main (daemon) + admin.go (pair/devices/revoke/remove/status CLI)
+agent/cmd/agent-next/   main (daemon) + CLI (pair/info/devices/revoke/remove/jail/adduser/audit/backup/update ...)
 agent/internal/    server, fsops, transfer, search, thumbs, pairing, store, security, settings, updates, mdns
 protocol/          openapi.yaml (shared contract)
 ```

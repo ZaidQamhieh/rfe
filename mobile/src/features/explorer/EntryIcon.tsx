@@ -1,7 +1,7 @@
 import { File as FileIcon, FileArchive, FileText, Folder, Image as ImageIcon, Music, Video, type LucideIcon } from 'lucide-react-native';
 
 import type { Entry } from '../../core/api/models';
-import { iconKindFor, roleOf } from '../../core/entryCategory';
+import { categoryOf, iconKindFor, roleOf } from '../../core/entryCategory';
 import { mix } from '../../design/color';
 import { useRoles, useScheme } from '../../design/theme';
 
@@ -17,7 +17,7 @@ export function EntryLeading({ entry, size = 24 }: { entry: Pick<Entry, 'isDir' 
 }
 
 /** Whether the entry is a file whose thumbnail can be requested (an image by MIME type). */
-export const isImageEntry = (e: Pick<Entry, 'isDir' | 'mimeType'>): boolean => !e.isDir && (e.mimeType ?? '').startsWith('image/');
+export const isImageEntry = (e: Pick<Entry, 'isDir' | 'mimeType'>): boolean => categoryOf(e) === 'image';
 
 /** Tonal chip behind the glyph (`.filemark`): the entry's role colour at 17% over the raised surface, neutral for unknown types. */
 export function useIconChipBg(entry: Pick<Entry, 'isDir' | 'mimeType'>): string {

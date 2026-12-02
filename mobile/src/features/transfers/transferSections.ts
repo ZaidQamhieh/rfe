@@ -1,7 +1,6 @@
 import { calendarDaysBetween, formatSize } from '../../core/format';
 import type { TransferRecord } from '../../core/native';
 import { t } from '../../i18n';
-import { planUploads, type Resolution } from './uploadPlan';
 import { assetIdFromTransferId } from '../photoBackup/photoBackupLogic';
 import { groupTransfers, isActive, isNameClash, isUpload, transferProgress } from './transferLogic';
 
@@ -26,6 +25,11 @@ export function sectionTransfers(all: readonly TransferRecord[]): TransferSectio
     failed: g.failed.filter((r) => !isNameClash(r)),
     done: g.finished,
   };
+}
+
+/** Takes the transfers that are waiting for their computer, as `waits` decides, out of the failed ones; order is kept. */
+export function splitAwaitingComputer(failed: readonly TransferRecord[], waits: (r: TransferRecord) => boolean): { awaiting: TransferRecord[]; failed: TransferRecord[] } {
+  return { awaiting: failed.filter(waits), failed: failed.filter((r) => !waits(r)) };
 }
 
 /**
@@ -74,23 +78,18 @@ export function clashWhen(at: number | undefined, now: Date = new Date()): strin
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
 }
 
-/** The two columns of the clash compare: the file being sent, and the one already on the computer (null while still loading or if it vanished). */
-export function clashColumns(sending: ClashSide, existing: ClashSide | null, computer: string, now: Date = new Date()): [ClashColumn, ClashColumn] {
-  const col = (heading: string, s: ClashSide | null): ClashColumn => ({
-    heading,
-    size: s?.size === undefined ? t('trUnknown') : formatSize(s.size),
-    when: clashWhen(s?.modifiedAt, now),
-  });
-  return [col(t('trClashSending'), sending), col(t('trClashThere', { computer }), existing)];
-}
-
 /**
- * The upload to queue again once the owner has chosen: the name to use on the computer and whether to overwrite, or null
- * for Skip. `taken` is every name already in that folder (the clashing one included); Keep both picks the next free "(1)" name.
+ * The two columns of the clash compare: the file being sent, and the one already on the computer. Null means still loading or
+ * vanished; 'unreadable' means the read failed. Both show their size as unknown.
  */
-export function planClashResolution(name: string, resolution: Resolution, taken: ReadonlySet<string>): { targetName: string; overwrite: boolean } | null {
-  const colliding = new Set(taken);
-  colliding.add(name);
-  const [item] = planUploads([{ name, uri: '' }], colliding, resolution);
-  return item ? { targetName: item.targetName, overwrite: item.overwrite } : null;
+export function clashColumns(sending: ClashSide | 'unreadable', existing: ClashSide | 'unreadable' | null, computer: string, now: Date = new Date()): [ClashColumn, ClashColumn] {
+  const col = (heading: string, s: ClashSide | 'unreadable' | null): ClashColumn => {
+    const known = s && s !== 'unreadable' ? s : null;
+    return {
+      heading,
+      size: known?.size === undefined ? t('trUnknown') : formatSize(known.size),
+      when: clashWhen(known?.modifiedAt, now),
+    };
+  };
+  return [col(t('trClashSending'), sending), col(t('trClashThere', { computer }), existing)];
 }

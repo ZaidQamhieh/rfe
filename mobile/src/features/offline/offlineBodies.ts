@@ -1,11 +1,14 @@
 import type { Entry } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
+import { ignoreError } from '../../core/log';
 import { parentDirOf } from '../explorer/paths';
 
 /** Largest single file kept offline. */
 export const MAX_OFFLINE_FILE_BYTES = 50 * 1024 * 1024;
 /** Budget for every host's offline bodies together. */
 export const MAX_OFFLINE_CACHE_BYTES = 500 * 1024 * 1024;
+/** Whether [delta] more bytes keep the offline cache within its budget, given [used] bytes already stored. */
+const fitsBudget = (used: number, delta: number) => used + delta <= MAX_OFFLINE_CACHE_BYTES;
 
 /** The parts of the native vault and app state the offline logic needs (faked in tests). */
 export type OfflineDeps = {
@@ -33,10 +36,11 @@ export async function keepOfflineCopy(d: OfflineDeps, host: Host, e: Pick<Entry,
     const had = await d.vault.has(host.id, e.path);
     if (!replace && had) return false;
     // A replaced body's old copy is already in the total, so only a new entry adds its size to the budget.
-    if ((await d.vault.totalBytes()) + (had ? 0 : (e.size ?? 0)) > MAX_OFFLINE_CACHE_BYTES) return false;
+    if (!fitsBudget(await d.vault.totalBytes(), had ? 0 : (e.size ?? 0))) return false;
     await d.vault.put(host.id, e.path, localPath);
     return true;
-  } catch {
+  } catch (e) {
+    ignoreError('offline cache: keep')(e);
     return false;
   }
 }
@@ -45,7 +49,8 @@ export async function keepOfflineCopy(d: OfflineDeps, host: Host, e: Pick<Entry,
 export async function restoreOfflineCopy(d: OfflineDeps, host: Host, e: Pick<Entry, 'path'>, destPath: string): Promise<boolean> {
   try {
     return await d.vault.restore(host.id, e.path, destPath);
-  } catch {
+  } catch (e) {
+    ignoreError('offline cache: restore')(e);
     return false;
   }
 }
@@ -59,7 +64,8 @@ export async function precachePinnedFolder(d: OfflineDeps, host: Host, entries: 
   let used: number;
   try {
     used = await d.vault.totalBytes();
-  } catch {
+  } catch (e) {
+    ignoreError('offline cache: measure')(e);
     return 0; // the store cannot be measured, so nothing is added to it (audit F-114)
   }
   let fetched = 0;
@@ -67,17 +73,19 @@ export async function precachePinnedFolder(d: OfflineDeps, host: Host, entries: 
     if (e.isDir || (e.size ?? 0) > MAX_OFFLINE_FILE_BYTES) continue;
     try {
       if (await d.vault.has(host.id, e.path)) continue;
-    } catch {
+    } catch (e) {
+      ignoreError('offline cache: lookup')(e);
       continue; // one failing lookup must not abort the rest of the folder (audit F-114)
     }
     // A file that would overshoot the budget is skipped; a smaller one later in the folder may still fit.
-    if (used + (e.size ?? 0) > MAX_OFFLINE_CACHE_BYTES) continue;
+    if (!fitsBudget(used, e.size ?? 0)) continue;
     try {
       await fetchFile(host, e);
       used += e.size ?? 0;
       fetched++;
-    } catch {
+    } catch (e) {
       // Best effort: the host may be slow or the file unreadable.
+      ignoreError('offline cache: fetch')(e);
     }
   }
   return fetched;

@@ -70,6 +70,13 @@
         "target": "<uuid>"
       },
       {
+        "action": "share_revoked",
+        "actor": "owner phone",
+        "at": "<time>",
+        "id": "<id>",
+        "target": "<ROOT>/data/range.txt"
+      },
+      {
         "action": "share_created",
         "actor": "owner phone",
         "at": "<time>",

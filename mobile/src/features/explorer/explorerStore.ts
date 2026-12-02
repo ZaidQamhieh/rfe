@@ -33,6 +33,8 @@ export type ExplorerState = {
   stale: boolean;
   /** The last live fetch failed and the data is from cache only. */
   offline: boolean;
+  /** When the listing in `entries` was read from the computer; null while there is none. */
+  listedAt: Date | null;
   nextCursor: string | null;
   /** Session-only "show hidden items" override; not persisted. */
   showHidden: boolean;
@@ -65,6 +67,12 @@ const errorCodeOf = (e: unknown): string | null => (typeof e === 'object' && e !
  * Explorer state machine ported from ExplorerNotifier. Every load takes a generation number so a
  * stale result of an overlapping same-path load (A -> B -> A) can never clobber the fresh one (PR-34).
  */
+/** A failed, offline or cache-only list needs the full load; a fresh one is patched quietly. */
+export function needsFullLoad(s: Pick<ExplorerState, 'error' | 'offline' | 'stale'>): boolean {
+  return Boolean(s.error || s.offline || s.stale);
+}
+
+
 export function createExplorer(deps: ExplorerDeps): StoreApi<ExplorerState> & Explorer {
   const store = createStore<ExplorerState>(() => ({
     pathStack: [deps.rootPath],
@@ -78,6 +86,7 @@ export function createExplorer(deps: ExplorerDeps): StoreApi<ExplorerState> & Ex
     anchor: null,
     stale: false,
     offline: false,
+    listedAt: null,
     nextCursor: null,
     showHidden: false,
   }));
@@ -86,6 +95,8 @@ export function createExplorer(deps: ExplorerDeps): StoreApi<ExplorerState> & Ex
   let shownPath: string | null = null;
   const get = store.getState;
   const set = (p: Partial<ExplorerState>) => store.setState(p);
+  // Saves a listing to the local cache; a failed write is logged and the on-screen listing stays.
+  const writeListingCache = (path: string, entries: Entry[]) => deps.cache.put(deps.hostId, path, entries).catch(ignoreError('listing cache write'));
 
   const load = async () => {
     const path = currentPath(get());
@@ -96,18 +107,18 @@ export function createExplorer(deps: ExplorerDeps): StoreApi<ExplorerState> & Ex
       .catch(() => undefined);
     if (gen !== generation) return;
     if (cached) shownPath = path;
-    if (cached) set({ entries: cached.entries, loading: false, loadingMore: false, stale: true, offline: false, error: null, loadMoreError: null, selected: new Set(), anchor: null, nextCursor: null });
+    if (cached) set({ entries: cached.entries, listedAt: cached.fetchedAt, loading: false, loadingMore: false, stale: true, offline: false, error: null, loadMoreError: null, selected: new Set(), anchor: null, nextCursor: null });
     // A miss for another folder must not leave the previous folder's rows, or its offline flag, under this folder's name (a failed fetch showed the parent's list as the child's).
-    else set({ loading: true, loadingMore: false, error: null, errorCode: null, loadMoreError: null, selected: new Set(), anchor: null, nextCursor: null, ...(shownPath !== path ? { entries: [], stale: false, offline: false } : {}) });
+    else set({ loading: true, loadingMore: false, error: null, errorCode: null, loadMoreError: null, selected: new Set(), anchor: null, nextCursor: null, ...(shownPath !== path ? { entries: [], stale: false, offline: false, listedAt: null } : {}) });
     try {
       const client = await deps.getClient();
       if (gen !== generation) return;
       const listing = await client.list(path);
       if (gen !== generation) return;
       shownPath = path;
-      set({ loading: false, entries: listing.entries, stale: false, offline: false, error: null, errorCode: null, nextCursor: listing.nextCursor ?? null });
+      set({ loading: false, entries: listing.entries, listedAt: new Date(), stale: false, offline: false, error: null, errorCode: null, nextCursor: listing.nextCursor ?? null });
       // A good listing stays on screen even if the local cache cannot be written.
-      await deps.cache.put(deps.hostId, path, listing.entries).catch(ignoreError('listing cache write'));
+      await writeListingCache(path, listing.entries);
     } catch (e) {
       if (gen !== generation) return;
       // A refused token (401) is not "offline": the computer answered and no longer accepts this phone, so say that.
@@ -135,23 +146,34 @@ export function createExplorer(deps: ExplorerDeps): StoreApi<ExplorerState> & Ex
         if (gen !== generation) return;
         // Pages the user already scrolled through are read again, so rows below the first page do not vanish.
         const wanted = s.entries.length;
-        let listing = await client.list(path);
-        if (gen !== generation) return;
-        let entries = listing.entries;
-        let nextCursor = listing.nextCursor ?? null;
-        for (let page = 1; nextCursor !== null && entries.length < wanted && page < QUIET_REFRESH_MAX_PAGES; page++) {
-          listing = await client.list(path, { cursor: nextCursor });
-          if (gen !== generation) return;
-          entries = [...entries, ...listing.entries];
+        let nextCursor: string | null = null;
+        let pages = 0;
+        let total = 0;
+        const entries = await listAllEntries(async (cursor) => {
+          const listing = cursor === undefined ? await client.list(path) : await client.list(path, { cursor });
+          pages++;
+          total += listing.entries.length;
           nextCursor = listing.nextCursor ?? null;
-        }
+          // Stops at the rows the user had, the page cap, or a superseded refresh.
+          const more = nextCursor !== null && total < wanted && pages < QUIET_REFRESH_MAX_PAGES && gen === generation;
+          return more ? listing : { ...listing, nextCursor: undefined };
+        });
+        if (gen !== generation) return;
         // The user's selection survives; only paths that no longer exist drop out of it.
         const here = new Set(entries.map((e) => e.path));
         const selected = new Set([...get().selected].filter((p) => here.has(p)));
-        set({ entries, nextCursor, selected });
-        await deps.cache.put(deps.hostId, path, entries).catch(ignoreError('listing cache write'));
-      } catch {
-        // A change hint is only an optimisation: a failed quiet refresh leaves the list as it is.
+        set({ entries, listedAt: new Date(), nextCursor, selected });
+        await writeListingCache(path, entries);
+      } catch (e) {
+        if (gen !== generation) return;
+        // A phone the computer no longer accepts, or a changed identity, is not a blip: say so now instead of at the next folder.
+        if ((e instanceof AgentApiError && e.statusCode === HTTP_UNAUTHORIZED) || e instanceof CertPinMismatch) {
+          const refused = e instanceof AgentApiError;
+          set({ loading: false, error: refused ? phoneRemovedMessage() : deps.humanize(e), errorCode: errorCodeOf(e), entries: [], stale: false, offline: false });
+          return;
+        }
+        // Any other failure is only a missed optimisation: the list stays as it is.
+        ignoreError('quiet refresh')(e);
       }
     },
     async loadMore(o) {
@@ -169,7 +191,7 @@ export function createExplorer(deps: ExplorerDeps): StoreApi<ExplorerState> & Ex
         if (gen !== generation) return;
         const merged = [...get().entries, ...listing.entries];
         set({ entries: merged, loadingMore: false, nextCursor: listing.nextCursor ?? null });
-        await deps.cache.put(deps.hostId, path, merged).catch(ignoreError('listing cache write'));
+        await writeListingCache(path, merged);
       } catch (e) {
         if (gen === generation) set({ loadingMore: false, loadMoreError: deps.humanize(e) });
       }
@@ -214,14 +236,12 @@ export function createExplorer(deps: ExplorerDeps): StoreApi<ExplorerState> & Ex
       const cur = get().selected;
       set({ selected: new Set([...all].filter((p) => !cur.has(p))), anchor: null });
     },
-    async createFolder(name, o = {}) {
+    async createFolder(name) {
       const bad = invalidNameReason(name);
       if (bad) throw new Error(bad);
       const target = joinRemotePath(currentPath(get()), name);
       await (await deps.getClient()).createFolder(target);
-      if (o.open) {
-        set({ pathStack: [...get().pathStack, target] });
-      }
+      set({ pathStack: [...get().pathStack, target] });
       await load();
     },
     async createFile(name) {
@@ -293,16 +313,12 @@ export function createExplorer(deps: ExplorerDeps): StoreApi<ExplorerState> & Ex
       // The entries on screen can be stale or only the first page, so a target in a page that was never loaded would be
       // refused by the host midway and could strand a file under its temp name: read the whole folder fresh as well.
       const shown = new Set(get().entries.map((x) => x.path));
-      try {
-        let cursor: string | undefined;
-        do {
-          const l = await client.list(currentPath(get()), { cursor });
-          for (const x of l.entries) shown.add(x.path);
-          cursor = l.nextCursor;
-        } while (cursor);
-      } catch {
-        // No fresh listing: the host still refuses a taken name, and each failed item is put back below.
-      }
+      // A folder that cannot be read fails the whole batch here, before any file has moved.
+      await listAllEntries(async (cursor) => {
+        const l = await client.list(currentPath(get()), { cursor });
+        for (const x of l.entries) shown.add(x.path);
+        return l;
+      });
       // Only a rename that really goes ahead vacates its old name, so refusing one (its target is taken) can in turn
       // leave the rename that wanted the name it would have vacated without a free target: repeat until stable, so no
       // file is moved to a temp name that it then cannot leave again.
@@ -396,8 +412,8 @@ export interface Explorer {
   clearSelection(): void;
   selectAll(displayed: Entry[]): void;
   invertSelection(displayed: Entry[]): void;
-  /** [open] navigates into the new folder instead of re-listing the current one. */
-  createFolder(name: string, o?: { open?: boolean }): Promise<void>;
+  /** Creates the folder and navigates into it (one listing, of the new folder). */
+  createFolder(name: string): Promise<void>;
   createFile(name: string): Promise<void>;
   rename(oldPath: string, newName: string): Promise<void>;
   deleteSelected(o?: { permanent?: boolean }): Promise<BatchResult>;

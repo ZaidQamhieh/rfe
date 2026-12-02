@@ -14,17 +14,20 @@ export async function saveRoots(kv: KeyValueStore, hostId: string, value: Cached
 export async function loadRoots(kv: KeyValueStore, hostId: string): Promise<CachedRoots | null> {
   const raw = await kv.get(key(hostId));
   if (!raw) return null;
+  let parsed: unknown;
   try {
-    const j = JSON.parse(raw) as Partial<CachedRoots>;
-    if (!Array.isArray(j.roots) || !j.roots.every((r) => typeof r === 'string')) return null;
-    return {
-      roots: j.roots,
-      os: typeof j.os === 'string' ? j.os : undefined,
-      drives: Array.isArray(j.drives) ? j.drives.filter((d): d is Drive => typeof d === 'object' && d !== null && typeof (d as Drive).path === 'string') : undefined,
-    };
+    parsed = JSON.parse(raw);
   } catch {
     return null;
   }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const j = parsed as Partial<CachedRoots>;
+  if (!Array.isArray(j.roots) || !j.roots.every((r) => typeof r === 'string')) return null;
+  return {
+    roots: j.roots,
+    os: typeof j.os === 'string' ? j.os : undefined,
+    drives: Array.isArray(j.drives) ? j.drives.filter((d): d is Drive => typeof d === 'object' && d !== null && typeof (d as Drive).path === 'string') : undefined,
+  };
 }
 
 export const forgetRoots = (kv: KeyValueStore, hostId: string) => kv.remove(key(hostId));

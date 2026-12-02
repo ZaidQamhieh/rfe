@@ -1,0 +1,14 @@
+{
+  "id": "transfer-other-device-404",
+  "title": "A transfer session is visible only to the device that opened it; another paired device gets 404 NOT_FOUND (FR-7)",
+  "requirement": "FR-7",
+  "steps": [
+    {
+      "do": "transfer_cross_device",
+      "expect": {
+        "status": 404,
+        "code": "NOT_FOUND"
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { DEVICE_GRANTS, hasFileCapabilities, type Device, type DeviceGrant, type PairRequest } from '../../core/api/models';
 import { t, type StringKey } from '../../i18n';
-import { relativeLabel } from './relative';
+import { relativeLabel } from '../../core/format';
 
 /** The plain-words label of each thing a phone may be allowed to do. */
 const PHONE_PERMISSION_KEY: Record<DeviceGrant, StringKey> = {
@@ -32,6 +32,11 @@ export function phoneSubtitle(d: Device, now: Date = new Date()): string {
  */
 export function canEditPhone(d: Device, viewerIsOwner: boolean): boolean {
   return viewerIsOwner && hasFileCapabilities(d) && !d.viaLogin && !d.revoked;
+}
+
+/** Whether a phone's row opens: an owner can expand one they can edit, or a blocked one to remove it. */
+export function canExpandPhone(d: Device, viewerIsOwner: boolean): boolean {
+  return canEditPhone(d, viewerIsOwner) || (viewerIsOwner && !!d.revoked);
 }
 
 /** Whether Block applies: a phone that is not this one and not already blocked. */

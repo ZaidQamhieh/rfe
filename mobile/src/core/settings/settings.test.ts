@@ -1,6 +1,10 @@
 import { MemoryKeyValueStore } from '../storage/hostStore';
 import { K, SettingsRepo, defaultAppDefaults, loadSettings, resolveVisibility, resolveView } from './settings';
 
+test('low-disk warning threshold defaults to 1 GB', () => {
+  expect(defaultAppDefaults().lowDiskThresholdBytes).toBe(1073741824);
+});
+
 describe('settings compatible with the Flutter storage layout', () => {
   it('reads Flutter-written values (JSON text; string sets are JSON lists inside strings)', async () => {
     const kv = new MemoryKeyValueStore();

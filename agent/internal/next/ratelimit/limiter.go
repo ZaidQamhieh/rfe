@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// UnknownKey is the shared bucket for a request whose key is empty.
+const UnknownKey = "<unknown>"
+
 // bucket is one key's budget: when its window started and how many requests it
 // has made since.
 type bucket struct {
@@ -62,4 +65,19 @@ func (l *Limiter) Allow(key string, now time.Time) bool {
 	}
 	l.entries[key] = bucket{start: now, hits: 1}
 	return true
+}
+
+// RetryAfter reports how long until key's current window ends and its budget
+// resets. It is zero for a key with no live window.
+func (l *Limiter) RetryAfter(key string, now time.Time) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.entries[key]
+	if !ok {
+		return 0
+	}
+	if left := l.window - now.Sub(e.start); left > 0 {
+		return left
+	}
+	return 0
 }

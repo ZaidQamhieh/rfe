@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 	"testing"
@@ -147,6 +148,7 @@ func TestHealthLeaksNothingToAnUnpairedCaller(t *testing.T) {
 		}
 		var m map[string]any
 		res.json(t, &m)
+		delete(m, "accountsOn") // the one bit FR-13 publishes; nothing else may appear
 		if len(m) != 1 || m["status"] != system.HealthOK {
 			t.Fatalf("an unpaired caller got %s", res.Body.String())
 		}
@@ -271,6 +273,30 @@ func TestAppsListLaunchAndPatchValidation(t *testing.T) {
 	r.do("POST", "/apps/"+viewOnlyAppID+"/launch", tok, nil).wantError(t, http.StatusConflict, apps.CodeNotLaunchable)
 }
 
+func TestAppIconServesTheImageToADeviceThatMayViewApps(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	adminTok, _ := r.registerAdmin(newPhone("admin-1", 1))
+	tok, id := r.pairDevice(newPhone("phone-1", 2))
+
+	r.do("GET", "/apps/"+appID+"/icon", tok, nil).wantError(t, http.StatusForbidden, authz.CodeCapabilityDenied)
+	if res := r.do("PATCH", "/devices/"+id, adminTok, map[string]any{"viewApps": true}); res.Code != 200 {
+		t.Fatalf("patch = %d %s", res.Code, res.Body.String())
+	}
+	res := r.do("GET", "/apps/"+appID+"/icon", tok, nil)
+	if res.Code != http.StatusOK || res.Header().Get("Content-Type") != "image/png" || !bytes.Equal(res.Body.Bytes(), iconPNG) {
+		t.Fatalf("icon = %d %q %q", res.Code, res.Header().Get("Content-Type"), res.Body.String())
+	}
+	if got := res.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q", got)
+	}
+	if cc := res.Header().Get("Cache-Control"); !strings.Contains(cc, "private") {
+		t.Fatalf("Cache-Control = %q, want a private cache", cc)
+	}
+	r.do("GET", "/apps/not-an-id/icon", tok, nil).wantError(t, http.StatusBadRequest, apps.CodeBadAppID)
+	r.do("GET", "/apps/"+goneAppID+"/icon", tok, nil).wantError(t, http.StatusNotFound, apps.CodeNotFound)
+	r.do("GET", "/apps/"+viewOnlyAppID+"/icon", tok, nil).wantError(t, http.StatusNotFound, apps.CodeIconNotAvailable)
+}
+
 func TestPairingGenerateChecksTheJailAndHidesHostPaths(t *testing.T) {
 	var asked []string
 	r := newRig(t, rigOptions{validateJail: func(root string) (string, error) {
@@ -283,7 +309,7 @@ func TestPairingGenerateChecksTheJailAndHidesHostPaths(t *testing.T) {
 	adminTok, _ := r.registerAdmin(newPhone("admin-1", 1))
 	_, id := r.pairDevice(newPhone("phone-1", 2))
 
-	res := r.do("POST", "/pairing/generate", adminTok, nil)
+	res := r.do("POST", "/pairing/generate", "", nil, asLocal(localUser))
 	var out struct {
 		PairingCode      string `json:"pairingCode"`
 		ExpiresInSeconds int64  `json:"expiresInSeconds"`
@@ -296,10 +322,10 @@ func TestPairingGenerateChecksTheJailAndHidesHostPaths(t *testing.T) {
 	if res.Code != 200 || out.PairingCode == "" || out.ExpiresInSeconds <= 0 || out.QRPayload.PairingCode != out.PairingCode || out.QRPayload.CertFingerprint != testFingerprint {
 		t.Fatalf("generate = %d %s", res.Code, res.Body.String())
 	}
-	if res := r.do("POST", "/pairing/generate", adminTok, map[string]any{"guest": true, "jailRoot": "/ok"}); res.Code != 200 {
+	if res := r.do("POST", "/pairing/generate", "", map[string]any{"guest": true, "jailRoot": "/ok"}, asLocal(localUser)); res.Code != 200 {
 		t.Fatalf("guest generate = %d %s", res.Code, res.Body.String())
 	}
-	bad := r.do("POST", "/pairing/generate", adminTok, map[string]any{"guest": true, "jailRoot": "/etc"})
+	bad := r.do("POST", "/pairing/generate", "", map[string]any{"guest": true, "jailRoot": "/etc"}, asLocal(localUser))
 	bad.wantError(t, http.StatusBadRequest, api.CodeBadRequest)
 	patch := r.do("PATCH", "/devices/"+id, adminTok, map[string]any{"jailRoot": "/etc"})
 	patch.wantError(t, http.StatusBadRequest, api.CodeBadRequest)
@@ -327,9 +353,9 @@ func (e *pathError) Error() string { return "stat " + e.path + ": no such file" 
 
 func TestGuestJailWithoutAValidatorIsRefused(t *testing.T) {
 	r := newRig(t, rigOptions{})
-	adminTok, _ := r.registerAdmin(newPhone("admin-1", 1))
-	r.do("POST", "/pairing/generate", adminTok, map[string]any{"guest": true, "jailRoot": "/x"}).wantError(t, http.StatusBadRequest, api.CodeBadRequest)
-	r.do("POST", "/pairing/generate", adminTok, "{broken").wantError(t, http.StatusBadRequest, api.CodeBadRequest)
+	r.registerAdmin(newPhone("admin-1", 1))
+	r.do("POST", "/pairing/generate", "", map[string]any{"guest": true, "jailRoot": "/x"}, asLocal(localUser)).wantError(t, http.StatusBadRequest, api.CodeBadRequest)
+	r.do("POST", "/pairing/generate", "", "{broken", asLocal(localUser)).wantError(t, http.StatusBadRequest, api.CodeBadRequest)
 }
 
 func TestLogoutIsAnEmpty204(t *testing.T) {

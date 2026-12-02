@@ -1,0 +1,32 @@
+{
+  "id": "c1-delete-missing-trash",
+  "title": "A missing path in a non-permanent delete is a failed item; the present path still runs (C1)",
+  "requirement": "C1",
+  "setup": [
+    "file:a.txt"
+  ],
+  "steps": [
+    {
+      "do": "delete",
+      "paths": [
+        "{root}/a.txt",
+        "{root}/missing.txt"
+      ],
+      "permanent": false,
+      "expect": {
+        "status": 200,
+        "results": [
+          {
+            "path": "{root}/a.txt",
+            "ok": true
+          },
+          {
+            "path": "{root}/missing.txt",
+            "ok": false,
+            "code": "PATH_NOT_FOUND"
+          }
+        ]
+      }
+    }
+  ]
+}

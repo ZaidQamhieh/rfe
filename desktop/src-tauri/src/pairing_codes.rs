@@ -1,30 +1,26 @@
-//! Generate a one-time pairing code for a phone (`POST /pairing/generate`). Only an admin session
-//! (one signed in with the account) may do it; any other session gets a plain "not allowed"
-//! state instead of an error. The code goes to the window once, to be shown; this app never
-//! writes it to `state.json`, the keystore or the log, and keeps no copy after answering.
+//! Mints one-time pairing codes for a phone and ends the live pairing QR, both over the agent's local socket.
+//! The code is returned once to be shown and is never written to disk or the log, and no copy is kept.
 
-use crate::agent_client::{AgentClient, AgentError};
+use crate::agent_client::{AgentError, GeneratedCode};
 use crate::applog;
-use crate::flows;
-use crate::health::{STATUS_FORBIDDEN, STATUS_UNAUTHORIZED};
-use crate::secrets::Offloaded;
+use crate::health::STATUS_FORBIDDEN;
+use crate::local_transport::LocalClient;
 use serde::Serialize;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How long the agent program on this PC may take to answer one admin command before the window stops
-/// waiting for it and stops the program, so a hung program cannot freeze the dialog.
+/// How long the agent program may take to answer one admin command before it is stopped.
 const CLI_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How often a running agent program is checked for having finished while the window waits for it.
+/// How often a running agent program is checked for having finished.
 const CLI_POLL: Duration = Duration::from_millis(25);
 
-/// How long a code made here stays valid. Shorter than the agent's default hour, because the
-/// code sits on a screen; "Generate a new code" makes another.
+/// How long a generated code stays valid: shorter than the agent's default hour.
 pub const TTL_SECONDS: u64 = 600;
 
-/// What the window gets: a code and its lifetime, or the fact that this login may not make one.
+/// The result of a code request: a code and its lifetime, or a `forbidden` status.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeView {
@@ -33,12 +29,11 @@ pub struct CodeView {
     /// Empty unless `status` is `"ok"`.
     pub code: String,
     pub expires_in_seconds: u64,
-    /// The text the phone's QR scanner reads (JSON); carries the live code, so it is redacted in
-    /// `Debug` and never logged. Empty unless `status` is `"ok"`.
+    /// The JSON text the phone's QR scanner reads; it carries the live code, so `Debug` redacts it. Empty unless `status` is "ok".
     pub qr: String,
 }
 
-// Not derived: a `{:?}` in a log line or a test failure must not print a live pairing code.
+// `Debug` is written by hand, so formatting a value never prints the live code.
 impl std::fmt::Debug for CodeView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CodeView")
@@ -57,68 +52,51 @@ impl std::fmt::Debug for CodeView {
     }
 }
 
-/// Mints a code with the saved login. A refusal because the session is not an admin one is a
-/// result (`forbidden`), not an error, so the window can explain it; every other failure is an
-/// error whose text is shown as it is.
-pub async fn generate(dir: &Path, store: &Offloaded) -> Result<CodeView, AgentError> {
-    generate_for(dir, store, TTL_SECONDS).await
+/// Mints a code with the default lifetime on the agent whose data folder is `agent_dir`, over its local socket. A 403 is returned as `forbidden`; every other failure is an error.
+pub async fn generate(agent_dir: &Path) -> Result<CodeView, AgentError> {
+    generate_for(agent_dir, TTL_SECONDS).await
 }
 
 /// The lifetimes the settings offer, in seconds: two, five and ten minutes.
 pub const LIFETIMES: [u64; 3] = [120, 300, 600];
 
-/// Like `generate`, with a lifetime from [`LIFETIMES`]; anything else is the default.
-pub async fn generate_for(
-    dir: &Path,
-    store: &Offloaded,
-    ttl_seconds: u64,
-) -> Result<CodeView, AgentError> {
-    let ttl = if LIFETIMES.contains(&ttl_seconds) {
-        ttl_seconds
-    } else {
-        TTL_SECONDS
-    };
-    let r = generate_inner(dir, store, ttl).await;
-    match &r {
-        Ok(v) if v.status == "ok" => applog::info("pairing code generation: ok"),
-        Ok(_) => {
-            applog::info("pairing code generation: refused, this login is not an admin session")
-        }
-        Err(e) => applog::error(&format!("pairing code generation failed: {e}")),
-    }
+/// Mints a code with a requested lifetime, limited to the allowed values; anything else uses the default.
+pub async fn generate_for(agent_dir: &Path, ttl_seconds: u64) -> Result<CodeView, AgentError> {
+    let r = generate_attempt(agent_dir, ttl_seconds).await;
+    log_generation(&r);
     r
 }
 
-async fn generate_inner(
-    dir: &Path,
-    store: &Offloaded,
-    ttl_seconds: u64,
-) -> Result<CodeView, AgentError> {
-    let saved = {
-        let dir = dir.to_path_buf();
-        store
-            .run(move |s| flows::load_saved(&dir, s))
-            .await
-            .map_err(AgentError::Local)?
-    };
-    if saved.token.is_empty() || saved.host.is_empty() {
-        return Err(AgentError::Local("not signed in".into()));
+/// Returns the lifetime when it is one of LIFETIMES, else the default lifetime.
+fn clamp_lifetime(ttl_seconds: u64) -> u64 {
+    if LIFETIMES.contains(&ttl_seconds) {
+        ttl_seconds
+    } else {
+        TTL_SECONDS
     }
-    // The pin list is the record of what is trusted: a forgotten pin ends the session here.
-    let pinned = flows::list_pins(dir)
-        .map_err(AgentError::Local)?
-        .into_iter()
-        .find(|p| p.host == flows::pin_key(&saved.host))
-        .map(|p| p.fingerprint)
-        .ok_or_else(|| {
-            AgentError::Local(format!(
-                "{} is no longer a trusted agent; connect and compare its fingerprint again",
-                saved.host
-            ))
-        })?;
-    let made = AgentClient::pinned(&saved.host, &pinned)?
-        .generate_pairing_code(&saved.token, ttl_seconds)
-        .await;
+}
+
+async fn generate_attempt(agent_dir: &Path, ttl_seconds: u64) -> Result<CodeView, AgentError> {
+    generate_inner(agent_dir, clamp_lifetime(ttl_seconds)).await
+}
+
+fn log_generation(r: &Result<CodeView, AgentError>) {
+    match r {
+        Ok(v) if v.status == "ok" => applog::info("pairing code generation: ok"),
+        Ok(_) => applog::info("pairing code generation: refused by the agent"),
+        Err(e) => applog::error(&format!("pairing code generation failed: {e}")),
+    }
+}
+
+async fn generate_inner(agent_dir: &Path, ttl_seconds: u64) -> Result<CodeView, AgentError> {
+    let body = serde_json::json!({ "ttlSeconds": ttl_seconds });
+    let made = LocalClient::for_data_dir(agent_dir)
+        .call_checked("POST", "/pairing/generate", Some(&body))
+        .await
+        .and_then(|v| {
+            serde_json::from_value::<GeneratedCode>(v)
+                .map_err(|e| AgentError::Local(format!("unexpected response: {e}")))
+        });
     match made {
         Ok(g) if g.pairing_code.is_empty() => Err(AgentError::Local(
             "unexpected response: the agent sent no pairing code".into(),
@@ -147,31 +125,38 @@ async fn generate_inner(
             expires_in_seconds: 0,
             qr: String::new(),
         }),
-        Err(e) => {
-            if let AgentError::Server {
-                status: STATUS_UNAUTHORIZED,
-                ..
-            } = &e
-            {
-                // The agent refuses this token: drop the dead login so the window goes back to
-                // sign-in, as for the device list.
-                let dir = dir.to_path_buf();
-                let token = saved.token.clone();
-                store
-                    .run(move |st| flows::drop_refused_token(&dir, st, &token))
-                    .await
-                    .map_err(AgentError::Local)?;
-            }
-            Err(e)
+        Err(e) => Err(e),
+    }
+}
+
+/// Ends the live pairing QR of the agent in `agent_dir` (`DELETE /pairing/qr`); it succeeds when none is live.
+pub async fn close_qr(agent_dir: &Path) -> Result<(), AgentError> {
+    let r = LocalClient::for_data_dir(agent_dir)
+        .call_checked("DELETE", "/pairing/qr", None)
+        .await
+        .map(|_| ());
+    match &r {
+        Ok(()) => applog::debug("pairing QR closed"),
+        Err(e) => applog::error(&format!("closing the pairing QR failed: {e}")),
+    }
+    r
+}
+/// A pairing code from the agent on this PC: over its local socket when the agent runs, otherwise through its command line. Any other failure is returned as it is.
+pub async fn generate_on_this_pc(ttl_seconds: u64) -> Result<CodeView, AgentError> {
+    let ttl_seconds = clamp_lifetime(ttl_seconds);
+    let client = LocalClient::this_pc()?;
+    match generate_attempt(client.data_dir(), ttl_seconds).await {
+        Err(e) if LocalClient::cli_fallback_allowed(&e) => generate_local(ttl_seconds).await,
+        r => {
+            log_generation(&r);
+            r
         }
     }
 }
 
-/// A pairing code from the agent on this PC, for when no computer has been added yet. It runs the
-/// agent's own `pair -json` (the admin CLI opens the agent's data directly, so no login is
-/// needed), the same code `rfe pair` prints. Same shape as [`generate_for`], so the window shows it
-/// the same way.
+/// A pairing code from the agent on this PC, through its own `pair -json` command, which opens its data directly and needs no sign-in.
 pub async fn generate_local(ttl_seconds: u64) -> Result<CodeView, AgentError> {
+    let ttl_seconds = clamp_lifetime(ttl_seconds);
     let out = tokio::task::spawn_blocking(move || {
         let bin = local_agent_bin().ok_or_else(|| {
             AgentError::Local(
@@ -212,10 +197,8 @@ pub async fn generate_local(ttl_seconds: u64) -> Result<CodeView, AgentError> {
     })
 }
 
-/// Runs one of the agent's admin commands on this PC (no sign-in: the admin CLI opens the agent's
-/// data directly) and returns what it printed. Only the commands the Devices page needs are allowed,
-/// and ids and permission lists are checked so nothing can be smuggled in as a flag.
-pub async fn local_admin(args: Vec<String>) -> Result<String, AgentError> {
+/// Whether `args` is an allowed admin command, with every id and permission list checked so nothing can be passed as a flag.
+fn admin_allowed(args: &[String]) -> bool {
     let word = |s: &str| {
         !s.is_empty()
             && s.len() <= 120
@@ -224,10 +207,12 @@ pub async fn local_admin(args: Vec<String>) -> Result<String, AgentError> {
                 .all(|c| c.is_ascii_alphanumeric() || "-,".contains(c))
     };
     let on_off = |s: &str| matches!(s, "on" | "off");
+    let app_id =
+        |s: &str| s.len() <= 80 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     // A folder limit is a path (or empty to clear it); it must not look like a flag.
     let folder =
         |s: &str| s.len() <= 4096 && !s.starts_with('-') && !s.chars().any(char::is_control);
-    let ok = match args
+    match args
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>()
@@ -239,13 +224,28 @@ pub async fn local_admin(args: Vec<String>) -> Result<String, AgentError> {
         ["apps", id, view, launch] => word(id) && on_off(view) && on_off(launch),
         ["readonly", id, v] => word(id) && on_off(v),
         ["jail", id, path] => word(id) && folder(path),
+        ["apps-policy"] => true,
+        ["apps-policy", "set", v, ids @ ..] => {
+            on_off(v) && ids.len() <= 1000 && ids.iter().all(|i| app_id(i))
+        }
         ["pair", "requests", "-json"] => true,
-        ["pair", "accept", id] | ["pair", "reject", id] => word(id),
+        ["pair", "accept", id, code] => {
+            word(id) && code.len() == 8 && code.chars().all(|c| c.is_ascii_digit())
+        }
+        ["pair", "reject", id] => word(id),
         ["audit", "-json", "-n", n] => n.len() <= 3 && n.chars().all(|c| c.is_ascii_digit()),
         _ => false,
-    };
-    if !ok {
+    }
+}
+
+/// Runs one allowed admin command on this PC and returns its output. Owner commands go over the local socket when the agent runs; the rest use the agent's command line.
+pub async fn local_admin(args: Vec<String>) -> Result<String, AgentError> {
+    if !admin_allowed(&args) {
         return Err(AgentError::Local("that command is not allowed".into()));
+    }
+    // Owner-only routes go over the local socket; the command line is used only when the agent is not running.
+    if let Some(done) = admin_over_socket(&args).await {
+        return done;
     }
     let out = tokio::task::spawn_blocking(move || {
         let bin = local_agent_bin()
@@ -266,10 +266,48 @@ pub async fn local_admin(args: Vec<String>) -> Result<String, AgentError> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Runs the agent program `bin` with `args` and returns what it printed, like `Command::output`, but
-/// gives up after `timeout`: the program is then stopped through the process id recorded when it was
-/// started (never by name), reaped, and an error says it did not answer. Its output is read on two
-/// helper threads while it runs, so a program that prints more than a pipe holds cannot block itself.
+/// Runs an owner command over the local socket and returns the text the command line would print. `None` means the command line must be used: the command is not served there, or the agent is not running.
+async fn admin_over_socket(args: &[String]) -> Option<Result<String, AgentError>> {
+    let dir = crate::local_transport::agent_data_dir().ok()?;
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let done = match words.as_slice() {
+        ["pair", "requests", "-json"] => LocalClient::for_data_dir(&dir)
+            .call_checked("GET", "/pair/requests", None)
+            .await
+            .map(|v| v.get("requests").cloned().unwrap_or_default().to_string()),
+        ["pair", "accept", id, code] => {
+            // Typed approval has no command-line form, so it never falls back.
+            return Some(answered(
+                crate::pair_inbox::approve_code(&dir, id, code).await,
+            ));
+        }
+        ["pair", "reject", id] => answered(crate::pair_inbox::answer(&dir, id, false).await),
+        ["apps-policy", "set", restricted, ids @ ..] => {
+            let allowed: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+            crate::apps::set_policy(&dir, *restricted == "on", &allowed)
+                .await
+                .map(|p| serde_json::to_string(&p).unwrap_or_default())
+        }
+        _ => return None,
+    };
+    match done {
+        Err(e) if LocalClient::cli_fallback_allowed(&e) => None,
+        other => Some(other),
+    }
+}
+
+/// What the command line would say for an answered pairing request.
+fn answered(r: Result<crate::pair_inbox::Answer, AgentError>) -> Result<String, AgentError> {
+    match r? {
+        crate::pair_inbox::Answer::Done => Ok(String::new()),
+        // The same words the command line prints.
+        crate::pair_inbox::Answer::Gone => {
+            Err(AgentError::Local("0 waiting requests match that id".into()))
+        }
+    }
+}
+
+/// Runs the agent program `bin` with `args` and returns its output, like `Command::output`, but stops it by process id after `timeout` and returns an error. Output is read on two threads while it runs, so a large output cannot block it.
 fn run_cli(bin: &Path, args: &[String], timeout: Duration) -> Result<Output, AgentError> {
     let run_err =
         |e: std::io::Error| AgentError::Local(format!("could not run the RFE agent: {e}"));
@@ -320,8 +358,7 @@ fn run_cli(bin: &Path, args: &[String], timeout: Duration) -> Result<Output, Age
     })
 }
 
-/// The agent program on this PC: `$RFE_AGENT_BIN`, else `rfe` (or the older `rfe-agent`) on the
-/// PATH, beside the desktop app, in `~/.local/bin` or in `/usr/bin`.
+/// Finds the agent program: `$RFE_AGENT_BIN`, else `rfe` or `rfe-agent` on the PATH, beside the app, in `~/.local/bin` or `/usr/bin`. Picks the first that answers `info -json`, else the first found; a program that answered is remembered.
 fn local_agent_bin() -> Option<std::path::PathBuf> {
     if let Some(p) = std::env::var_os("RFE_AGENT_BIN").map(std::path::PathBuf::from) {
         if p.is_file() {
@@ -342,14 +379,43 @@ fn local_agent_bin() -> Option<std::path::PathBuf> {
         dirs.push(std::path::PathBuf::from(h).join(".local/bin"));
     }
     dirs.push("/usr/bin".into());
-    ["rfe", "rfe-agent"]
+    static VERIFIED: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+    {
+        // The lock covers only the cached-path read; the probes below run without it.
+        let verified = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = verified.as_ref().filter(|p| p.is_file()) {
+            return Some(p.clone());
+        }
+    }
+    let found: Vec<std::path::PathBuf> = ["rfe", "rfe-agent"]
         .iter()
         .flat_map(|n| dirs.iter().map(move |d| d.join(n)))
-        .find(|p| p.is_file())
+        .filter(|p| p.is_file())
+        .collect();
+    let info = |p: &Path| {
+        let args = ["info".to_string(), "-json".to_string()];
+        run_cli(p, &args, CLI_TIMEOUT).is_ok_and(|o| o.status.success())
+    };
+    let (pick, answered) = pick_agent_bin(&found, info)?;
+    if answered {
+        *VERIFIED.lock().unwrap_or_else(|e| e.into_inner()) = Some(pick.clone());
+    }
+    Some(pick)
 }
 
-/// `run_cli` against `/bin/sh` stand-ins. The hung-program case, with the 10 s limit and the pid check,
-/// is in tests/pairing_cli_timeout.rs.
+/// The first of `found` that `works` (true in the second place), else the first of them (false); none if
+/// nothing was found.
+fn pick_agent_bin(
+    found: &[std::path::PathBuf],
+    works: impl Fn(&Path) -> bool,
+) -> Option<(std::path::PathBuf, bool)> {
+    match found.iter().find(|p| works(p)) {
+        Some(p) => Some((p.clone(), true)),
+        None => found.first().map(|p| (p.clone(), false)),
+    }
+}
+
+/// Tests the agent command line against `/bin/sh` stand-ins; the hung-program case is covered elsewhere.
 #[cfg(all(test, unix))]
 mod pairing_cli_tests {
     use super::run_cli;
@@ -396,16 +462,53 @@ mod pairing_cli_tests {
 }
 
 #[cfg(test)]
+mod agent_bin_tests {
+    use super::pick_agent_bin;
+    use std::path::{Path, PathBuf};
+    fn paths(names: &[&str]) -> Vec<PathBuf> {
+        names.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn the_first_program_that_answers_is_used_even_when_an_earlier_one_does_not() {
+        let found = paths(&["a/rfe-agent", "b/rfe-agent", "a/rfe"]);
+        let works = |p: &Path| p != Path::new("a/rfe-agent");
+        assert_eq!(
+            pick_agent_bin(&found, works),
+            Some((PathBuf::from("b/rfe-agent"), true))
+        );
+    }
+
+    #[test]
+    fn when_none_answers_the_first_one_found_is_the_fallback() {
+        let found = paths(&["a/rfe-agent", "a/rfe"]);
+        assert_eq!(
+            pick_agent_bin(&found, |_| false),
+            Some((PathBuf::from("a/rfe-agent"), false))
+        );
+        assert_eq!(pick_agent_bin(&[], |_| true), None);
+    }
+
+    #[test]
+    fn a_program_is_not_asked_after_one_has_answered() {
+        let found = paths(&["a/rfe-agent", "a/rfe"]);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let works = |p: &Path| {
+            asked.borrow_mut().push(p.to_path_buf());
+            true
+        };
+        pick_agent_bin(&found, works);
+        assert_eq!(asked.borrow().len(), 1);
+    }
+}
+
+#[cfg(test)]
 mod local_admin_tests {
-    use super::local_admin;
+    use super::admin_allowed;
 
     fn refused(args: &[&str]) -> bool {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-        let r = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap()
-            .block_on(local_admin(args));
-        matches!(r, Err(e) if e.to_string().contains("not allowed"))
+        !admin_allowed(&args)
     }
 
     #[test]
@@ -414,10 +517,23 @@ mod local_admin_tests {
         assert!(refused(&["jail", "abc", "/a\nb"]));
         assert!(refused(&["readonly", "abc", "maybe"]));
         assert!(refused(&["apps", "abc", "on"]));
-        assert!(refused(&["pair", "accept", "a b"]));
+        assert!(refused(&["pair", "accept", "a b", "12345678"]));
+        assert!(refused(&["pair", "accept", "abc"]));
+        assert!(refused(&["pair", "accept", "abc", "-1234567"]));
+        assert!(!refused(&["pair", "accept", "abc", "12345678"]));
         assert!(refused(&["audit", "-json", "-n", "99999"]));
         assert!(refused(&["setup"]));
         assert!(refused(&["devices", "-json", "-data", "/tmp"]));
+    }
+
+    #[test]
+    fn apps_policy_takes_only_its_two_shapes() {
+        let id = format!("app_{}", "a".repeat(64));
+        assert!(!refused(&["apps-policy"]));
+        assert!(!refused(&["apps-policy", "set", "on", &id]));
+        assert!(refused(&["apps-policy", "set", "maybe"]));
+        assert!(refused(&["apps-policy", "set", "on", "--data"]));
+        assert!(refused(&["apps-policy", "-data", "/tmp"]));
     }
 
     #[test]

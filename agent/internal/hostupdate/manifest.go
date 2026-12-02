@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/launcher"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/minclient"
 )
 
 // Bundle is one downloadable archive of a release for one OS and CPU.
@@ -22,17 +23,20 @@ type Bundle struct {
 }
 
 // Release is the signed release manifest. MinInstalled, when set, is the oldest installed version that may
-// update straight to this release.
+// update straight to this release. MinClientAPI, when above 0, is the minimum client apiVersion this release asks
+// the agent to enforce from now on; it only ever raises the floor.
 type Release struct {
 	Version      string    `json:"version"`
 	Released     time.Time `json:"released"`
 	MinInstalled string    `json:"min_installed,omitempty"`
+	MinClientAPI int       `json:"min_client_api,omitempty"`
 	Bundles      []Bundle  `json:"bundles"`
 }
 
 // ParseRelease decodes and validates manifest JSON: a version usable as a directory name and valid as semver,
 // a release time, and for every bundle a platform, a URL, a positive size within the hard cap and a 64-digit
-// SHA-256. Two bundles for the same platform are refused as ambiguous. It does not check any signature.
+// SHA-256. A min_client_api outside the allowed range is refused. Two bundles for the same platform are refused
+// as ambiguous. It does not check any signature.
 func ParseRelease(data []byte) (*Release, error) {
 	var r Release
 	if err := json.Unmarshal(data, &r); err != nil {
@@ -48,6 +52,9 @@ func ParseRelease(data []byte) (*Release, error) {
 		if _, err := parseSemver(r.MinInstalled); err != nil {
 			return nil, err
 		}
+	}
+	if r.MinClientAPI < 0 || r.MinClientAPI > minclient.MaxFloor {
+		return nil, fmt.Errorf("%w: min_client_api %d is outside 0..%d", ErrBadManifest, r.MinClientAPI, minclient.MaxFloor)
 	}
 	if r.Released.IsZero() {
 		return nil, fmt.Errorf("%w: released time is missing", ErrBadManifest)
@@ -76,8 +83,7 @@ func ParseRelease(data []byte) (*Release, error) {
 }
 
 // Verify checks that sigB64 (base64 of a 64-byte Ed25519 signature, surrounding whitespace allowed) is a valid
-// signature of exactly msg under the primary or the spare key. With no key configured it always fails
-// (ErrNoTrustedKeys), so an unconfigured build can never accept an update.
+// signature of exactly msg under the primary or the spare key. With no key configured it always fails.
 func (k Keys) Verify(msg, sigB64 []byte) error {
 	var keys []ed25519.PublicKey
 	for _, key := range []ed25519.PublicKey{k.Primary, k.Spare} {

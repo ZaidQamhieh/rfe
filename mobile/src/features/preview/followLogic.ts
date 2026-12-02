@@ -3,6 +3,9 @@ import { decodeAsText } from './textDecode';
 /** The most one poll fetches; a bigger jump is read over several polls. */
 export const FOLLOW_CHUNK_BYTES = 1024 * 1024;
 
+/** Byte cap for one follow fetch: twice the chunk size. */
+export const followFetchCap = (): number => FOLLOW_CHUNK_BYTES * 2;
+
 export type FollowStep = { kind: 'idle' } | { kind: 'append'; range: string } | { kind: 'truncated' };
 
 /** What to do once the host reports [current] bytes and [known] bytes are already shown. */

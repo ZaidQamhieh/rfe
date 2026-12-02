@@ -2,7 +2,7 @@ import { File } from 'expo-file-system';
 import { Stack, useNavigation } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AgentApiError } from '../core/api/agentClient';
@@ -17,6 +17,9 @@ import { PreviewIconButton } from '../features/preview/PreviewChrome';
 import { fetchPreviewFile, MAX_EDITABLE_BYTES } from '../features/preview/previewFile';
 import { useEditorSession } from '../features/preview/session';
 import { decodeAsText } from '../features/preview/textDecode';
+import { queueWhenOffline } from '../features/transfers/pendingChanges';
+import { pendingChanges } from '../features/transfers/pendingStore';
+import { ignoreError } from '../core/log';
 import { MONO } from '../features/preview/viewers/TextViewer';
 
 /**
@@ -44,11 +47,13 @@ function EditorBody() {
   const dialogs = useDialogs();
   const navigation = useNavigation();
   const { host, entry, text: initialText, onSaved } = useEditorSession((s) => s.session)!;
-  const text = useRef(initialText);
+  // A save still waiting for the computer is the newest text: editing goes on from it, on the version it was based on.
+  const [waiting] = useState(() => pendingChanges.list().flatMap((p) => (p.kind === 'save' && p.hostId === host.id && p.path === entry.path ? [p] : []))[0]);
+  const text = useRef(waiting?.text ?? initialText);
   const revision = useRef(0);
-  const base = useRef<string | undefined>(entry.modified);
+  const base = useRef<string | undefined>(waiting ? waiting.baseModified : entry.modified);
   const [generation, setGeneration] = useState(0); // remounts the uncontrolled input on reload
-  const [seedText, setSeedText] = useState(initialText);
+  const [seedText, setSeedText] = useState(waiting?.text ?? initialText);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const guard = useRef({ dirty: false, saving: false });
@@ -76,11 +81,13 @@ function EditorBody() {
   async function save(forceOverwrite = false) {
     if (saving) return;
     const atSave = revision.current;
+    const sent = text.current;
     setSaving(true);
     try {
       const client = await clientForHost(host);
-      const updated: Entry = await client.putContent(entry.path, text.current, forceOverwrite ? undefined : base.current);
+      const updated: Entry = await client.putContent(entry.path, sent, forceOverwrite ? undefined : base.current);
       base.current = updated.modified;
+      void pendingChanges.removeSave(host.id, entry.path).catch(ignoreError('drop a superseded save'));
       // Only the snapshot taken at save time was persisted; typing during the save stays dirty.
       setDirty(revision.current !== atSave);
       setSaving(false);
@@ -92,7 +99,10 @@ function EditorBody() {
       if (code === 'READ_ONLY') toast.error(t('readOnlyModeSaveError'));
       else if (code === 'PAYLOAD_TOO_LARGE') toast.error(t('fileTooLargeToSave'));
       else if (code === 'STALE_WRITE') await resolveStale();
-      else toast.error(t('couldNotSaveFile', { error: humanizeError(e) }), () => void save(forceOverwrite));
+      else if (await queueWhenOffline(pendingChanges, host.id, e, [{ kind: 'save', path: entry.path, text: sent, baseModified: base.current, overwrite: false }])) {
+        setDirty(revision.current !== atSave);
+        toast.info(t('pcQueued'));
+      } else toast.error(t('couldNotSaveFile', { error: humanizeError(e) }), () => void save(forceOverwrite));
     }
   }
 
@@ -131,7 +141,7 @@ function EditorBody() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.surface }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.surface }}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={{ paddingTop: insets.top + 6, paddingBottom: Spacing.sm, paddingHorizontal: Spacing.md2, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <PreviewIconButton label={t('backLabel')} onPress={() => navigation.goBack()}>

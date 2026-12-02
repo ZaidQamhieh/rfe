@@ -1,0 +1,19 @@
+{
+  "id": "fr16-local-clear-allowed",
+  "title": "The owner's local socket clears the pairing locks (FR-16)",
+  "requirement": "FR-16",
+  "steps": [
+    {
+      "do": "call",
+      "local": true,
+      "method": "DELETE",
+      "path": "/pair/locks",
+      "body": {
+        "source": "192.0.2.7"
+      },
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

@@ -84,6 +84,7 @@ func (a xAdapter) Chmod(p string, mode fs.FileMode) (*api.FileEntry, error) {
 // xProvider gives each caller a service over the whole set, or over a set
 // narrowed to its jail, like the real provider.
 type xProvider struct {
+	trash      string // when set, each service gets a trash here (WithTrash), as the daemon does
 	t          *testing.T
 	set        *rootfs.Set
 	recentHook func(ctx context.Context, req api.RecentRequest) (*api.RecentPage, error)
@@ -99,7 +100,14 @@ func (p *xProvider) For(pr authz.Principal, _ authz.Policy) (api.FileService, er
 		p.t.Cleanup(func() { _ = n.Close() })
 		set = n
 	}
-	return xAdapter{filesAdapter{files.New(set)}, p.recentHook}, nil
+	svc := files.New(set)
+	if p.trash != "" {
+		if err := svc.WithTrash(p.trash); err != nil {
+			return nil, err
+		}
+		p.t.Cleanup(func() { _ = svc.Close() })
+	}
+	return xAdapter{filesAdapter{svc}, p.recentHook}, nil
 }
 
 // xRig is the HTTP stack with the fs-extra routes served by real services.
@@ -114,7 +122,13 @@ type xRig struct {
 // newXRig builds the stack over a fresh root folder and an admin device.
 func newXRig(t *testing.T, hook func(context.Context, api.RecentRequest) (*api.RecentPage, error)) *xRig {
 	t.Helper()
-	r := newRig(t, rigOptions{})
+	return newXRigOpts(t, hook, rigOptions{})
+}
+
+// newXRigOpts is newXRig with the rig's options: the account options and the client floor.
+func newXRigOpts(t *testing.T, hook func(context.Context, api.RecentRequest) (*api.RecentPage, error), ro rigOptions) *xRig {
+	t.Helper()
+	r := newRig(t, ro)
 	root := t.TempDir()
 	set, err := rootfs.New([]string{root}, rootfs.Options{})
 	if err != nil {
@@ -132,7 +146,7 @@ func newXRig(t *testing.T, hook func(context.Context, api.RecentRequest) (*api.R
 	h, err := api.New(api.Config{
 		Pairing: panicPairing{r.svc}, Devices: r.db, System: sys, Policy: r.set, Logger: r.logs,
 		Apps:  apps.New(apps.Config{Lister: fakeLister{}, Launcher: r.launcher}),
-		Files: &xProvider{t: t, set: set, recentHook: hook}, Clock: clock,
+		Files: &xProvider{t: t, set: set, recentHook: hook, trash: t.TempDir()}, Clock: clock, MinClient: ro.minClient, Host: api.HostServices{AccountOption: func() bool { return !ro.accountsOff }},
 	})
 	if err != nil {
 		t.Fatal(err)

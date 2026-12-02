@@ -75,7 +75,7 @@ jobs:
 
       - name: Build the agent the tests run against
         working-directory: agent
-        run: go build -o "$RUNNER_TEMP/rfe" ./cmd/agent
+        run: go build -o "$RUNNER_TEMP/rfe" ./cmd/agent-next
 
       - name: rustfmt
         run: cargo fmt --all --check

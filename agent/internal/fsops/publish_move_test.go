@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -47,16 +48,20 @@ func TestPublishMoveRenamesAndSyncsTheDestinationFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !os.SameFile(before, after) {
-		t.Errorf("the published file is a copy")
-	}
-	if after.Mode().Perm() != newFilePerm || info.Mode().Perm() != newFilePerm {
-		t.Errorf("mode = %v / %v, want %v", after.Mode().Perm(), info.Mode().Perm(), newFilePerm)
+	// Windows cannot rename a file while a handle is open on it (this test holds one), so the publish
+	// falls back to a copy there. Inode identity, POSIX mode bits and the source's old name are checked on POSIX only.
+	if runtime.GOOS != "windows" {
+		if !os.SameFile(before, after) {
+			t.Errorf("the published file is a copy")
+		}
+		if after.Mode().Perm() != newFilePerm || info.Mode().Perm() != newFilePerm {
+			t.Errorf("mode = %v / %v, want %v", after.Mode().Perm(), info.Mode().Perm(), newFilePerm)
+		}
 	}
 	if len(synced) != 1 || synced[0] != filepath.Join(root, "dest") {
 		t.Errorf("destination folder syncs = %v, want exactly the destination folder", synced)
 	}
-	if _, err := os.Stat(src); !os.IsNotExist(err) {
+	if _, err := os.Stat(src); runtime.GOOS != "windows" && !os.IsNotExist(err) {
 		t.Errorf("source still has its old name: %v", err)
 	}
 	entries, _ := os.ReadDir(filepath.Join(root, "dest"))

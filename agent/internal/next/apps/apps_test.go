@@ -579,3 +579,20 @@ func TestDefaultsAreApplied(t *testing.T) {
 		t.Fatalf("defaults not applied: %+v", c)
 	}
 }
+
+func TestRateLimitedErrorsTellHowLongToWait(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.LaunchAttempts = 1; c.LaunchWindow = time.Minute })
+	a := device("a", true, true)
+	_ = r.svc.Launch(context.Background(), a, anyPolicy, idLaunchable)
+	err := r.svc.Launch(context.Background(), a, anyPolicy, idLaunchable)
+	e := asError(t, err)
+	if e.RetryAfter <= 0 || e.RetryAfter > time.Minute {
+		t.Fatalf("RetryAfter = %v, want within (0, 1m]", e.RetryAfter)
+	}
+	if !errors.Is(err, ErrLaunchRateLimited) {
+		t.Fatal("a copy carrying RetryAfter must still match its sentinel")
+	}
+	if ErrLaunchRateLimited.RetryAfter != 0 {
+		t.Fatal("the shared sentinel was modified")
+	}
+}

@@ -4,9 +4,10 @@ import { createElement } from 'react';
 import { useDialogs } from '../../design/components';
 import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
+import type { Resolution } from '../transfers/uploadPlan';
 import { folderLabel } from './paths';
 
-type ConflictResolution = 'keepBoth' | 'overwrite' | 'skip' | 'cancel';
+export type ConflictResolution = Resolution | 'cancel';
 
 /** The name-conflict chooser shared by paste and upload flows; resolves to `cancel` when dismissed. */
 export function useConflictPrompt() {

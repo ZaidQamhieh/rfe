@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { canManageHost } from '../../core/api/models';
+import { ignoreError } from '../../core/log';
 import type { Host } from '../../core/models/host';
 import { clientForHost } from '../../services';
 
@@ -16,7 +17,7 @@ export function useIsHostOwner(host: Host, online: boolean): boolean {
     void clientForHost(host)
       .then((client) => client.status())
       .then((status) => live && setOwner(canManageHost(status)))
-      .catch(() => undefined); // Not reachable or refused: the entry stays hidden.
+      .catch(ignoreError('owner check')); // Logged; the entry stays hidden.
     return () => {
       live = false;
     };

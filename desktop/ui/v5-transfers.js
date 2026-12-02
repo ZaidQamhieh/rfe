@@ -15,9 +15,8 @@ rfeModule('v5-transfers', ['v5-files', 'fx6'], function () {
   /* The picture of a computer: a laptop for Windows and macOS machines, else a desktop. */
   const pcPic = (s, n) => em(s && /^(Windows|macOS|Darwin)/i.test(s.os || '') ? 'laptop' : 'desktop_computer', n);
 
-  V.on = A.v5on; /* true while the v5 wrapper is on the window (v5-shell.js) */
   /* True when this file draws the given page. */
-  V.draws = (v) => !!VIEWS[v] && V.on();
+  V.draws = (v) => !!VIEWS[v];
 
   /* ---- small pieces of markup, the same classes the mockup uses ---- */
   const btn = (label, o) => { o = o || {}; return '<button type="button" class="k-btn' + (o.k ? ' ' + o.k : '') + '"' + (o.a || '') + (o.dis ? ' disabled' : '') + '>' + (o.i ? ic(o.i, { size: 16 }) : '') + (label ? '<span>' + label + '</span>' : '') + '</button>'; };
@@ -171,7 +170,7 @@ rfeModule('v5-transfers', ['v5-files', 'fx6'], function () {
   /* What waits for the person: phones asking to join first, then transfers that stopped for a choice or an error. */
   function needs() {
     const X = A.X || {}; const out = [];
-    (X.inbox || []).forEach((q, i) => out.push('<div class="need">' + em('mobile_phone', 20) + '<div>' + esc(q.label || q.name || 'A phone') + ' asks to join ' + esc(A.hostName(q.host)) + '<small>Same number: <b class="b-n">' + esc(grp(q.code)) + '</b></small></div>' + btn('Allow…', { k: 'sm pri', a: ' data-fx="dev.approve|' + i + '"' }) + '</div>'));
+    (X.inbox || []).forEach((q, i) => out.push('<div class="need">' + em('mobile_phone', 20) + '<div>' + esc(q.label || q.name || 'A phone') + ' asks to join ' + esc(A.hostName(q.host)) + '<small>Allow it by typing the code it shows</small></div>' + btn('Allow…', { k: 'sm pri', a: ' data-fx="dev.approve|' + i + '"' }) + '</div>'));
     E.tasks.filter((t) => A.groupOf(t) === 'attn').forEach((t) => {
       const sv = A.hostName(t.host); const act = t.state === 'conflict' ? btn('Keep both', { k: 'sm', a: ' data-t="keep"' }) : t.state === 'failed' ? btn('Retry', { k: 'sm', i: 'refresh', a: ' data-t="retry"' }) : '';
       const title = t.state === 'conflict' ? esc(t.name) + ' exists on ' + esc(sv) : t.state === 'failed' ? esc(t.name) + ' did not finish' : esc(t.name) + ' is paused';
@@ -410,7 +409,7 @@ rfeModule('v5-transfers', ['v5-files', 'fx6'], function () {
   };
   /* Opens the panel (with the last search still in it) and puts the cursor in the field; text starts a new search. */
   P.open = (text) => {
-    if (!V.on()) return false; const app = $('#app');
+    const app = $('#app');
     if (!P.el) { const el = document.createElement('div'); el.className = 'b-sr'; el.id = 'srp'; el.innerHTML = panelFrame(); app.appendChild(el); P.el = el; wirePanel(el); }
     if (!P.isOpen()) P.back = document.activeElement;
     P.el.classList.add('open'); app.classList.add('sr-open');
@@ -468,22 +467,22 @@ rfeModule('v5-transfers', ['v5-files', 'fx6'], function () {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && P.isOpen() && !document.querySelector('.scrim')) { e.preventDefault(); e.stopPropagation(); P.close(); } }, true);
   /* The top bar's Search button and the / key open the panel instead of the Search page (before the page's own handlers see them). */
   document.addEventListener('click', (e) => {
-    const b = e.target.closest && e.target.closest('#btnSearch'); if (!b || !V.on()) return;
+    const b = e.target.closest && e.target.closest('#btnSearch'); if (!b) return;
     e.preventDefault(); e.stopImmediatePropagation(); if (P.isOpen()) P.close(); else P.open();
   }, true);
   document.addEventListener('keydown', (e) => {
-    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || !V.on() || document.querySelector('.scrim')) return;
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.scrim')) return;
     const t = e.target; if (t.matches && t.matches('input,textarea,select')) return;
     e.preventDefault(); e.stopImmediatePropagation(); P.open();
   }, true);
   /* Ctrl+K (Cmd+K on a Mac) opens the same panel from any page and from inside text fields, as the mockup does; it replaces the command palette. A dialog keeps the keys to itself. */
   document.addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.key || '').toLowerCase() !== 'k' || !V.on() || document.querySelector('.scrim')) return;
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.key || '').toLowerCase() !== 'k' || document.querySelector('.scrim')) return;
     e.preventDefault(); e.stopImmediatePropagation(); P.open();
   }, true);
   /* Any page change closes the panel; a search started from a saved or recent search while the panel is open runs in the panel. */
-  const go0 = A.go; A.go = function () { P.close(true); return go0.apply(this, arguments); };
-  const runQuery0 = A.runQuery; A.runQuery = function (v) { if (P.isOpen()) { P.run(v, true); return; } return runQuery0.apply(this, arguments); };
+  A.beforeGo.push(() => P.close(true));
+  A.runQueryHooks.push((v) => { if (!P.isOpen()) return false; P.run(v, true); return true; });
 
   /* ====================================================================== wiring ====================================================================== */
   /* Draws the page of the current view into the stage (called by pages.js). */

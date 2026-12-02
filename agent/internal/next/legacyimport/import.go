@@ -13,10 +13,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"time"
 
+	"github.com/ZaidQamhieh/rfe/agent/internal/durable"
 	nstore "github.com/ZaidQamhieh/rfe/agent/internal/next/store"
 )
 
@@ -176,7 +176,7 @@ func (im *importer) publish(newPath string, data nstore.ImportData) (err error) 
 	if err := os.Rename(importing, newPath); err != nil {
 		return fmt.Errorf("rename into place: %w", err)
 	}
-	if err := syncDir(filepath.Dir(newPath)); err != nil {
+	if err := durable.SyncDir(filepath.Dir(newPath)); err != nil {
 		// The new file is already in place and complete; only its directory
 		// entry may not be durable yet, which a rerun would not repair.
 		im.warnf("could not fsync %s: %v", filepath.Dir(newPath), err)
@@ -254,23 +254,6 @@ func fsyncFile(path string) error {
 		return err
 	}
 	return f.Close()
-}
-
-// syncDir flushes a directory entry (a rename) to disk. Windows cannot open
-// a directory for syncing, so there the call is skipped.
-func syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	if err := d.Sync(); err != nil {
-		d.Close()
-		return err
-	}
-	return d.Close()
 }
 
 // metaFor builds the meta rows recording where the import came from.

@@ -10,10 +10,11 @@ import { Text } from '../../../design/components';
 import { useScheme } from '../../../design/theme';
 import { Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
-import { hashKey } from '../../explorer/thumbnails';
+import { hashKey } from '../../../core/hash';
 import { humanizeError } from '../../../core/humanizeError';
 import { PreviewError, PreviewLoading, PreviewTooLarge } from '../PreviewChrome';
-import { localPath, MAX_IN_MEMORY_PREVIEW_BYTES, PAGER_CHIP_CLEARANCE, usePreviewFile } from '../previewFile';
+import { PAGER_CHIP_CLEARANCE } from '../pagerChip';
+import { localPath, MAX_IN_MEMORY_PREVIEW_BYTES, usePreviewFile } from '../previewFile';
 
 const A4 = 1.414;
 

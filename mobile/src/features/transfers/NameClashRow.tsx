@@ -16,13 +16,13 @@ import { MetaLine, TransferFrame } from './TransferRows';
 import { clashColumns, type ClashColumn, type ClashSide } from './transferSections';
 import type { Resolution } from './uploadPlan';
 
-/** The phone-side file being sent: its size and last change, or nothing known if the staged copy cannot be read. */
-function readSending(r: TransferRecord): ClashSide {
+/** The phone-side file being sent: its size and last change, or null when the staged copy cannot be read. */
+function readSending(r: TransferRecord): ClashSide | null {
   try {
     const f = new File(fileUriOf(r.destPath));
     return f.exists ? { size: f.size, modifiedAt: f.lastModified ?? undefined } : {};
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -51,10 +51,11 @@ function Column({ col, first }: { col: ClashColumn; first: boolean }) {
 export function NameClashRow({ r, host }: { r: TransferRecord; host: Host | undefined }) {
   const c = useScheme();
   const toast = useToast();
-  const [existing, setExisting] = useState<ClashSide | null>(null);
+  const [existing, setExisting] = useState<ClashSide | 'unreadable' | null>(null);
   const [busy, setBusy] = useState(false);
   const computer = host?.label || host?.address || '';
-  const sending = readSending(r);
+  // An unreadable staged copy is passed on as 'unreadable', so its numbers show as unknown.
+  const sending = readSending(r) ?? 'unreadable';
 
   useEffect(() => {
     let live = true;
@@ -64,7 +65,7 @@ export function NameClashRow({ r, host }: { r: TransferRecord; host: Host | unde
       .then(
         (e) => live && setExisting({ size: e.size, modifiedAt: e.modified ? Date.parse(e.modified) : undefined }),
         // The comparison is a courtesy: if the other file cannot be read the choice still works, with its numbers shown as unknown.
-        () => live && setExisting({}),
+        () => live && setExisting('unreadable'),
       );
     return () => {
       live = false;

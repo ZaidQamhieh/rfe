@@ -1,6 +1,6 @@
-// Port of app/lib/core/models/host.dart. Field names and JSON shape are kept
-// identical because the same persisted `rfe_hosts_v1` records are read after a
-// same-package upgrade from the Flutter app.
+// Saved computer records: field names and JSON shape of the persisted host list.
+
+import { t } from '../../i18n';
 
 export type HostRoute = 'lan' | 'tailscale' | 'directHttps' | 'custom';
 
@@ -11,16 +11,23 @@ export type Host = {
   label: string;
   /** Primary authority without scheme, e.g. `192.168.1.20:8765` (LAN). */
   address: string;
-  /** Metadata mirror only; trust decisions use the secure-store pin. */
+  /** Copy of the certificate fingerprint kept with the record. */
   certFingerprint?: string;
   tailscaleName?: string;
   tailscaleAddress?: string;
   /** Owner-configured public HTTPS authority; scheme is always added by the app. */
   internetAddress?: string;
   macAddress?: string;
-  /** Owner-written label shown under the name (e.g. "Home office"); kept on this phone only. */
+  /** Owner's note shown under the name; stored on this phone only. */
   note?: string;
+  /** Account-server computer whose sign-in this computer uses. */
+  signedInVia?: string;
 };
+
+/** The name a person sees for a computer: its label, or its address when it has none. */
+export function hostDisplayName(host: Pick<Host, 'label' | 'address'>): string {
+  return host.label || host.address;
+}
 
 const OPTIONAL_FIELDS = [
   'certFingerprint',
@@ -29,9 +36,10 @@ const OPTIONAL_FIELDS = [
   'internetAddress',
   'macAddress',
   'note',
+  'signedInVia',
 ] as const;
 
-/** Parses one stored record; returns null for corrupt entries so one bad record never hides the list. */
+/** Parses a stored record; returns null when it is malformed. */
 export function hostFromJson(json: unknown): Host | null {
   if (typeof json !== 'object' || json === null) return null;
   const j = json as Record<string, unknown>;
@@ -103,8 +111,16 @@ function validIpv6(address: string): boolean {
 }
 
 /**
- * Authority-only syntax for a direct HTTPS route: no scheme, path, credentials
- * or URL components, so the value cannot redirect API requests elsewhere.
+ * Turns a typed or pasted Direct HTTPS address into the form that is checked and saved, by dropping one leading
+ * "https://" (any case) and trailing slashes. Anything else, such as "http://" or a path, stays and fails the check.
+ */
+export function normalizeInternetAddress(value: string): string {
+  return value.replace(/^https:\/\//i, '').replace(/\/+$/, '');
+}
+
+/**
+ * Returns true when the value is only a host or [IPv6] address with an optional port,
+ * with no scheme, path, credentials or other URL parts.
  */
 export function isValidInternetAddress(value: string): boolean {
   if (value.length === 0 || value !== value.trim()) return false;
@@ -129,7 +145,12 @@ export function isValidInternetAddress(value: string): boolean {
   return validPort(auth[2]);
 }
 
-/** Connection-attempt order: LAN, Tailscale, then direct HTTPS; duplicates keep the highest-priority route. */
+/** True when two addresses name the same computer; case and surrounding spaces are ignored. */
+export function sameHostAddress(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** Returns the routes in attempt order (LAN, Tailscale, direct HTTPS), without duplicate addresses. */
 export function routeAddresses(host: Host): HostRouteAddress[] {
   const seen = new Set<string>();
   const candidates: HostRouteAddress[] = [{ route: 'lan', address: host.address }];
@@ -147,3 +168,11 @@ export function routeAddresses(host: Host): HostRouteAddress[] {
 export function routeForAddress(host: Host, address: string): HostRoute {
   return routeAddresses(host).find((c) => c.address === address)?.route ?? 'custom';
 }
+
+/** The name of each connection route, as shown to the owner. */
+export const ROUTE_NAME: Record<HostRoute, () => string> = {
+  lan: () => t('routeLanName'),
+  tailscale: () => t('routeTailscaleName'),
+  directHttps: () => t('routeInternetName'),
+  custom: () => t('routeCustomName'),
+};

@@ -9,6 +9,9 @@ import { clientForHost, hostStore } from '../../services';
 import { FetchQueue, MAX_CONCURRENT, type FetchSignal, type Request } from './fetchQueue';
 
 /** At most this many length lookups are in flight at once, however many video cells are on screen. */
+/** Marks a lookup the queue dropped because its request was cancelled; it is never a length. */
+const CANCELLED = Symbol('cancelled');
+
 /** Remembered answers; the oldest are dropped past this so a long session does not grow without bound. */
 const CACHE_LIMIT = 2000;
 
@@ -25,7 +28,7 @@ export function isVideoEntry(e: Pick<Entry, 'isDir' | 'mimeType' | 'name'>): boo
  * it can be tried again). [fetchDuration] resolves the length in milliseconds, or null when the file has none.
  */
 export function createDurationSource(fetchDuration: (hostId: string, path: string, signal: FetchSignal) => Promise<number | null>, maxConcurrent = MAX_CONCURRENT, cacheLimit = CACHE_LIMIT) {
-  const queue = new FetchQueue<number | null | undefined>(maxConcurrent, undefined);
+  const queue = new FetchQueue<number | null | typeof CANCELLED>(maxConcurrent, CANCELLED);
   const known = new Map<string, number | null>();
   return {
     request(hostId: string, path: string, version: string | number): Request<number | null | undefined> {
@@ -35,11 +38,10 @@ export function createDurationSource(fetchDuration: (hostId: string, path: strin
       return {
         cancel: req.cancel,
         promise: req.promise.then((ms) => {
-          // `undefined` is the queue's "cancelled" value: nothing learned, nothing remembered.
-          if (ms !== undefined) {
-            known.set(key, ms);
-            if (known.size > cacheLimit) known.delete(known.keys().next().value as string);
-          }
+          // A cancelled request learns nothing and remembers nothing.
+          if (ms === CANCELLED) return undefined;
+          known.set(key, ms);
+          if (known.size > cacheLimit) known.delete(known.keys().next().value as string);
           return ms;
         }),
       };

@@ -21,28 +21,28 @@ app (Linux) controls the agent from the PC. See [Install the host agent](#instal
 </tr>
 <tr>
 <th align="left">Windows</th>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-windows-amd64.zip">Agent</a></td>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-windows-arm64.zip">Agent</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-windows-amd64.zip">Agent</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-windows-arm64.zip">Agent</a></td>
 </tr>
 <tr>
 <th align="left">macOS</th>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-darwin-amd64.tar.gz">Agent</a></td>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-darwin-arm64.tar.gz">Agent</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-darwin-amd64.tar.gz">Agent</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-darwin-arm64.tar.gz">Agent</a></td>
 </tr>
 <tr>
 <th align="left">Debian / Ubuntu</th>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-linux-amd64.deb">Agent</a> · <a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/RFE-Desktop_amd64.deb">Desktop</a></td>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-linux-arm64.deb">Agent</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-linux-amd64.deb">Agent</a> · <a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/RFE-Desktop_amd64.deb">Desktop</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-linux-arm64.deb">Agent</a></td>
 </tr>
 <tr>
 <th align="left">Fedora / openSUSE</th>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-linux-amd64.rpm">Agent</a> · <a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/RFE-Desktop.x86_64.rpm">Desktop</a></td>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-linux-arm64.rpm">Agent</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-linux-amd64.rpm">Agent</a> · <a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/RFE-Desktop.x86_64.rpm">Desktop</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-linux-arm64.rpm">Agent</a></td>
 </tr>
 <tr>
 <th align="left">Other Linux</th>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-linux-amd64.tar.gz">Agent</a> · <a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/RFE-Desktop_amd64.AppImage">Desktop</a></td>
-<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-agent-linux-arm64.tar.gz">Agent</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-linux-amd64.tar.gz">Agent</a> · <a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/RFE-Desktop_amd64.AppImage">Desktop</a></td>
+<td align="center"><a href="https://github.com/ZaidQamhieh/rfe/releases/download/downloads/rfe-linux-arm64.tar.gz">Agent</a></td>
 </tr>
 </table>
 
@@ -157,7 +157,7 @@ router, or public DNS. The native app pins the agent certificate, while
 public web-companion access needs an owner-managed browser-trusted certificate/proxy path and is not
 ready out of the box.
 
-For development, run the agent with `cd agent && go run ./cmd/agent`; see
+For development, run the agent with `cd agent && go run ./cmd/agent-next serve`; see
 [`docs/development.md`](docs/development.md) for the developer workflow. The same agent process
 serves the web companion at `https://<host>:8765/`.
 

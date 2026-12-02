@@ -7,14 +7,17 @@ import { clientForHost } from '../../services';
 import { basenameOf, parentDirOf } from '../explorer/paths';
 import { enqueueUploads } from './enqueueUploads';
 import { newTransferId } from './transferId';
-import { planClashResolution } from './transferSections';
-import { cleanUploadName, type Resolution } from './uploadPlan';
+import { cleanUploadName, planClashResolution, type Resolution } from './uploadPlan';
 
 /** Listing pages read when looking for free names; a folder with more files than this is treated as having no more names. */
 const MAX_LISTING_PAGES = 10;
 
-/** `file://` address of a plain on-device path, each part escaped so spaces, `#` and `%` in a name survive. */
-export const fileUriOf =(path: string) => `file://${path.split('/').map(encodeURIComponent).join('/')}`;
+/** A file:// URI for a plain on-device path, each part escaped so spaces, `#` and `%` in a name survive; a path that already has a scheme, such as a content:// MediaStore URI, is returned unchanged. */
+export const fileUriOf = (path: string) =>
+  /^[a-z][a-z0-9+.-]*:\/\//i.test(path) ? path : `file://${path.split('/').map(encodeURIComponent).join('/')}`;
+
+/** The on-device file a transfer reads: its public copy when it has one, else the file at destPath. */
+export const localFileOf = (r: TransferRecord) => r.publicUri ?? r.destPath;
 
 /** Every name in the computer's folder [dir], read page by page, so Keep both can choose a name that is free. */
 async function namesIn(client: AgentClient, dir: string): Promise<Set<string>> {
@@ -74,7 +77,7 @@ async function queueReplacement(host: Host, r: TransferRecord, resolution: Resol
   stage.create({ idempotent: true, intermediates: true });
   try {
     const copy = new File(stage, name);
-    await new File(fileUriOf(r.destPath)).copy(copy);
+    await new File(fileUriOf(localFileOf(r))).copy(copy);
     await enqueueUploads(host, dir, [{ source: { name, uri: copy.uri }, targetName: plan.targetName, overwrite: plan.overwrite }]);
   } finally {
     try {

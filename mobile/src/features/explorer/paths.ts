@@ -1,20 +1,37 @@
 // Path helpers ported from explorer_state.dart. Hosts can be POSIX (`/`) or Windows (`C:\`); the
 // separator of the path in hand is always preserved (PR-66).
 
+import { sortFieldLabelKey, type SortField } from '../../core/models/sort';
 import { t } from '../../i18n';
+
+/** The visible name of a sort field ("Name", "Size", "Date", "Type"). */
+export const sortFieldLabel = (f: SortField) => t(sortFieldLabelKey[f]);
 
 const SEP_RE = /[/\\]/;
 const POSIX_SEP_RE = /\//;
 
+/** The drive prefix (`C:`) of [path], or null when it has none. */
+export function driveOf(path: string): string | null {
+  const m = /^[A-Za-z]:/.exec(path);
+  return m ? m[0] : null;
+}
+
 /** A Windows path has a drive prefix (`C:`) or is a UNC share (`\\host\share`); any other path is POSIX, whose names may hold a backslash. */
 function isWindowsPath(path: string): boolean {
-  return /^[A-Za-z]:/.test(path) || path.startsWith('\\\\');
+  return driveOf(path) !== null || path.startsWith('\\\\');
 }
 
 /** Final path component, split on the separators of the path's own style. */
 export function basenameOf(path: string): string {
   const parts = path.split(isWindowsPath(path) ? SEP_RE : POSIX_SEP_RE).filter(Boolean);
   return parts[parts.length - 1] ?? '';
+}
+
+/** Splits a name into stem and extension (with its dot). A leading or trailing dot belongs to the stem. */
+export function splitNameExt(name: string): { stem: string; ext: string } {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return { stem: name, ext: '' };
+  return { stem: name.slice(0, dot), ext: name.slice(dot) };
 }
 
 /** `photo.jpg` -> `photo (1).jpg` -> `photo (2).jpg`; dotfiles/extensionless names get the suffix at the end. */
@@ -35,7 +52,10 @@ export function dedupedName(name: string, existing: ReadonlySet<string>): string
 
 /** Display name for a folder path, or "Root" for a filesystem root. */
 /** True for a filesystem root: "/" or a drive such as "C:\". */
-export const isFsRoot = (path: string): boolean => path === '/' || /^[A-Za-z]:\\?$/.test(path);
+export const isFsRoot = (path: string): boolean => {
+  const drive = driveOf(path);
+  return path === '/' || (drive !== null && (path === drive || path === `${drive}\\`));
+};
 
 export function folderLabel(path: string): string {
   if (isFsRoot(path)) return t('rootFolderLabel');
@@ -68,10 +88,7 @@ export function isSameName(current: string, submitted: string): boolean {
 }
 
 export function renameDestination(oldPath: string, newName: string): string {
-  const sep = sepOf(oldPath);
-  const idx = oldPath.lastIndexOf(sep);
-  const parent = idx <= 0 ? sep : oldPath.slice(0, idx);
-  return parent === sep ? `${sep}${newName}` : `${parent}${sep}${newName}`;
+  return joinRemotePath(parentDirOf(oldPath), newName);
 }
 
 /** Parent directory of [path], keeping its separator style; the root's parent is the root. */
@@ -81,7 +98,7 @@ export function parentDirOf(path: string): string {
   if (idx <= 0) return sep;
   const parent = path.slice(0, idx);
   // The parent of C:\x is the drive root C:\ (a bare C: means the current folder on that drive).
-  return /^[A-Za-z]:$/.test(parent) ? `${parent}${sep}` : parent;
+  return driveOf(parent) === parent ? `${parent}${sep}` : parent;
 }
 
 export function joinRemotePath(dir: string, name: string): string {
@@ -90,14 +107,19 @@ export function joinRemotePath(dir: string, name: string): string {
   return dir.endsWith(sep) ? `${dir}${name}` : `${dir}${sep}${name}`;
 }
 
-/** `/home/x/Storage` -> ['/', '/home', '/home/x', '/home/x/Storage']; `C:\a\b` -> ['C:\', 'C:\a', 'C:\a\b']. */
+/** The non-empty components of a Windows path, split on either separator. */
+const windowsParts = (path: string): string[] => path.replaceAll('/', '\\').split('\\').filter(Boolean);
+
+/** `/home/x/Storage` -> ['/', '/home', '/home/x', '/home/x/Storage']; `C:\a\b` -> ['C:\', 'C:\a', 'C:\a\b']; `\\host\share\a` -> ['\\host\share\', '\\host\share\a']. */
 export function buildPathStack(path: string): string[] {
-  const win = /^[A-Za-z]:/.exec(path);
-  if (win) {
-    const parts = path.replaceAll('/', '\\').split('\\').filter(Boolean);
-    const stack = [`${parts[0]}\\`];
-    let cur = parts[0];
-    for (const p of parts.slice(1)) {
+  if (isWindowsPath(path)) {
+    const parts = windowsParts(path);
+    // A UNC share root is host and share together; a drive root is the drive alone.
+    const unc = driveOf(path) === null;
+    const rootLen = unc ? 2 : 1;
+    let cur = `${unc ? '\\\\' : ''}${parts.slice(0, rootLen).join('\\')}`;
+    const stack = [`${cur}\\`];
+    for (const p of parts.slice(rootLen)) {
       cur = `${cur}\\${p}`;
       stack.push(cur);
     }
@@ -110,6 +132,12 @@ export function buildPathStack(path: string): string[] {
     stack.push(cur);
   }
   return stack;
+}
+
+/** Folder that contains [entryPath] (the path itself when it has no parent). */
+export function parentPathOf(entryPath: string): string {
+  const stack = buildPathStack(entryPath);
+  return stack.length >= 2 ? stack[stack.length - 2] : entryPath;
 }
 
 /** Deep-link stack that starts at [rootPath]; a path outside the jail stays at the jail root. */

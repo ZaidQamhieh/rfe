@@ -19,7 +19,7 @@
   /* Seconds before the next reconnect attempt to a computer that was lost. */
   const RETRY_SECONDS = 8;
   /* The defaults of two settings a person can change: Trash keeps deleted items for this many days; a pairing code works for this many minutes. */
-  const TRASH_DAYS_DEFAULT = 30, PAIR_LIFE_DEFAULT = 10;
+  const TRASH_DAYS_DEFAULT = 30, PAIR_LIFE_DEFAULT = 5, PAIR_LIFE_MAX = 5; /* minutes: the agent caps a pairing QR at 5 (FR-17) */
   /* The codes of the window's own refusals (bad()), and the shapes of a core error text: the code in brackets at its end, and the "The agent says: " lead-in. */
   const EINVAL = 'EINVAL', EEXIST = 'EEXIST';
   const CODE_AT_END_RE = /\(([A-Z][A-Z_]+)\)$/, CODE_SUFFIX_RE = / \([A-Z][A-Z_]+\)$/, AGENT_SAYS_RE = /^The agent says: /;
@@ -697,10 +697,11 @@
     const m = LIVE_EVENTS[kind]; if (!m) return [];
     return Object.keys(m).filter((k) => m[k].includes(view));
   }
-  /* Pure: given {view, visible, active, push, now, last} (push: every computer's stream is connected; last maps a job to the time it last ran) it names the jobs that are due now. A hidden window has none; a job that never ran is due; only jobs of the open page are considered. */
+  /* Pure: given {view, visible, active, push, now, last} (push: every computer's stream is connected, or a function of the job name that says so for that job; last maps a job to the time it last ran) it names the jobs that are due now. A hidden window has none; a job that never ran is due; only jobs of the open page are considered. */
   function liveDue(s) {
     if (!s.visible) return [];
-    return Object.keys(LIVE_JOBS).filter((k) => LIVE_JOBS[k].views.includes(s.view) && (s.last[k] === undefined || s.now - s.last[k] >= liveMs(k, s.active, s.push)));
+    const push = (k) => (typeof s.push === 'function' ? !!s.push(k) : !!s.push);
+    return Object.keys(LIVE_JOBS).filter((k) => LIVE_JOBS[k].views.includes(s.view) && (s.last[k] === undefined || s.now - s.last[k] >= liveMs(k, s.active, push(k))));
   }
 
   /* One CSV cell as text in double quotes. A value that starts with = + - @ tab or CR gets a single quote in front, so a spreadsheet shows it as text instead of running it as a formula. */
@@ -769,7 +770,7 @@
   const api = {
     recentFiles: (hostId, o) => recentFromTasks(tasks, hostId, o),
     liveDue, liveMs, liveEventJobs, csvCell, mentionsDevice,
-    USER: '', limits: Object.assign({}, DEFAULT_LIMITS) /* the defaults until the core answers desktop_limits */, settings, TRASH_DAYS_DEFAULT, PAIR_LIFE_DEFAULT, now, ONLINE_MS: 120000, isOnline: (d) => !d.revoked && d.last && api.now() - d.last < api.ONLINE_MS, tick, init, hooks: { autoConnect: () => true }, call, setInvoke(fn) { invokeImpl = fn; }, on(fn) { listeners.push(fn); let live = true; return () => { if (!live) return; live = false; const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); }; },
+    USER: '', limits: Object.assign({}, DEFAULT_LIMITS) /* the defaults until the core answers desktop_limits */, settings, TRASH_DAYS_DEFAULT, PAIR_LIFE_DEFAULT, PAIR_LIFE_MAX, now, ONLINE_MS: 120000, isOnline: (d) => !d.revoked && d.last && api.now() - d.last < api.ONLINE_MS, tick, init, hooks: { autoConnect: () => true }, call, setInvoke(fn) { invokeImpl = fn; }, on(fn) { listeners.push(fn); let live = true; return () => { if (!live) return; live = false; const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); }; },
     get servers() { return servers; }, get tasks() { return tasks; }, get history() { return history; }, get notes() { return notes; },
     server, connected, connect, trust, cancelConnect, disconnect, retryNow, addServer, updateServer, forget, reverify, switchRoute, restoreServer, start, loadServers, check, loadRoots, wakeDenied,
     signIn, signInWithCode, requestApproval, pollApproval, cancelApproval, signOut,

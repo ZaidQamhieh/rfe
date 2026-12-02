@@ -281,7 +281,9 @@ test("9. a device named like a menu word keeps its name when the language is not
     A.S.lang = "de"; A.applyLang(); await sleep(60);
     assert.equal(ctx.dlg().querySelector("h2").textContent, name, "dialog title: " + name);
     for (const x of d.querySelectorAll(".scrim")) x.remove();
-    A.go("devices"); await sleep(100); A.X.devices = [ctx.dev]; A.pageDevices(); await sleep(80);
+    A.go("devices"); await sleep(100);
+    /* a late device refresh can replace the list on a slow runner: put it back and redraw until the row and panel show */
+    await waitFor(() => { if (d.querySelector("#stage [data-v5pick] .dnt") && d.querySelector("#stage #v5rail h2 .dnt")) return true; A.X.devices = [ctx.dev]; A.pageDevices(); return false; });
     assert.equal(text(d.querySelector("#stage [data-v5pick] .dnt")), name, "list row name: " + name);
     assert.equal(text(d.querySelector("#stage #v5rail h2 .dnt")), name, "right panel name: " + name);
     A.S.lang = "en"; A.applyLang();

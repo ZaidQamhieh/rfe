@@ -42,6 +42,16 @@ impl Rig {
         let data = TempDir::new().unwrap();
         let roots = TempDir::new().unwrap();
         let host = format!("127.0.0.1:{}", free_port());
+        // `rfe adduser` takes the data-directory lock, which a running agent holds (it exits 76), so
+        // the owner account is made before the agent starts.
+        cli(&[
+            "adduser",
+            "-password",
+            PW,
+            "-data",
+            data.path().to_str().unwrap(),
+            "owner",
+        ]);
         let child = Command::new(agent_bin())
             .args(["-addr", &host, "-name", "rfe-desktop-transfers"])
             .args(["-data", data.path().to_str().unwrap()])
@@ -52,19 +62,12 @@ impl Rig {
             .stderr(Stdio::null())
             .spawn()
             .expect("start rfe");
+        common::open_account_option(data.path());
         let deadline = Instant::now() + Duration::from_secs(20);
         while TcpStream::connect(&host).is_err() {
             assert!(Instant::now() < deadline, "agent did not start on {host}");
             std::thread::sleep(Duration::from_millis(100));
         }
-        cli(&[
-            "adduser",
-            "-password",
-            PW,
-            "-data",
-            data.path().to_str().unwrap(),
-            "owner",
-        ]);
         let fingerprint = capture_fingerprint(&host).await.unwrap();
         let (id, identity_dir) = identity();
         let ok = AgentClient::pinned(&host, &fingerprint)

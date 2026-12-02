@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { ignoreError } from '../../core/log';
 import { transfers, type TransferRecord } from '../../core/native';
 import { applyTransferUpdate } from '../transfers/transferLogic';
 
@@ -13,7 +14,10 @@ export function useTransfers(): TransferRecord[] | null {
     let live = true;
     transfers.list().then(
       (l) => live && setItems((cur) => cur ?? l),
-      () => live && setItems((cur) => cur ?? []),
+      (e) => {
+        ignoreError('load transfers')(e);
+        if (live) setItems((cur) => cur ?? []);
+      },
     );
     const off = transfers.subscribe((r) => setItems((cur) => applyTransferUpdate(cur, r)));
     return () => {

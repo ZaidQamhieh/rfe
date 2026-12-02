@@ -74,14 +74,14 @@ describe('connectHeadline', () => {
 
   it('shows the lost block with the last time it answered', () => {
     const h = connectHeadline('offline', 'PC', seen, now);
-    expect(h).toMatchObject({ lamp: 'wait', lost: true, retryLabel: 'Try now', detailsLabel: 'Check connection' });
-    expect(h.title).toBe('PC last answered 40s ago.');
+    expect(h).toMatchObject({ lamp: 'off', lost: true, retryLabel: 'Try now', detailsLabel: 'Check connection' });
+    expect(h.title).toBe('PC is offline');
     expect(h.phrase).toBe('Offline · last seen 40s ago');
     expect(h.body).toBeTruthy();
   });
 
   it('does not invent a time when it was never seen, and keeps checking calm', () => {
-    expect(connectHeadline('offline', 'PC', null, now).title).toBe('PC stopped answering.');
+    expect(connectHeadline('offline', 'PC', null, now).phrase).toBe('Offline');
     expect(connectHeadline('checking', 'PC', null, now)).toMatchObject({ lamp: 'wait', lost: false });
     expect(connectHeadline('attention', 'PC', null, now)).toMatchObject({ lost: true });
   });

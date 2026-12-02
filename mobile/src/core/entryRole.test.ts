@@ -1,4 +1,4 @@
-import { roleOf } from './entryCategory';
+import { roleOf, roleOfCategory } from './entryCategory';
 
 describe('roleOf', () => {
   it.each([
@@ -18,5 +18,17 @@ describe('roleOf', () => {
   it('never colours unknown types', () => {
     expect(roleOf({ isDir: false, mimeType: 'application/octet-stream', name: 'big.bin' })).toBeNull();
     expect(roleOf({ isDir: false })).toBeNull();
+  });
+
+  it.each([
+    ['folder', 'folder'],
+    ['image', 'photo'],
+    ['video', 'photo'],
+    ['audio', 'route'],
+    ['document', 'doc'],
+    ['archive', 'warn'],
+    ['other', null],
+  ] as const)('roleOfCategory(%s) -> %s', (category, role) => {
+    expect(roleOfCategory(category)).toBe(role);
   });
 });

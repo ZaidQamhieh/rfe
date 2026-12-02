@@ -11,17 +11,21 @@ import { Pressable } from './Pressable';
 import { Text } from './Text';
 import { t } from '../../i18n';
 
-/** Modal bottom sheet (16 top radius on the sheet colour, scrim, 24 bottom padding plus safe area); tap scrim or back to dismiss. */
+/**
+ * Modal bottom sheet (16 top radius on the sheet colour, scrim, 24 bottom padding plus safe area); tap scrim or back to
+ * dismiss. The "Close" target is only the scrim above the sheet, so a tap at its centre is never covered by the sheet.
+ */
 export function BottomSheet({ visible, onClose, children, maxHeight = '85%' }: { visible: boolean; onClose: () => void; children: ReactNode; maxHeight?: number | `${number}%` }) {
   const c = useScheme();
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <RNPressable style={{ flex: 1, backgroundColor: c.scrim, justifyContent: 'flex-end' }} onPress={onClose} accessibilityLabel={t('closeLabel')}>
-        <RNPressable accessibilityViewIsModal style={{ backgroundColor: c.surfaceContainerLowest, borderTopLeftRadius: Radii.sheet, borderTopRightRadius: Radii.sheet, maxHeight, paddingBottom: insets.bottom + Spacing.lg, overflow: 'hidden' }}>
+      <View style={{ flex: 1, backgroundColor: c.scrim }}>
+        <RNPressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={t('closeLabel')} />
+        <View accessibilityViewIsModal style={{ backgroundColor: c.surfaceContainerLowest, borderTopLeftRadius: Radii.sheet, borderTopRightRadius: Radii.sheet, maxHeight, paddingBottom: insets.bottom + Spacing.lg, overflow: 'hidden' }}>
           {children}
-        </RNPressable>
-      </RNPressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -73,10 +77,10 @@ export function SheetHero({ badge, title, subtitle, tint, badgeColor, onClose, s
   );
 }
 
-export function ActionListTile({ icon, label, onPress, tint, trailing }: { icon: ReactNode; label: string; onPress: () => void; tint?: string; trailing?: ReactNode }) {
+export function ActionListTile({ icon, label, onPress, tint, trailing, disabled = false }: { icon: ReactNode; label: string; onPress: () => void; tint?: string; trailing?: ReactNode; disabled?: boolean }) {
   return (
-    <Pressable onPress={onPress} accessibilityLabel={label}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingHorizontal: Spacing.md, minHeight: 56 }}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityLabel={label} accessibilityState={{ disabled }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingHorizontal: Spacing.md, minHeight: 56, opacity: disabled ? 0.4 : 1 }}>
         {icon}
         <Text color={tint} style={[LumenType.name, { flex: 1 }]} numberOfLines={2}>{label}</Text>
         {trailing}

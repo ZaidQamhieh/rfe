@@ -2,6 +2,7 @@
 //! into a bug report). Its own test binary: the log is process-wide and this test is the only one
 //! in the process. The log masks any secret it knows as `***`, so the check is twofold: the code
 //! is not in the text, and nothing in it was masked, which would mean the app tried to log one.
+//! Codes are made over the agent's local socket; a failed attempt (no agent there) is logged too.
 
 mod common;
 
@@ -11,6 +12,7 @@ use rfe_desktop_lib::applog::{self, Level};
 use rfe_desktop_lib::flows;
 use rfe_desktop_lib::pairing_codes;
 use rfe_desktop_lib::secrets::{MemoryStore, Offloaded};
+use std::path::Path;
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -19,30 +21,29 @@ async fn the_log_holds_no_pairing_code_after_generating_one_or_being_refused() {
     applog::set_level(Level::Debug);
     const PW: &str = "pw-for-the-pairing-code-log-test";
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
 
-    let admin = TempDir::new().unwrap();
-    flows::login(admin.path(), &a.host, &fp, "owner", PW, "Admin", &store)
-        .await
-        .unwrap();
-    let made = pairing_codes::generate(admin.path(), &store).await.unwrap();
-    let again = pairing_codes::generate(admin.path(), &store).await.unwrap();
+    let made = pairing_codes::generate(Path::new(a.dir())).await.unwrap();
+    let again = pairing_codes::generate(Path::new(a.dir())).await.unwrap();
     assert!(made.status == "ok" && again.status == "ok");
 
     let ordinary = TempDir::new().unwrap();
-    flows::pair(ordinary.path(), &a.host, &fp, &made.code, "Phone", &store)
+    // The agent keeps one live code, so the first one died when the second was made.
+    flows::pair(ordinary.path(), &a.host, &fp, &again.code, "Phone", &store)
         .await
         .unwrap();
-    let refused = pairing_codes::generate(ordinary.path(), &store)
-        .await
-        .unwrap();
-    assert_eq!(refused.status, "forbidden");
+    // An agent that is not there: the attempt fails and the failure is logged.
+    let nobody = TempDir::new().unwrap();
+    pairing_codes::generate(nobody.path()).await.unwrap_err();
 
     let text = applog::lines().join("\n");
     assert!(text.contains("pairing code generation: ok"), "{text}");
-    assert!(text.contains("refused"), "{text}");
+    assert!(text.contains("pairing code generation failed"), "{text}");
     for code in [&made.code, &again.code] {
         assert!(
             !text.contains(code.as_str()),

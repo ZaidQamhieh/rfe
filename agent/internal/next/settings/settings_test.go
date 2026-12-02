@@ -56,7 +56,7 @@ func TestNewDatabaseDefaultsToRFEFilesUnderHome(t *testing.T) {
 	home := t.TempDir()
 	s := mustOpen(t, db, Options{HomeDir: home, AgentName: "kitchen-pc"})
 	got := s.Get()
-	want := Settings{Roots: []string{filepath.Join(home, DefaultFilesFolderName)}, AgentName: "kitchen-pc"}
+	want := Settings{Roots: []string{filepath.Join(home, DefaultFilesFolderName)}, AgentName: "kitchen-pc", AppsRestricted: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("defaults = %+v, want %+v", got, want)
 	}
@@ -234,7 +234,7 @@ func TestUpdateAppliesPersistsAndSurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Settings{ReadOnly: true, Roots: []string{a, b}, AgentName: "Den PC", AllowSharing: true,
-		PhotoBackupRoot: photo, MaxUploadBytesPerSec: 500}
+		PhotoBackupRoot: photo, MaxUploadBytesPerSec: 500, AppsRestricted: true}
 	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(s.Get(), want) {
 		t.Fatalf("after update = %+v, want %+v", got, want)
 	}

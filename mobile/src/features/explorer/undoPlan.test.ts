@@ -28,6 +28,9 @@ describe('moveUndo', () => {
     const op = moveUndo(['/a/x', '/a/y'], '/d', [ok('/a/x'), bad('/a/y')]);
     expect(op).toEqual({ kind: 'move', groups: [{ paths: ['/d/x'], destDir: '/a' }] });
   });
+  it('has nothing to undo for a copy, whatever the results say', () => {
+    expect(moveUndo(['/a/x'], '/d', [ok('/a/x')], { copy: true })).toBeNull();
+  });
   it('has nothing to undo when nothing moved or the item was already there', () => {
     expect(moveUndo(['/a/x'], '/d', [bad('/a/x')])).toBeNull();
     expect(moveUndo(['/d/x'], '/d', [ok('/d/x')])).toBeNull();

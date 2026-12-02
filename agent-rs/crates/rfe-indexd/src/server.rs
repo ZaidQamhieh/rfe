@@ -266,10 +266,12 @@ fn live_ok(state: &State) -> bool {
 }
 
 fn live_stats(state: &State) -> Value {
-    let (watches, complete, error) =
-        watch_health(state).unwrap_or((0, false, "no watcher".to_string()));
+    let (watching, watches, error) = match watch_health(state) {
+        Some((watches, complete, error)) => (complete && error.is_empty(), watches, error),
+        None => (false, 0, "no watcher".to_string()),
+    };
     json!({
-        "watching": complete && error.is_empty(),
+        "watching": watching,
         "watches": watches,
         "updates": state.updates.load(Ordering::Relaxed),
         "rebuilds": state.rebuilds.load(Ordering::Relaxed),

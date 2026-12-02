@@ -14,9 +14,10 @@ import (
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/bundle"
 	"github.com/ZaidQamhieh/rfe/agent/internal/launcher"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/minclient"
 )
 
-// stager is one Check or Stage run: the config with defaults filled in and the shared HTTP client.
+// stager is one run's config with defaults filled in, plus the shared HTTP client.
 type stager struct {
 	cfg      Config
 	client   *http.Client
@@ -79,10 +80,8 @@ func newStager(cfg Config, needRoot bool) (*stager, error) {
 	return s, nil
 }
 
-// Check downloads the manifest and its signature, verifies the signature, and decides whether this release may
-// be installed here: not older than the installed version (equal only with Force), the installed version at least
-// min_installed, a bundle for this platform, and not marked bad in Root's state.json when Root is set. It writes
-// nothing.
+// Check downloads and verifies the manifest and its signature, and reports whether the release may be installed
+// here. It writes nothing.
 func Check(ctx context.Context, cfg Config) (*Plan, error) {
 	s, err := newStager(cfg, false)
 	if err != nil {
@@ -91,7 +90,7 @@ func Check(ctx context.Context, cfg Config) (*Plan, error) {
 	return s.plan(ctx)
 }
 
-// plan is Check on an already-built stager.
+// plan runs the check steps on a stager that is already built.
 func (s *stager) plan(ctx context.Context) (*Plan, error) {
 	data, err := s.fetchSmall(ctx, s.cfg.ManifestURL, maxManifestBytes)
 	if err != nil {
@@ -141,11 +140,15 @@ func (s *stager) plan(ctx context.Context) (*Plan, error) {
 	return &Plan{Release: *rel, Bundle: b, Newer: cmp > 0}, nil
 }
 
-// Stage runs Check, then downloads the bundle into <Root>/staging/<version>.part, verifies its size and
-// SHA-256 against the signed manifest, extracts it into <Root>/staging/<version>.dir, verifies the tree against its
-// own manifest.json, runs Config.Trial if set, and renames the directory to <Root>/versions/<version>. It never
-// writes state.json except to mark a version bad after a failed trial, never touches current or pending, and never
-// deletes anything under versions/. Whatever it created in staging is removed again on every failure.
+// Stage verifies the release, downloads the bundle into <Root>/staging/<version>.part, checks its size and SHA-256
+// against the signed manifest, extracts it, checks the tree against its own manifest.json, runs the trial hook if
+// set, and moves it to <Root>/versions/<version>.
+// It writes state.json only to mark a version bad after a failed trial, never touches current or pending, and never
+// deletes anything under versions/. It removes whatever it created in staging on every failure.
+//
+// When the verified release carries min_client_api, the floor in the data dir is raised once the bundle is in
+// versions/ (also on the already-staged path), never lowered. If the floor cannot be raised, Stage fails; the bundle
+// stays staged and a rerun retries the raise.
 func Stage(ctx context.Context, cfg Config) (res *Result, err error) {
 	s, err := newStager(cfg, true)
 	if err != nil {
@@ -180,6 +183,9 @@ func Stage(ctx context.Context, cfg Config) (res *Result, err error) {
 			return nil, opErr("install", fmt.Errorf("%w: %v", ErrVersionExists, verr))
 		}
 		s.cfg.logf("version %s is already staged", v)
+		if err := s.raiseFloor(plan.Release); err != nil {
+			return nil, opErr("floor", err)
+		}
 		return &Result{Version: v, Dir: target, Plan: *plan, AlreadyStaged: true}, nil
 	} else if !errors.Is(lerr, fs.ErrNotExist) {
 		return nil, opErr("install", lerr)
@@ -230,7 +236,27 @@ func Stage(ctx context.Context, cfg Config) (res *Result, err error) {
 	}
 	os.Remove(part)
 	s.cfg.logf("staged %s in %s", v, target)
+	if err := s.raiseFloor(plan.Release); err != nil {
+		return nil, opErr("floor", err)
+	}
 	return &Result{Version: v, Dir: target, Plan: *plan, TrialRan: trialRan}, nil
+}
+
+// raiseFloor applies the signed release's min_client_api to the data dir: it raises min-client.json to at least that
+// number and never lowers it. A release without the field changes nothing.
+func (s *stager) raiseFloor(rel Release) error {
+	if rel.MinClientAPI <= 0 {
+		return nil
+	}
+	if s.cfg.DataDir == "" {
+		return fmt.Errorf("%w: release %s asks for min_client_api %d but no data dir is set", ErrConfig, rel.Version, rel.MinClientAPI)
+	}
+	now, err := minclient.Raise(s.cfg.DataDir, rel.MinClientAPI)
+	if err != nil {
+		return fmt.Errorf("raise minimum client apiVersion to %d: %w", rel.MinClientAPI, err)
+	}
+	s.cfg.logf("minimum client apiVersion is now %d", now)
+	return nil
 }
 
 // verifyTree checks an extracted directory against its own manifest.json (every listed file re-hashed), that the
@@ -268,7 +294,7 @@ func (s *stager) verifyTree(dir string, plan *Plan, extracted []string) error {
 }
 
 // moveIntoPlace renames from to to, retrying with exponential backoff while the error is a transient file lock
-// (Windows holds files open during scans). It gives up after Config.RenameAttempts tries with ErrRenameFailed, and
+// (Windows holds files open during scans). It gives up after the configured number of tries with a rename-failed error, and
 // fails at once on any other error.
 func (s *stager) moveIntoPlace(from, to string) error {
 	delay := s.cfg.RenameBackoff

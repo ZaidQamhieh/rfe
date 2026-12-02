@@ -1,7 +1,7 @@
 import type { EntryDensity } from '../core/models/sort';
 
 /** Row sizes for one density, in dp. */
-export type RowDensity = {
+type RowDensity = {
   /** Least height of a list row (`Row`), and the vertical padding inside it. */
   rowMinHeight: number;
   rowPaddingY: number;

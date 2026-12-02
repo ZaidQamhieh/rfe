@@ -2,18 +2,24 @@ package store
 
 import "fmt"
 
-// AppendAudit adds one entry to the audit log and trims the log to the newest
-// retain entries, in a single transaction, and returns the new entry's id. A
-// retain of 0 or less keeps everything. The entry's ID field is ignored: the
-// database assigns it.
+// AppendAudit stores one audit entry in a transaction, trims its class to the newest retain entries and returns
+// the new id. An empty class counts as owner; an unknown class is an error. The database assigns the ID field.
 func (s *DB) AppendAudit(e AuditEntry, retain int) (int64, error) {
+	if e.Class == "" {
+		e.Class = AuditClassOwner
+	}
+	switch e.Class {
+	case AuditClassOwner, AuditClassDevice, AuditClassAnonymous:
+	default:
+		return 0, fmt.Errorf("audit entry: unknown class %q", e.Class)
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`INSERT INTO audit_log (at,action,actor,target,detail) VALUES (?,?,?,?,?)`,
-		e.At, e.Action, e.Actor, e.Target, e.Detail)
+	res, err := tx.Exec(`INSERT INTO audit_log (at,action,actor,target,detail,class) VALUES (?,?,?,?,?,?)`,
+		e.At, e.Action, e.Actor, e.Target, e.Detail, e.Class)
 	if err != nil {
 		return 0, fmt.Errorf("insert audit entry: %w", err)
 	}
@@ -22,19 +28,26 @@ func (s *DB) AppendAudit(e AuditEntry, retain int) (int64, error) {
 		return 0, err
 	}
 	if retain > 0 {
-		// Ids only grow, so everything at or below (newest - retain) is older
-		// than the newest retain entries.
-		if _, err := tx.Exec(`DELETE FROM audit_log WHERE id <= ?`, id-int64(retain)); err != nil {
+		// Delete this class's rows that are older than its newest retain rows.
+		if _, err := tx.Exec(`DELETE FROM audit_log WHERE class = ? AND id <= (
+			SELECT id FROM audit_log WHERE class = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`, e.Class, e.Class, retain); err != nil {
 			return 0, fmt.Errorf("trim audit log: %w", err)
 		}
 	}
-	return id, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if fn := s.auditActionHook.Load(); fn != nil {
+		(*fn)(e.Action)
+	}
+	return id, nil
 }
 
-// ListAudit returns up to limit entries, newest first. A beforeID above zero
-// returns only entries with a smaller id, which is how a caller pages
-// backwards from the last id of the previous page. A limit of 0 or less
-// returns nothing.
+// SetAuditActionHook sets fn to run after each stored audit entry, with that entry's action. fn must not block.
+func (s *DB) SetAuditActionHook(fn func(action string)) { s.auditActionHook.Store(&fn) }
+
+// ListAudit returns up to limit entries, newest first. A beforeID above zero limits them to smaller ids.
+// A limit of 0 or less returns nothing.
 func (s *DB) ListAudit(limit int, beforeID int64) ([]AuditEntry, error) {
 	if limit <= 0 {
 		return nil, nil

@@ -11,7 +11,6 @@ rfeModule('v5-files', ['features', 'pages'], function () {
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  T.on = A.v5on; /* true while the v5 wrapper is on the window (v5-shell.js) */
   const P = () => A.mainPane;
   const key = (h, p) => h + '\u0001' + p;
   const isOpen = (h, p) => T.open.has(key(h, p));
@@ -193,7 +192,7 @@ rfeModule('v5-files', ['features', 'pages'], function () {
     T.paintTop();
   };
   let queued = 0;
-  const later = () => { if (queued || !T.on() || st.view !== 'files') return; queued = requestAnimationFrame(() => { queued = 0; T.paint(); if (spCur() && A.renderDetail) A.renderDetail(); }); };
+  const later = () => { if (queued || st.view !== 'files') return; queued = requestAnimationFrame(() => { queued = 0; T.paint(); if (spCur() && A.renderDetail) A.renderDetail(); }); };
   T.later = later;
   T.hist = []; T.fwd = []; /* places the page was in before (Back) and after (Forward) the current one: { h, dir, names } */
 
@@ -315,7 +314,7 @@ rfeModule('v5-files', ['features', 'pages'], function () {
   const underRoot = (path, rp) => { const b = rp.replace(/[\\/]+$/, ''); return path === rp || path === b || (path.startsWith(b) && /[\\/]/.test(path.charAt(b.length))); };
   /* Opens every folder on the way to `path` on computer `h` (waiting for each listing) and selects `name` there: used by "show in folder" style jumps. */
   T.reveal = async (h, path, name) => {
-    if (!T.on()) return false; const s = E.server(h); T.open.add(key(h, ''));
+    const s = E.server(h); T.open.add(key(h, ''));
     const wait = async (dir) => { for (let i = 0; i < 60; i++) { if (E.fs.list(h, dir)) return true; if (E.fs.state(h, dir) === 'error') return false; await sleep(50); } return false; };
     const base = s && s.virtualRoot ? s.virtualRoot : '/'; if (!(await wait(base))) return false;
     const root = (rootsOf(h) || []).map((r) => nodePath('/', r)).filter((rp) => underRoot(path, rp)).sort((a, b) => b.length - a.length)[0] || base;

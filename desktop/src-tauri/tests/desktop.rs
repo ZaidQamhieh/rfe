@@ -65,14 +65,18 @@ fn the_autostart_entry_starts_this_program_hidden_and_quotes_its_path() {
 #[test]
 fn autostart_turns_on_and_off_and_off_twice_is_fine() {
     let config = TempDir::new().unwrap();
-    let exe = Path::new("/usr/bin/rfe-desktop");
+    // An absolute path on each OS: "/usr/bin/..." is not absolute on Windows, where the test also runs.
+    let exe_text = if cfg!(windows) {
+        "C:/Program Files/RFE/rfe-desktop.exe"
+    } else {
+        "/usr/bin/rfe-desktop"
+    };
+    let exe = Path::new(exe_text);
     assert!(!autostart_is_on(config.path()));
     set_autostart_in(config.path(), exe, true).unwrap();
     assert!(autostart_is_on(config.path()));
     let file = config.path().join("autostart/rfe-desktop.desktop");
-    assert!(std::fs::read_to_string(file)
-        .unwrap()
-        .contains("/usr/bin/rfe-desktop"));
+    assert!(std::fs::read_to_string(file).unwrap().contains(exe_text));
     set_autostart_in(config.path(), exe, false).unwrap();
     assert!(!autostart_is_on(config.path()));
     set_autostart_in(config.path(), exe, false).unwrap();

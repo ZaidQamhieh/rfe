@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import type { AgentClient } from '../../core/api/agentClient';
-import { can, type Entry } from '../../core/api/models';
+import type { Entry } from '../../core/api/models';
 import { formatDate, formatSize } from '../../core/format';
 import type { Host } from '../../core/models/host';
 import { BottomSheet, Disclosure, Pressable, SheetGrabber, SheetHero, Text, useDialogs, useToast } from '../../design/components';
@@ -18,36 +18,60 @@ import { useExternalActions } from '../preview/useExternalActions';
 import { isPreviewable } from '../preview/previewKind';
 import { ShareLinkSheet } from '../share/ShareLinkSheet';
 import { enqueueDownloads } from '../transfers/enqueueDownloads';
+import { queueWhenOffline, seenOf, type ChangeSpec } from '../transfers/pendingChanges';
+import { pendingChanges } from '../transfers/pendingStore';
+import { useHostOffline } from '../hosts/useHostStatus';
+import { offlineGate } from '../../core/reachability';
 import { ChmodDialog } from './ChmodDialog';
 import { EntryLeading, useIconChipBg } from './EntryIcon';
-import { metaAccessNotes } from './metaAccessNote';
+import { metaAccessNotes, sheetGates } from './metaAccessNote';
 import { hashMatches, isExtractableArchive } from './metaLogic';
 import { useFileCapabilities } from './useFileCapabilities';
 import { renameUndo } from './undoPlan';
 import { chooseDeleteMode } from './deleteChoice';
 import { deleteDoneMessage } from './deleteToast';
-import {
-  META_CHECKSUM_FONT_SIZE,
-  META_DETAIL_ICON_SIZE,
-  META_DETAIL_LABEL_WIDTH,
-  META_HERO_ICON_SIZE,
-  META_MORE_ICON_SIZE,
-  META_MORE_ROW_MIN_HEIGHT,
-  META_MORE_TILE_RADIUS,
-  META_MORE_TILE_SIZE,
-  META_QUICK_GAP,
-  META_QUICK_ICON_SIZE,
-  META_QUICK_LABEL_SIZE,
-  META_QUICK_MIN_HEIGHT,
-  META_ROW_DIVIDER_GAP,
-} from './metaConstants';
 import { toggleFavoriteToast } from './favoriteToggle';
 import { extractToFreshFolder } from './extractToFolder';
 import { isSameName, parentDirOf, renameDestination } from './paths';
 import { invalidNameReason } from './nameValidation';
 import { clientForHost } from '../../services';
+// Layout numbers for the file sheet. None matches a design token (Spacing, Radii, LumenSize), so each is named here.
 
-type Action = { key: string; icon: LucideIcon; label: string; onPress: () => void; tint?: string };
+/** Icon in the sheet hero (the file's own icon). */
+const META_HERO_ICON_SIZE = 30;
+
+/** Icon on a quick-action tile (Open, Share, ...). */
+const META_QUICK_ICON_SIZE = 22;
+/** Label size on a quick-action tile. */
+const META_QUICK_LABEL_SIZE = 13;
+/** Gap between a quick-action tile's icon and its label. */
+const META_QUICK_GAP = 6;
+/** Minimum height of a quick-action tile. */
+const META_QUICK_MIN_HEIGHT = 72;
+
+/** Minimum height of a "more" menu row. */
+const META_MORE_ROW_MIN_HEIGHT = 56;
+/** Square tile behind a "more" menu row's icon. */
+const META_MORE_TILE_SIZE = 38;
+/** Corner radius of that tile. */
+const META_MORE_TILE_RADIUS = 10;
+/** Opacity of a row that cannot be used right now. */
+const META_DISABLED_OPACITY = 0.5;
+/** Icon inside that tile. */
+const META_MORE_ICON_SIZE = 20;
+
+/** Space between detail rows and before a row that starts a new group. */
+const META_ROW_DIVIDER_GAP = 2;
+
+/** Icon on a detail row (size, type, modified, ...). */
+const META_DETAIL_ICON_SIZE = 18;
+/** Width of a detail row's label column. */
+const META_DETAIL_LABEL_WIDTH = 100;
+/** Font size of the checksum value (monospace). */
+const META_CHECKSUM_FONT_SIZE = 12;
+
+
+type Action = { key: string; icon: LucideIcon; label: string; onPress: () => void; tint?: string; disabledReason?: string };
 
 /**
  * Per-entry details sheet (port of MetaSheet): a row of quick actions, a list of secondary actions and a
@@ -72,6 +96,7 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
   const [dialogOpen, setDialogOpen] = useState(false);
   const chip = useIconChipBg(entry);
   const external = useExternalActions(host);
+  const { reason: offlineWhy } = useHostOffline(host);
 
   // Re-seed whenever a (different) entry is shown, then refresh its metadata from the agent.
   const [seenFor, setSeenFor] = useState<Entry | null>(null);
@@ -90,26 +115,29 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
       try {
         const fresh = await cl.meta(initial.path);
         if (live) setEntry(fresh);
-      } catch {
-        // keep the listed entry
+      } catch (e) {
+        // The listed entry stays shown; the failed refresh is reported without blocking the sheet.
+        if (live) toast.error(humanizeError(e));
       }
     });
     return () => {
       live = false;
     };
-  }, [visible, host, initial.path]);
+  }, [visible, host, initial.path, toast]);
 
   const isFav = entry.isDir && favorites.some((f) => f.hostId === host.id && f.path === entry.path);
   const previewable = !entry.isDir && isPreviewable(entry);
-  const changed = () => onChanged?.();
 
-  /** Runs a client call; failures toast. Toasts render under the sheet's window, so a still-open sheet is closed first. */
-  async function run<T>(task: (cl: AgentClient) => Promise<T>, fail: (e: string) => string, closeOnError = false): Promise<T | undefined> {
+  /**
+   * Runs a client call; failures toast. A `change` that failed because the computer is offline is queued instead.
+   * Toasts render under the sheet's window, so a still-open sheet is closed first.
+   */
+  async function run<T>(task: (cl: AgentClient) => Promise<T>, fail: (e: string) => string, change?: ChangeSpec): Promise<T | undefined> {
     try {
       return await task(client ?? (await clientForHost(host)));
     } catch (e) {
-      if (closeOnError) onClose();
-      toast.error(fail(humanizeError(e)));
+      if (change && (await queueWhenOffline(pendingChanges, host.id, e, [change]))) toast.info(t('pcQueued'));
+      else toast.error(fail(humanizeError(e)));
       return undefined;
     }
   }
@@ -136,19 +164,19 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
     const bad = invalidNameReason(name);
     if (bad) return void toast.error(bad);
     const target = renameDestination(entry.path, name);
-    const updated = await run((cl) => cl.rename(entry.path, target), (e) => t('renameFailed', { error: e }));
+    const updated = await run((cl) => cl.rename(entry.path, target), (e) => t('renameFailed', { error: e }), { kind: 'rename', path: entry.path, to: target, seen: seenOf(entry) });
     if (updated) {
-      changed();
+      onChanged?.();
       const back = renameUndo(entry.path, target);
       // The host refuses to replace anything, so undoing into a name that was taken meanwhile fails instead of overwriting.
       const undo = back?.kind === 'rename' ? async () => {
         const undone = await run((cl) => cl.rename(back.from, back.to), (e) => t('undoFailed', { error: e }));
         if (undone) {
-          changed();
+          onChanged?.();
           toast.success(t('undoDone'));
         }
       } : undefined;
-      toast.success(t('renamedTo', { newName: name }), undo ? () => void undo() : undefined);
+      toast.success(t('renamedTo', { newName: name }), undo ? () => void undo() : undefined, offlineGate(host.id));
     }
   }
 
@@ -157,7 +185,7 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
     const res = await run((cl) => cl.copy([entry.path], parentDirOf(entry.path), { duplicate: true }), (e) => t('duplicateFailed', { error: e }));
     if (!res) return;
     if (!(res.results.length > 0 && res.results[0].ok)) return void toast.error(t('couldNotDuplicate', { name: entry.name }));
-    changed();
+    onChanged?.();
     toast.success(t('duplicatedFile', { name: entry.name }));
   }
 
@@ -165,19 +193,19 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
     onClose();
     const out = await run((cl) => extractToFreshFolder(cl, entry), (e) => t('extractFailed', { error: e }));
     if (out) {
-      changed();
+      onChanged?.();
       toast.success(t('extractedToFolder', { folder: out }));
     }
   }
 
   async function remove() {
     onClose();
-    const choice = await chooseDeleteMode(dialogs, { subtitle: t('moveToTrashConfirm', { name: entry.name }), tint: c.error });
+    const choice = await chooseDeleteMode(dialogs, { subtitle: t('moveToTrashConfirm', { name: entry.name }) });
     if (!choice) return;
     const permanent = choice === 'forever';
-    const res = await run((cl) => cl.delete([entry.path], { permanent }), (e) => t('deleteFailed', { error: e }));
+    const res = await run((cl) => cl.delete([entry.path], { permanent }), (e) => t('deleteFailed', { error: e }), { kind: 'delete', path: entry.path, permanent, seen: seenOf(entry) });
     if (res) {
-      changed();
+      onChanged?.();
       toast.success(deleteDoneMessage(permanent, entry.name));
     }
   }
@@ -219,8 +247,9 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
   }
 
   // Rename and duplicate are offered for both folders and files, so each is defined once and placed in either list.
-  const renameAction: Action | null = can(caps, 'modify') ? { key: 'rename', icon: FilePen, label: t('renameButton'), onPress: rename } : null;
-  const dupAction: Action | null = can(caps, 'modify') ? { key: 'dup', icon: Copy, label: t('duplicateButton'), onPress: duplicate } : null;
+  const gate = sheetGates(caps);
+  const renameAction: Action | null = gate.modify ? { key: 'rename', icon: FilePen, label: t('renameButton'), onPress: rename } : null;
+  const dupAction: Action | null = gate.modify ? { key: 'dup', icon: Copy, label: t('duplicateButton'), onPress: duplicate, disabledReason: offlineWhy ?? undefined } : null;
 
   const quick: Action[] = ([
     entry.isDir
@@ -230,16 +259,16 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
         : null,
     entry.isDir
       ? renameAction
-      : can(caps, 'download') ? { key: 'download', icon: Download, label: t('downloadButton'), onPress: download } : null,
+      : gate.download ? { key: 'download', icon: Download, label: t('downloadButton'), onPress: download } : null,
     entry.isDir ? dupAction : null,
-    can(caps, 'delete') ? { key: 'delete', icon: Trash2, label: t('deleteButton'), onPress: remove, tint: c.error } : null,
+    gate.delete ? { key: 'delete', icon: Trash2, label: t('deleteButton'), onPress: remove, tint: c.error } : null,
   ] as (Action | null)[]).filter((a): a is Action => a !== null);
 
   const more: Action[] = ([
-    !entry.isDir && can(caps, 'modify') && isExtractableArchive(entry.name) ? { key: 'extract', icon: Archive, label: t('extractToFolderButton'), onPress: extract } : null,
-    !entry.isDir && can(caps, 'download') ? { key: 'openwith', icon: ExternalLink, label: t('openWithButton'), onPress: () => { onClose(); void external.openWith(entry); } } : null,
-    !entry.isDir && can(caps, 'download') ? { key: 'share', icon: Share2, label: t('shareTooltip'), onPress: () => { onClose(); void external.share(entry); } } : null,
-    !entry.isDir && can(caps, 'share') ? { key: 'link', icon: LinkIcon, label: t('shareLinkButton'), onPress: shareLink } : null,
+    !entry.isDir && gate.modify && isExtractableArchive(entry.name) ? { key: 'extract', icon: Archive, label: t('extractToFolderButton'), onPress: extract, disabledReason: offlineWhy ?? undefined } : null,
+    !entry.isDir && gate.download ? { key: 'openwith', icon: ExternalLink, label: t('openWithButton'), onPress: () => { onClose(); void external.openWith(entry); } } : null,
+    !entry.isDir && gate.download ? { key: 'share', icon: Share2, label: t('shareTooltip'), onPress: () => { onClose(); void external.share(entry); } } : null,
+    !entry.isDir && gate.share ? { key: 'link', icon: LinkIcon, label: t('shareLinkButton'), onPress: shareLink, disabledReason: offlineWhy ?? undefined } : null,
     !entry.isDir ? renameAction : null,
     !entry.isDir ? dupAction : null,
     { key: 'details', icon: Info, label: t('detailsButton'), onPress: () => setView('details') },
@@ -277,7 +306,7 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
               <SheetGrabber />
               <Text style={LumenType.title} accessibilityRole="header">{t('detailsButton')}</Text>
               <View style={{ backgroundColor: c.surfaceContainerHigh, borderRadius: LumenSize.cardRadius, paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs }}>
-                <DetailRows entry={entry} checksum={checksum} checksumBusy={checksumBusy} onComputeChecksum={computeChecksum} onVerifyHash={() => void verifyHash()} onEditPermissions={() => setChmodOpen(true)} />
+                <DetailRows entry={entry} checksum={checksum} checksumBusy={checksumBusy} onComputeChecksum={computeChecksum} onVerifyHash={() => void verifyHash()} onEditPermissions={() => setChmodOpen(true)} permissionsOff={offlineWhy} />
               </View>
             </View>
           </ScrollView>
@@ -286,17 +315,18 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
       {client && (
         <ChmodDialog
           visible={chmodOpen}
+          disabledReason={offlineWhy}
           entry={entry}
           client={client}
           onClose={() => setChmodOpen(false)}
           onApplied={(updated) => {
             setEntry(updated);
             setChmodOpen(false);
-            changed();
+            onChanged?.();
           }}
         />
       )}
-      {shareOpen && client && <ShareLinkSheet visible client={client} path={entry.path} fileName={entry.name} computerName={host.label} onClose={() => { setShareOpen(false); onClose(); }} />}
+      {shareOpen && client && <ShareLinkSheet visible disabledReason={offlineWhy} client={client} path={entry.path} fileName={entry.name} computerName={host.label} onClose={() => { setShareOpen(false); onClose(); }} />}
     </>
   );
 }
@@ -305,8 +335,8 @@ function QuickAction({ action }: { action: Action }) {
   const c = useScheme();
   const Icon = action.icon;
   return (
-    <Pressable onPress={action.onPress} accessibilityLabel={action.label} style={{ flex: 1 }}>
-      <View style={{ marginHorizontal: Spacing.xs, minHeight: META_QUICK_MIN_HEIGHT,paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs, backgroundColor: c.surfaceContainerHigh, borderRadius: Radii.lg, alignItems: 'center', justifyContent: 'center', gap: META_QUICK_GAP }}>
+    <Pressable onPress={action.onPress} disabled={Boolean(action.disabledReason)} accessibilityLabel={action.disabledReason ? `${action.label}, ${action.disabledReason}` : action.label} style={{ flex: 1 }}>
+      <View style={{ opacity: action.disabledReason ? META_DISABLED_OPACITY : 1, marginHorizontal: Spacing.xs, minHeight: META_QUICK_MIN_HEIGHT,paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs, backgroundColor: c.surfaceContainerHigh, borderRadius: Radii.lg, alignItems: 'center', justifyContent: 'center', gap: META_QUICK_GAP }}>
         <Icon size={META_QUICK_ICON_SIZE} color={action.tint ?? c.primary} />
         <Text numberOfLines={1} color={action.tint} style={[LumenType.pill, { textAlign: 'center', fontSize: META_QUICK_LABEL_SIZE }]}>{action.label}</Text>
       </View>
@@ -318,31 +348,34 @@ function MoreRow({ action, divider }: { action: Action; divider: boolean }) {
   const c = useScheme();
   const Icon = action.icon;
   return (
-    <Pressable onPress={action.onPress} accessibilityLabel={action.label}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: META_MORE_ROW_MIN_HEIGHT, paddingVertical: Spacing.xs, marginTop: divider ? META_ROW_DIVIDER_GAP : 0 }}>
+    <Pressable onPress={action.onPress} disabled={Boolean(action.disabledReason)} accessibilityLabel={action.disabledReason ? `${action.label}, ${action.disabledReason}` : action.label}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: META_MORE_ROW_MIN_HEIGHT, paddingVertical: Spacing.xs, marginTop: divider ? META_ROW_DIVIDER_GAP : 0, opacity: action.disabledReason ? META_DISABLED_OPACITY : 1 }}>
         <View style={{ width: META_MORE_TILE_SIZE, height: META_MORE_TILE_SIZE, borderRadius: META_MORE_TILE_RADIUS, backgroundColor: c.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' }}>
           <Icon size={META_MORE_ICON_SIZE} color={c.onSurfaceVariant} />
         </View>
-        <Text style={LumenType.name}>{action.label}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={LumenType.name}>{action.label}</Text>
+          {action.disabledReason ? <Text style={LumenType.caption} muted>{action.disabledReason}</Text> : null}
+        </View>
       </View>
     </Pressable>
   );
 }
 
-function DetailRows({ entry, checksum, checksumBusy, onComputeChecksum, onVerifyHash, onEditPermissions }: { entry: Entry; checksum: string | null; checksumBusy: boolean; onComputeChecksum: () => void; onVerifyHash: () => void; onEditPermissions: () => void }) {
+function DetailRows({ entry, checksum, checksumBusy, onComputeChecksum, onVerifyHash, onEditPermissions, permissionsOff }: { permissionsOff: string | null; entry: Entry; checksum: string | null; checksumBusy: boolean; onComputeChecksum: () => void; onVerifyHash: () => void; onEditPermissions: () => void }) {
   const c = useScheme();
   const toast = useToast();
   const rows: ReactNode[] = [];
   const add = (key: string, icon: LucideIcon, label: string, value: ReactNode, onPress?: () => void) => rows.push(<DetailRow key={key} icon={icon} label={label} value={value} onPress={onPress} />);
   // Full path, permissions and link details are for people who need them, so they sit under "Technical details".
   const technical: ReactNode[] = [];
-  const addTechnical = (key: string, icon: LucideIcon, label: string, value: ReactNode, onPress?: () => void) => technical.push(<DetailRow key={key} icon={icon} label={label} value={value} onPress={onPress} />);
+  const addTechnical = (key: string, icon: LucideIcon, label: string, value: ReactNode, onPress?: () => void, disabledReason?: string | null) => technical.push(<DetailRow key={key} icon={icon} label={label} value={value} onPress={onPress} disabledReason={disabledReason} />);
   addTechnical('path', Route, t('metaPath'), entry.path);
   if (entry.size != null && !entry.isDir) add('size', Ruler, t('metaSize'), formatSize(entry.size));
   if (entry.mimeType) add('type', Tag, t('metaType'), entry.mimeType);
   if (entry.modified) add('mod', CalendarClock, t('metaModified'), new Date(entry.modified).toLocaleString());
   if (entry.created) add('created', Calendar, t('metaCreated'), new Date(entry.created).toLocaleString());
-  if (entry.mode) addTechnical('mode', Lock, t('metaPermissions'), entry.mode, onEditPermissions);
+  if (entry.mode) addTechnical('mode', Lock, t('metaPermissions'), entry.mode, onEditPermissions, permissionsOff);
   addTechnical('link', LinkIcon, t('metaSymlink'), entry.isSymlink ? (entry.symlinkTarget ?? t('yesLabel')) : t('noLabel'));
   if (!entry.isDir) {
     add(
@@ -373,14 +406,14 @@ function DetailRows({ entry, checksum, checksumBusy, onComputeChecksum, onVerify
   );
 }
 
-function DetailRow({ icon: Icon, label, value, onPress }: { icon: LucideIcon; label: string; value: ReactNode; onPress?: () => void }) {
+function DetailRow({ icon: Icon, label, value, onPress, disabledReason }: { icon: LucideIcon; label: string; value: ReactNode; onPress?: () => void; disabledReason?: string | null }) {
   const c = useScheme();
   const body = (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, paddingVertical: Spacing.sm }}>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, paddingVertical: Spacing.sm, opacity: disabledReason ? META_DISABLED_OPACITY : 1 }}>
       <Icon size={META_DETAIL_ICON_SIZE} color={c.onSurfaceVariant} />
       <Text style={[LumenType.meta, { width: META_DETAIL_LABEL_WIDTH }]} muted>{label}</Text>
       <View style={{ flex: 1 }}>{typeof value === 'string' ? <Text style={LumenType.name}>{value}</Text> : value}</View>
     </View>
   );
-  return onPress ? <Pressable onPress={onPress} accessibilityLabel={label}>{body}</Pressable> : body;
+  return onPress ? <Pressable onPress={onPress} disabled={Boolean(disabledReason)} accessibilityLabel={disabledReason ? `${label}, ${disabledReason}` : label}>{body}</Pressable> : body;
 }

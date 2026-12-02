@@ -96,3 +96,42 @@ test("with no computer added, History reads this PC's own audit log", async () =
   assert.ok(calls.some((c) => c[1].startsWith("audit")), "the log is read from this PC's agent: " + JSON.stringify(calls));
   assert.ok(E.history.some((h) => h.kind === "audit" && h.host === A.localPC.id), "its events are in History");
 });
+
+test("this PC's agent is found while a computer is online, so it is ready the moment that computer goes", async () => {
+  const { A, E } = await open();
+  await sleep(1900); /* the first look is at 1.5 s */
+  for (const s of E.servers) s.state = "offline";
+  assert.ok(A.localPC.on(), "no wait for another look after the computer went offline");
+});
+
+test("one failed look at this PC's agent keeps it listed, two in a row drop it, and the last error is kept", async () => {
+  const { w, A, E } = await open();
+  for (const s of E.servers) s.state = "offline";
+  for (let i = 0; i < 100 && !A.localPC.on(); i++) await sleep(60);
+  assert.ok(A.localPC.on());
+  assert.equal(A.localPC.err(), "", "an answer that worked leaves no error");
+  const good = w.StubBackend.cmds.local_agent_admin;
+  w.StubBackend.cmds.local_agent_admin = () => { throw new Error("agent busy"); };
+  A.localPC.probe(true); await sleep(100);
+  assert.ok(A.localPC.on(), "one failed look is a busy moment, not a gone agent");
+  assert.match(A.localPC.err(), /agent busy/);
+  assert.match(A.inboxErrHtml("<button>Try again</button>"), /The agent on this PC could not be read: agent busy/, "shown the way a failed pairing-request read is");
+  A.localPC.probe(true); await sleep(100);
+  assert.equal(A.localPC.on(), false, "two in a row: the agent counts as gone");
+  w.StubBackend.cmds.local_agent_admin = good;
+  A.localPC.probe(true); await sleep(100);
+  assert.ok(A.localPC.on(), "it is found again once it answers");
+  assert.equal(A.localPC.err(), "");
+  assert.equal(A.inboxErrHtml(""), "");
+});
+
+test("a pairing request of this PC whose time cannot be read has no countdown, so it is not dropped as expired", async () => {
+  const { w, E } = await open();
+  const good = w.StubBackend.cmds.local_agent_admin;
+  w.StubBackend.cmds.local_agent_admin = (a) => (a.args[0] === "pair" && a.args[1] === "requests"
+    ? JSON.stringify([{ id: "r9", label: "A", matchCode: "1", remoteIp: "10.0.0.1", expiresAt: "soon" }, { id: "r8", label: "B", matchCode: "2", remoteIp: "10.0.0.2", expiresAt: new Date(Date.now() + 60e3).toISOString() }])
+    : good(a));
+  const r = await E.call("list_pair_requests", { host: "this-pc" });
+  assert.equal(r.requests[0].expiresInSeconds, undefined);
+  assert.ok(r.requests[1].expiresInSeconds > 50 && r.requests[1].expiresInSeconds <= 60);
+});

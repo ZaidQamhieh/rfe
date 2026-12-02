@@ -751,6 +751,7 @@ impl Index {
                 }
             };
             let root_path = &self.roots[ri].0;
+            // `locate` only returns `ri` for a path under this root, so the prefix always strips; `""` is unreachable.
             let rel = path
                 .strip_prefix(root_path.strip_suffix(sep).unwrap_or(root_path))
                 .unwrap_or("")

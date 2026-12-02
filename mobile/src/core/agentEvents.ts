@@ -3,13 +3,14 @@
 // A certificate that no longer matches the pin ends the loop (no retry) and is reported once through onPinMismatch.
 
 import { ERR_CERT_PIN_MISMATCH } from './api/pin';
+import { sleep as defaultSleep } from './sleep';
 
 export type EventsBackend = {
   run: (id: string, url: string, headers: Record<string, string>, pin: string | null) => Promise<number>;
   stop: (id: string) => Promise<void>;
   onEvent: (cb: (id: string, kind: string) => void) => { remove: () => void };
 };
-export type EventsSpec = { url: string; headers: Record<string, string>; pin: string };
+type EventsSpec = { url: string; headers: Record<string, string>; pin: string };
 
 /** What the native stream returns when the host's certificate did not match the pin (see EventStream.PIN_MISMATCH in Kotlin). */
 export const EVENTS_PIN_MISMATCH = -1;
@@ -33,7 +34,7 @@ export function connectAgentEvents(
   backend: EventsBackend,
   getSpec: () => EventsSpec,
   onKind: (kind: string) => void,
-  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  sleep: (ms: number) => Promise<void> = defaultSleep,
   onPinMismatch?: () => void,
 ): () => void {
   let stopped = false;

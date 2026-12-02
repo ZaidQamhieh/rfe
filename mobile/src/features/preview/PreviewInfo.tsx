@@ -79,18 +79,19 @@ export function TechnicalDetails({ path }: { path: string }) {
   );
 }
 
-type ActionSpec = { key: string; label: string; icon: LucideIcon; onPress: () => void; danger?: boolean };
+type ActionSpec = { key: string; label: string; icon: LucideIcon; onPress: () => void; danger?: boolean; disabled?: boolean };
 
 /**
  * The bottom action row (`.acts`): 76 high with a hairline on top and equal columns of a duo icon over a 13/500 label.
  * Delete is the only red one. Actions the device may not do are left out by the caller (pass `undefined`).
  */
-export function PreviewActions({ onShare, onSave, onOpen, onDelete, onDark, bottomInset }: { onShare: () => void; onSave?: () => void; onOpen?: () => void; onDelete?: () => void; onDark: boolean; bottomInset: number }) {
+export function PreviewActions({ onShare, onSave, onOpen, onDelete, onDark, bottomInset, bytesBlocked = false }: { onShare: () => void; onSave?: () => void; onOpen?: () => void; onDelete?: () => void; onDark: boolean; bottomInset: number; bytesBlocked?: boolean }) {
   const c = useScheme();
   const actions: ActionSpec[] = [
-    { key: 'share', label: t('previewActionShare'), icon: Share2, onPress: onShare },
-    ...(onSave ? [{ key: 'save', label: t('previewActionSave'), icon: Download, onPress: onSave }] : []),
-    ...(onOpen ? [{ key: 'open', label: t('previewActionOpen'), icon: ExternalLink, onPress: onOpen }] : []),
+    // Share, Save and Open need the file's bytes: gray while they can come from neither the computer nor a copy on the phone.
+    { key: 'share', label: t('previewActionShare'), icon: Share2, onPress: onShare, disabled: bytesBlocked },
+    ...(onSave ? [{ key: 'save', label: t('previewActionSave'), icon: Download, onPress: onSave, disabled: bytesBlocked }] : []),
+    ...(onOpen ? [{ key: 'open', label: t('previewActionOpen'), icon: ExternalLink, onPress: onOpen, disabled: bytesBlocked }] : []),
     ...(onDelete ? [{ key: 'delete', label: t('deleteButton'), icon: Trash2, onPress: onDelete, danger: true }] : []),
   ];
   const ink = onDark ? ON_DARK.ink : c.onSurface;
@@ -99,7 +100,7 @@ export function PreviewActions({ onShare, onSave, onOpen, onDelete, onDark, bott
       {actions.map((a) => {
         const tone = a.danger ? c.stop : ink;
         return (
-          <Pressable key={a.key} onPress={a.onPress} accessibilityLabel={a.label} style={{ flex: 1 }}>
+          <Pressable key={a.key} onPress={a.onPress} disabled={a.disabled} accessibilityLabel={a.label} accessibilityState={{ disabled: !!a.disabled }} style={{ flex: 1, opacity: a.disabled ? 0.4 : 1 }}>
             <View style={{ flex: 1, minHeight: 76, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
               <DuoIcon icon={a.icon} size={24} color={tone} />
               <Text numberOfLines={1} style={LumenType.dock} color={tone}>{a.label}</Text>

@@ -105,6 +105,11 @@ var ErrLoginAccountChanged = errors.New("login account changed")
 // DeleteUser permanently removes a login account. Returns ErrLastUser if
 // username is the only account, or sql.ErrNoRows if no such account exists.
 func (s *DB) DeleteUser(username string) error {
+	lg, err := s.beginRevocationLog(true)
+	if err != nil {
+		return err
+	}
+	defer lg.Rollback()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -150,11 +155,21 @@ func (s *DB) DeleteUser(username string) error {
 	if err != nil {
 		return err
 	}
+	for _, id := range endedIDs {
+		if err := lg.Append(RevocationRevoke, id); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
+		// The line stays only when the account is gone, so the commit landed, or when that cannot be checked.
+		var n int
+		if qerr := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE username=?`, username).Scan(&n); qerr != nil || n == 0 {
+			lg.Committed()
+		}
 		return err
 	}
+	lg.Committed()
 	s.auditEpochBump(epoch, "user deleted")
-	s.logRevocations(RevocationRevoke, endedIDs...)
 	return nil
 }
 

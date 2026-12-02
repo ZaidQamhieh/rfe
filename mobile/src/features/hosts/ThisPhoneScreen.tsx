@@ -4,6 +4,7 @@ import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatSize } from '../../core/format';
+import { hostDisplayName } from '../../core/models/host';
 import { offlineBodies, openPublicUri, type TransferRecord } from '../../core/native';
 import { Emoji, Row, Text, useToast } from '../../design/components';
 import { LumenType } from '../../design/lumen';
@@ -11,7 +12,7 @@ import { useScheme } from '../../design/theme';
 import { FontFamily, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { useCollections } from '../../state/collections';
-import { backupStatus } from '../photoBackup/photoBackupStatus';
+import { savedStatusRow } from '../photoBackup/photoBackupStatus';
 import { photoBackupStore } from '../photoBackup/photoBackupService';
 import { emojiNameFor } from '../explorer/entryEmoji';
 import { externalMime } from '../preview/externalFiles';
@@ -83,10 +84,10 @@ export function ThisPhoneScreen() {
   const backupRow = useMemo(() => {
     if (!backup) return t('phPhotoBackupHint');
     const computer = (hosts ?? []).find((h) => h.id === backup.hostId);
-    const { row } = backupStatus({ hostChosen: backup.hostId !== null, enabled: backup.enabled, computer: computer?.label || computer?.address || '', backedUp: backup.count, pending: 0, last: null });
+    const row = savedStatusRow({ hostChosen: backup.hostId !== null, enabled: backup.enabled, computer: computer ? hostDisplayName(computer) : '', backedUp: backup.count });
     return t(row.key, row.params);
   }, [backup, hosts]);
-  const kept = useMemo(() => keptFolders(pins, new Map((hosts ?? []).map((h) => [h.id, h.label || h.address]))), [pins, hosts]);
+  const kept = useMemo(() => keptFolders(pins, new Map((hosts ?? []).map((h) => [h.id, hostDisplayName(h)]))), [pins, hosts]);
 
   useEffect(() => {
     let live = true;

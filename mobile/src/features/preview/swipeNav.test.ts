@@ -1,4 +1,4 @@
-import { neighbourIndex, swipeDirection, swipeTarget } from './swipeNav';
+import { neighbourIndex, swipeDirection } from './swipeNav';
 
 describe('swipeDirection', () => {
   it('a long leftward drag goes to the next page', () => {
@@ -33,20 +33,5 @@ describe('neighbourIndex', () => {
   it('has no neighbour in a one-item list', () => {
     expect(neighbourIndex(0, 1, 1)).toBeNull();
     expect(neighbourIndex(0, 1, -1)).toBeNull();
-  });
-});
-
-describe('swipeTarget', () => {
-  it('maps a leftward swipe on the middle page to the next index', () => {
-    expect(swipeTarget(1, 3, { dx: -150, dy: 5, vx: -0.4 })).toBe(2);
-  });
-  it('maps a rightward swipe on the middle page to the previous index', () => {
-    expect(swipeTarget(1, 3, { dx: 150, dy: 5, vx: 0.4 })).toBe(0);
-  });
-  it('returns null on the last page for a next swipe', () => {
-    expect(swipeTarget(2, 3, { dx: -150, dy: 5, vx: -0.4 })).toBeNull();
-  });
-  it('returns null for a non-swipe', () => {
-    expect(swipeTarget(1, 3, { dx: 4, dy: 3, vx: 0 })).toBeNull();
   });
 });

@@ -16,6 +16,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('../../core/native', () => ({ transfers: { subscribe: () => () => undefined } }));
 jest.mock('../../features/hosts/useHosts', () => ({ useHosts: () => [] }));
 jest.mock('../../features/photoBackup/useBackupHostStates', () => ({ useBackupHostStates: () => null }));
+jest.mock('../../features/photoBackup/useComputerReached', () => ({ useComputerReached: () => true }));
 jest.mock('../../features/photoBackup/AlbumPickerSheet', () => ({ AlbumPickerSheet: () => null }));
 jest.mock('../../features/photoBackup/photoBackupService', () => ({
   listAlbums: jest.fn(),

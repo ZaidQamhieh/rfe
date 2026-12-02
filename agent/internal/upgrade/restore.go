@@ -1,7 +1,5 @@
-// Package upgrade holds the agent-side half of an upgrade: switching over to a staged version (Apply), going back
-// to an older one (Downgrade), restoring the pre-migration snapshot into a new data directory (RestoreSnapshot) and
-// the trial run of a staged bundle against a copy of the live data (TrialFunc). The launcher imports none of it, so
-// the launcher stays free of the database driver; the health protocol lives in the health subpackage.
+// Package upgrade switches the agent to a staged version, rolls back to an older one, restores a pre-migration
+// snapshot and trial-runs a staged bundle.
 package upgrade
 
 import (
@@ -10,19 +8,21 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/backup"
-	"github.com/ZaidQamhieh/rfe/agent/internal/store"
+	"github.com/ZaidQamhieh/rfe/agent/internal/datalock"
+	"github.com/ZaidQamhieh/rfe/agent/internal/revlog"
 )
 
-// DefaultBackupSubdir is the folder inside a data dir that holds its backups (same as "rfe backup").
+// DefaultBackupSubdir is the subfolder of a data dir that holds its backups.
 const DefaultBackupSubdir = "backups"
 
 // ErrNoSnapshot means there is no premigration snapshot to restore.
 var ErrNoSnapshot = errors.New("no premigration snapshot found")
 
-// RestoreOptions says what RestoreSnapshot restores and how it checks the result.
+// RestoreOptions holds the data dir, backup dir, validation hook and clock for a restore.
 type RestoreOptions struct {
 	// DataDir is the live data directory that is replaced (by rename; it is kept under a new name).
 	DataDir string
@@ -34,23 +34,41 @@ type RestoreOptions struct {
 	Now func() time.Time
 }
 
-// RestoreResult names what RestoreSnapshot did.
+// RestoreResult holds the snapshot used, the kept old data dir and the number of revocations re-applied.
 type RestoreResult struct {
 	Archive     string // the snapshot used
 	OldDir      string // the previous data dir, kept untouched under this name
 	Revocations int    // devices revoked after the snapshot whose revocation was re-applied
 }
 
-// RestoreSnapshot replaces DataDir with the newest premigration snapshot. It restores into a new directory beside
-// DataDir (never into it), replays the revocation log kept in DataDir, runs Validate, and only then renames DataDir to
-// a unique ".before-restore-<time>" name and the new directory to DataDir. Nothing is ever overwritten or deleted
-// except the new directory when a step before the swap fails. The agent must not be running. If the process is killed
-// between the two renames DataDir does not exist for a moment; the old directory is then under its new name.
+// renameDir renames a directory; it defaults to os.Rename.
+var renameDir = os.Rename
+
+// putBack moves oldDir back to data after a failed swap.
+// It removes an empty directory at data first; otherwise the original error is returned.
+func putBack(oldDir, data string) error {
+	err := renameDir(oldDir, data)
+	if err == nil {
+		return nil
+	}
+	if info, serr := os.Lstat(data); serr == nil && info.IsDir() && os.Remove(data) == nil {
+		return renameDir(oldDir, data)
+	}
+	return err
+}
+
+// RestoreSnapshot swaps DataDir for its newest premigration snapshot, keeping the old directory under a ".before-restore-<time>" name.
+// It takes the data-dir lock without waiting and fails if another process holds it.
 func RestoreSnapshot(opt RestoreOptions) (*RestoreResult, error) {
 	data, err := filepath.Abs(opt.DataDir)
 	if err != nil {
 		return nil, err
 	}
+	lock, err := datalock.TryAcquire(data, datalock.Options{})
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
 	backups := opt.BackupDir
 	if backups == "" {
 		backups = filepath.Join(data, DefaultBackupSubdir)
@@ -73,7 +91,7 @@ func RestoreSnapshot(opt RestoreOptions) (*RestoreResult, error) {
 			return nil, fmt.Errorf("%s already exists; refusing to overwrite it", p)
 		}
 	}
-	_, n, err := backup.RestoreWithRevocations(archive, newDir, filepath.Join(data, store.RevocationsLogFile))
+	_, n, err := backup.RestoreWithRevocations(archive, newDir, filepath.Join(data, revlog.LogFile))
 	if err != nil {
 		os.RemoveAll(newDir)
 		return nil, fmt.Errorf("restore %s: %w", archive, err)
@@ -84,12 +102,20 @@ func RestoreSnapshot(opt RestoreOptions) (*RestoreResult, error) {
 			return nil, fmt.Errorf("restored snapshot %s failed validation: %w", archive, err)
 		}
 	}
-	if err := os.Rename(data, oldDir); err != nil {
+	if runtime.GOOS == "windows" {
+		// On Windows an open file blocks renaming its directory, so the lock is released before the swap;
+		// elsewhere the lock file moves with the directory.
+		if err := lock.Close(); err != nil {
+			os.RemoveAll(newDir)
+			return nil, fmt.Errorf("release the data dir lock before the swap: %w", err)
+		}
+	}
+	if err := renameDir(data, oldDir); err != nil {
 		os.RemoveAll(newDir)
 		return nil, fmt.Errorf("move the old data dir aside: %w", err)
 	}
-	if err := os.Rename(newDir, data); err != nil {
-		if rerr := os.Rename(oldDir, data); rerr != nil {
+	if err := renameDir(newDir, data); err != nil {
+		if rerr := putBack(oldDir, data); rerr != nil {
 			return nil, fmt.Errorf("swap failed (%v) and the old data dir could not be put back: %w; it is at %s, the restored copy at %s", err, rerr, oldDir, newDir)
 		}
 		os.RemoveAll(newDir)

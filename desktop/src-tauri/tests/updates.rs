@@ -497,3 +497,31 @@ fn the_package_ending_follows_the_distribution() {
     // Running from an AppImage wins over the distribution.
     assert_eq!(package_suffix(true, &os("fedora", "")), ".AppImage");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_with_releases_but_none_for_this_app_is_an_error_not_up_to_date() {
+    /* Other products' releases, a draft, and a pre-release the stable channel skips: nothing to offer. */
+    let s = site(&[
+        ("agent-v1.0.0", false, false, vec![]),
+        ("desktop-v1.3.0", false, true, vec![]),
+        ("desktop-v1.2.0-rc.1", true, false, vec![]),
+    ]);
+    let url = format!("{}/list", s.base);
+    let e = check_at(&url, "1.0.0", false, ".deb").await.unwrap_err();
+    assert!(
+        e.contains("3 releases") && e.contains("stable"),
+        "the message names what was found and the channel: {e}"
+    );
+    /* The beta channel does take the pre-release. */
+    let beta = check_at(&url, "1.0.0", true, ".deb").await.unwrap();
+    assert_eq!(beta.latest, "1.2.0-rc.1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_list_of_releases_is_up_to_date() {
+    let s = site(&[]);
+    let v = check_at(&format!("{}/list", s.base), "1.0.0", false, ".deb")
+        .await
+        .unwrap();
+    assert!(!v.available && v.latest == "1.0.0", "{v:?}");
+}

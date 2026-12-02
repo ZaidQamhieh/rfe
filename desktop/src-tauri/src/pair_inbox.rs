@@ -1,19 +1,14 @@
-//! The pairing-request inbox: the owner's screen for computers and phones that asked to be paired
-//! with "approve on the PC". It lists what the agent is holding (`GET /pair/requests`) and
-//! answers one request at a time (approve or reject). Only an account session can do either; any
-//! other login gets 403 from the agent, which the listing turns into `forbidden` rather than an
-//! error, so the window can explain it.
-//!
-//! Every request goes through the pinned client with the saved login, exactly like the device
-//! list. The window never sees the token and cannot name a URL: it passes a request id, which is
-//! checked before it enters the path.
+//! The pairing-request inbox: lists the requests the agent holds and approves or rejects one.
+//! Every call goes over the agent's local socket; a 403 from the agent is reported as `forbidden`.
+//! A request id is checked before it is used.
 
-use crate::agent_client::{AgentError, WaitingPairRequest, STATUS_FORBIDDEN};
+use crate::agent_client::{
+    valid_pair_request_id, AgentError, WaitingPairRequest, STATUS_FORBIDDEN,
+};
 use crate::applog;
-use crate::files::{drop_dead_token, session};
 use crate::flows::MIN_AGENT_FOR_APPROVAL;
-use crate::secrets::Offloaded;
-use serde::Serialize;
+use crate::local_transport::{agent_data_dir, require_this_pc, LocalClient};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// How long the agent keeps a request waiting.
@@ -21,14 +16,13 @@ pub const TTL_SECONDS: u64 = 120;
 /// How many requests the agent holds at once; a further one is refused with `PAIR_BUSY`.
 pub const LIMIT: usize = 3;
 
-/// One waiting request, ready to show. `label` and `address` were sent by whoever asked, so the
-/// window must render them as text only.
+/// One waiting request to show. `label` and `address` come from the requester, so they are shown as plain text only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxRequest {
     pub id: String,
     pub label: String,
-    /// The code the agent derives for this request; the person asking shows the same one.
+    /// The pairing code the agent derives for this request.
     pub match_code: String,
     /// The address the request came from, as the agent saw it.
     pub address: String,
@@ -41,15 +35,14 @@ pub struct InboxRequest {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Inbox {
-    /// This login is not an account session, so the agent will not list or answer requests.
+    /// Set when the login is not an account session; the agent then refuses to list or answer requests.
     pub forbidden: bool,
     pub requests: Vec<InboxRequest>,
     pub limit: usize,
     pub ttl_seconds: u64,
 }
 
-/// What answering did. `Gone` is not a failure: the request ran out or was answered on the PC
-/// (or from another window) in the meantime.
+/// The outcome of an answer. `Gone` is not a failure: the request expired or was already answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Answer {
@@ -65,7 +58,7 @@ fn digits(s: &str, from: usize, to: usize) -> Option<i64> {
     part.parse().ok()
 }
 
-/// Seconds since 1970 for `YYYY-MM-DDTHH:MM:SSZ`, the only form the agent writes.
+/// Parses `YYYY-MM-DDTHH:MM:SSZ` into seconds since 1970.
 fn parse_utc(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() != 20
@@ -93,10 +86,7 @@ fn parse_utc(s: &str) -> Option<i64> {
     Some(days * 86_400 + hh * 3_600 + mm * 60 + ss)
 }
 
-/// How a listed request reads at `now` (unix seconds). The agent gives only the expiry, so the
-/// age is the time since the request was made, `TTL_SECONDS` before it. An expiry that cannot be
-/// read leaves the request looking brand new rather than expired, so a good request is never
-/// hidden by a format surprise.
+/// The age of a listed request at `now` (unix seconds), derived from its expiry. An unreadable expiry is treated as a brand-new request, never as expired.
 pub fn describe(r: &WaitingPairRequest, now: i64) -> InboxRequest {
     let left = parse_utc(&r.expires_at)
         .map(|exp| (exp - now).clamp(0, TTL_SECONDS as i64) as u64)
@@ -128,7 +118,7 @@ fn inbox_of(list: &[WaitingPairRequest], now: i64) -> Inbox {
     }
 }
 
-/// An agent without these routes answers a bare-text 404, not the JSON error body.
+/// Whether a response is the bare-text 404 that an agent without these routes sends.
 fn too_old(e: AgentError) -> AgentError {
     match e {
         AgentError::Server {
@@ -139,24 +129,34 @@ fn too_old(e: AgentError) -> AgentError {
         other => other,
     }
 }
+/// The list the agent sends: `{"requests": [...]}`.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct WaitingPairRequests {
+    requests: Vec<WaitingPairRequest>,
+}
 
-/// The requests waiting at the agent. A login that is not an account session gets
-/// `forbidden: true` and no requests.
-pub async fn load(dir: &Path, store: &Offloaded) -> Result<Inbox, AgentError> {
-    let r = load_inner(dir, store).await;
+/// Lists the requests waiting at the agent whose data folder is `agent_dir`, over its local socket. A 403 gives `forbidden: true` and no requests.
+pub async fn load(agent_dir: &Path) -> Result<Inbox, AgentError> {
+    let r = load_inner(agent_dir).await;
     match &r {
-        Ok(i) if i.forbidden => applog::info("pairing requests: this login may not list them"),
+        Ok(i) if i.forbidden => applog::info("pairing requests: the agent refused to list them"),
         Ok(i) => applog::debug(&format!("{} pairing requests waiting", i.requests.len())),
         Err(e) => applog::error(&format!("listing pairing requests failed: {e}")),
     }
     r
 }
 
-async fn load_inner(dir: &Path, store: &Offloaded) -> Result<Inbox, AgentError> {
-    let (client, token) = session(dir, store).await?;
-    let listed = client.waiting_pair_requests(&token).await;
+async fn load_inner(agent_dir: &Path) -> Result<Inbox, AgentError> {
+    let listed = LocalClient::for_data_dir(agent_dir)
+        .call_checked("GET", "/pair/requests", None)
+        .await
+        .and_then(|v| {
+            serde_json::from_value::<WaitingPairRequests>(v)
+                .map_err(|e| AgentError::Local(format!("unexpected response: {e}")))
+        });
     match listed {
-        Ok(list) => Ok(inbox_of(&list, now_unix())),
+        Ok(list) => Ok(inbox_of(&list.requests, now_unix())),
         Err(AgentError::Server {
             status: STATUS_FORBIDDEN,
             ..
@@ -166,23 +166,18 @@ async fn load_inner(dir: &Path, store: &Offloaded) -> Result<Inbox, AgentError> 
             limit: LIMIT,
             ttl_seconds: TTL_SECONDS,
         }),
-        Err(e) => {
-            drop_dead_token(dir, store, &token, &e).await?;
-            Err(too_old(e))
-        }
+        Err(e) => Err(too_old(e)),
     }
 }
 
-/// Approves (`approve`) or rejects one waiting request. Approving lets whoever asked collect a
-/// login: it starts browse-only, like any approved device.
+/// Approves (`approve`) or rejects one waiting request; an approved device starts browse-only.
 pub async fn answer(
-    dir: &Path,
-    store: &Offloaded,
+    agent_dir: &Path,
     request_id: &str,
     approve: bool,
 ) -> Result<Answer, AgentError> {
     let what = if approve { "approving" } else { "rejecting" };
-    let r = answer_inner(dir, store, request_id, approve).await;
+    let r = answer_inner(agent_dir, request_id, approve).await;
     match &r {
         Ok(Answer::Done) => applog::info(&format!("{what} pairing request {request_id}: ok")),
         Ok(Answer::Gone) => applog::info(&format!(
@@ -194,54 +189,94 @@ pub async fn answer(
 }
 
 async fn answer_inner(
-    dir: &Path,
-    store: &Offloaded,
+    agent_dir: &Path,
     request_id: &str,
     approve: bool,
 ) -> Result<Answer, AgentError> {
-    let (client, token) = session(dir, store).await?;
-    match client
-        .answer_pair_request(&token, request_id, approve)
+    if !valid_pair_request_id(request_id) {
+        return Err(AgentError::Local(format!(
+            "unexpected request id {request_id:?}"
+        )));
+    }
+    let verb = if approve { "approve" } else { "reject" };
+    match LocalClient::for_data_dir(agent_dir)
+        .call_checked("POST", &format!("/pair/requests/{request_id}/{verb}"), None)
         .await
     {
-        Ok(()) => Ok(Answer::Done),
+        Ok(_) => Ok(Answer::Done),
         Err(AgentError::Server {
             status: 404, code, ..
         }) if code == "NOT_FOUND" => Ok(Answer::Gone),
-        Err(e) => {
-            drop_dead_token(dir, store, &token, &e).await?;
-            Err(too_old(e))
-        }
+        Err(e) => Err(too_old(e)),
     }
 }
 
+/// Approves the waiting request `request_id` with the code the owner typed from the asking device.
+pub async fn approve_code(
+    agent_dir: &Path,
+    request_id: &str,
+    code: &str,
+) -> Result<Answer, AgentError> {
+    let body = serde_json::json!({ "id": request_id, "code": code });
+    let r = match LocalClient::for_data_dir(agent_dir)
+        .call_checked("POST", "/pair/requests/approve-code", Some(&body))
+        .await
+    {
+        Ok(_) => Ok(Answer::Done),
+        Err(AgentError::Server {
+            status: 404, code, ..
+        }) if code == "NOT_FOUND" => Ok(Answer::Gone),
+        Err(e) => Err(too_old(e)),
+    };
+    // The typed code is not logged.
+    if let Err(e) = &r {
+        applog::error(&format!(
+            "approving pairing request {request_id} failed: {e}"
+        ));
+    }
+    r
+}
+
+/// Lists the requests waiting at this PC's agent. For any other `host` it is an error with the message to look at that computer instead.
 #[tauri::command]
-pub async fn list_pair_requests(
-    app: tauri::AppHandle,
-    host: Option<String>,
-) -> Result<Inbox, String> {
-    let dir = crate::data_dir(&app)?;
-    load(&dir, &crate::keystore().scoped(host))
+pub async fn list_pair_requests(host: Option<String>) -> Result<Inbox, String> {
+    require_this_pc(host.as_deref())?;
+    load(&agent_data_dir().map_err(|e| e.to_string())?)
         .await
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn answer_pair_request(
-    app: tauri::AppHandle,
     host: Option<String>,
     id: String,
     approve: bool,
+    code: Option<String>,
 ) -> Result<Answer, String> {
-    let dir = crate::data_dir(&app)?;
-    answer(&dir, &crate::keystore().scoped(host), &id, approve)
-        .await
-        .map_err(|e| e.to_string())
+    require_this_pc(host.as_deref())?;
+    let dir = agent_data_dir().map_err(|e| e.to_string())?;
+    let done = if approve {
+        let code = code.ok_or("type the code the asking device shows")?;
+        approve_code(&dir, &id, &code).await
+    } else {
+        answer(&dir, &id, false).await
+    };
+    done.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_computers_inbox_is_an_error_not_an_empty_list() {
+        // The owner window shows this reason for a computer other than this PC, rather than "no requests".
+        let err = tauri::async_runtime::block_on(list_pair_requests(Some(
+            "192.168.1.9:8765".to_string(),
+        )))
+        .unwrap_err();
+        assert_eq!(err, crate::local_transport::MSG_OTHER_COMPUTER);
+    }
 
     fn waiting(expires_at: &str) -> WaitingPairRequest {
         WaitingPairRequest {

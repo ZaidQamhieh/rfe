@@ -1,19 +1,30 @@
 import { File, Paths } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
 
-import { statusError } from '../../core/api/agentClient';
+import { AgentApiError, statusError } from '../../core/api/agentClient';
 import type { Entry } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
 import { fetchToFileNative } from '../../core/native';
 import { clientForHost } from '../../services';
 import { humanizeError } from '../../core/humanizeError';
-import { hashKey } from '../explorer/thumbnails';
+import { hashKey } from '../../core/hash';
 import { localPath } from './previewFile';
-import { FOLLOW_CHUNK_BYTES, followChunk, followStep } from './followLogic';
+import { followChunk, followFetchCap, followStep } from './followLogic';
 import { NotTextError } from './textDecode';
 import { t } from '../../i18n';
 
 const POLL_MS = 2000;
+
+/** Not text, a missing or forbidden file, or another 4xx can never recover; network and host errors are retried. */
+const isFatalFollowError = (e: unknown): boolean =>
+  e instanceof NotTextError ||
+  (e instanceof AgentApiError && e.statusCode >= 400 && e.statusCode < 500 && e.statusCode !== 408 && e.statusCode !== 429);
+
+/** Calls [run] every [ms] until the returned function is called; the interval handle stays inside this helper. */
+function startPolling(run: () => void, ms: number): () => void {
+  const handle = setInterval(run, ms);
+  return () => clearInterval(handle);
+}
 
 /**
  * While [enabled], polls the host for [entry]'s size every couple of seconds and fetches only the bytes appended
@@ -33,9 +44,11 @@ export function useFollowText(host: Host, entry: Entry, enabled: boolean, baseBy
     if (progress.current.key !== key) progress.current = { key, known: baseBytes };
     let live = true;
     let busy = false;
+    // Appends [text] to the copy shown for this key (text kept for another key is dropped) and sets [stopped].
+    const apply = (text: string, stopped: string | null) => setAcc((a) => ({ key, text: (a.key === key ? a.text : '') + text, stopped }));
     const stop = (message: string) => {
-      clearInterval(timer);
-      setAcc((a) => ({ key, text: a.key === key ? a.text : '', stopped: message }));
+      stopPolling();
+      apply('', message);
     };
     const tick = async () => {
       if (busy) return;
@@ -51,28 +64,27 @@ export function useFollowText(host: Host, entry: Entry, enabled: boolean, baseBy
         const id = `f${hashKey(entry.path)}${Date.now().toString(36)}`;
         const part = new File(Paths.cache, `follow-${id}.part`);
         try {
-          const r = await fetchToFileNative(id, spec.url, { ...spec.headers, Range: step.range }, spec.pin, localPath(part.uri), 20_000, FOLLOW_CHUNK_BYTES * 2);
+          const r = await fetchToFileNative(id, spec.url, { ...spec.headers, Range: step.range }, spec.pin, localPath(part.uri), 20_000, followFetchCap());
           // 206 is the slice we asked for; a 200 would be the whole file again, which must never be appended.
           if (r.status === 416) return live ? stop(t('followTruncated')) : undefined;
           if (r.status !== 206) throw statusError(r.status);
           const { text, consumed } = followChunk(await part.bytes());
           if (!live) return;
           progress.current.known = known + consumed;
-          if (text) setAcc((a) => ({ key, text: (a.key === key ? a.text : '') + text, stopped: null }));
+          if (text) apply(text, null);
         } finally {
           if (part.exists) part.delete();
         }
       } catch (e) {
-        // Not text can never recover; a dropped connection or a busy host is retried on the next poll.
-        if (live && e instanceof NotTextError) stop(humanizeError(e));
+        if (live && isFatalFollowError(e)) stop(humanizeError(e));
       } finally {
         busy = false;
       }
     };
-    const timer = setInterval(() => void tick(), POLL_MS);
+    const stopPolling = startPolling(() => void tick(), POLL_MS);
     return () => {
       live = false;
-      clearInterval(timer);
+      stopPolling();
     };
   }, [host, entry, enabled, baseBytes, key]);
 

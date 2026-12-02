@@ -6,7 +6,8 @@
 # "host-manifest" (never Latest, so the app updater is unaffected).
 set -euo pipefail
 version="${1:?usage: publish-manifest.sh <version> [owner/repo]}"
-repo="${2:-ZaidQamhieh/rfe}"
+. "$(dirname "$0")/repo.env"
+repo="${2:-$RFE_GITHUB_REPO}"
 key="${RFE_UPDATE_SIGNING_KEY:-$HOME/.rfe-keystore/update-signing/primary.key}"
 [[ "$version" == *-* ]] && { echo "refusing a pre-release ($version): agents must not be offered it" >&2; exit 1; }
 [[ -f "$key" ]] || { echo "signing key not found: $key" >&2; exit 1; }

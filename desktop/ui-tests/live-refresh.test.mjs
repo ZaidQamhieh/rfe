@@ -112,3 +112,22 @@ test("the open Devices page reloads its list on the clock", async () => {
   A.liveTick(Date.now() + 2e6);
   assert.equal(n, before + 1);
 });
+
+test("a job that fails says so once in the console and a snack, and a later success rearms it", async () => {
+  const { w, A } = await open();
+  const warns = []; w.console.warn = (...a) => warns.push(a.join(" "));
+  const snacks = []; A.snack = (m, o) => snacks.push([m, o]);
+  let fail = false;
+  A.syncAudit = async () => { if (fail) throw new Error("log unreadable"); return 0; };
+  A.go("history"); await sleep(100);
+  fail = true; /* from here the clock's reads fail (the page's own read at opening is not the clock's) */
+  const step = E.liveMs("history", false) + 10; const t0 = Date.now() + 1e6;
+  A.liveTick(t0); await sleep(10); A.liveTick(t0 + step); await sleep(10);
+  assert.ok(warns.filter((m) => /refreshing history failed/.test(m)).length >= 2, "every failure reaches the console: " + warns.join(" | "));
+  assert.equal(snacks.length, 1, "but the snack comes once for a run of failures");
+  assert.match(snacks[0][0], /Could not refresh the history: log unreadable/);
+  assert.equal(snacks[0][1].error, true);
+  fail = false; A.liveTick(t0 + 2 * step); await sleep(10);
+  fail = true; A.liveTick(t0 + 3 * step); await sleep(10);
+  assert.equal(snacks.length, 2, "after a success the next failure is said again");
+});

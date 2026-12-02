@@ -1,7 +1,7 @@
 import { Check, Gauge, RefreshCw, Route, Shield, X, type LucideIcon } from 'lucide-react-native';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 
-import type { Host, HostRoute } from '../../core/models/host';
+import type { Host } from '../../core/models/host';
 import { BottomSheet, Button, SheetHead, Text } from '../../design/components';
 import { mix } from '../../design/color';
 import { LumenSize, LumenType } from '../../design/lumen';
@@ -9,14 +9,8 @@ import { useRoles, useScheme } from '../../design/theme';
 import { FontFamily, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import type { ProbeResult } from './diagnostics';
+import { ROUTE_NAME } from './connectLogic';
 import { useRouteProbe, type RouteProbe } from './useRouteProbe';
-
-export const ROUTE_NAME: Record<HostRoute, () => string> = {
-  lan: () => t('routeLanName'),
-  tailscale: () => t('routeTailscaleName'),
-  directHttps: () => t('routeInternetName'),
-  custom: () => t('routeCustomName'),
-};
 
 /**
  * Checks each route to a host separately: reachability, pinned TLS, whether this device is let in, latency and the path
@@ -66,7 +60,7 @@ function Checks({ result: r }: { result: ProbeResult }) {
   const authBadge = { accepted: t('diagAuthAcceptedBadge'), denied: t('diagAuthDeniedBadge'), notChecked: t('diagAuthUnknownBadge') }[r.auth];
   const authTint = r.auth === 'accepted' ? good : r.auth === 'denied' ? bad : grey;
   const hint = probeHint(r);
-  const pathBadge = { lan: t('diagLanDirect'), tailscale: t('networkTailscale'), directHttps: t('routeInternetName'), custom: t('routeCustomName') }[r.route];
+  const pathBadge = ROUTE_NAME[r.route]();
   return (
     <View style={{ backgroundColor: c.surfaceContainerHigh, borderRadius: LumenSize.cardRadius, paddingHorizontal: Spacing.md2, paddingVertical: Spacing.xs }}>
       <Row icon={reachable ? Check : X} tint={reachable ? good : mismatch ? bad : grey} title={t('diagHostReachable')} subtitle={r.address} badge={failureBadge} />

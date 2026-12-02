@@ -1,15 +1,11 @@
-// Package audit is the agent's trail of account, device and share events:
-// pairing, registration, login (failures too), device revoke, remove and limit
-// changes, share-link mint and revoke, and agent restart. File operations are
-// deliberately not recorded: they arrive at transfer volume and would bury the
-// security-relevant entries, so Record refuses any action outside the list
-// below. The log keeps only the newest Retention entries.
+// Package audit records and lists account, device and share events. File operations are not recorded. The log keeps only the newest Retention entries.
 package audit
 
 import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -17,83 +13,124 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/store"
 )
 
-// Action names. They are the values of the OpenAPI AuditEntry.action enum and
-// the same strings the old agent wrote, so imported entries keep their meaning.
+// Action names, as stored and returned in audit entries.
 const (
-	ActionPair          = "pair"
-	ActionRegister      = "register"
-	ActionLogin         = "login"
-	ActionLoginFailed   = "login_failed"
-	ActionDeviceRevoked = "device_revoked"
-	ActionDeviceRemoved = "device_removed"
-	ActionDeviceUpdated = "device_updated" // limit, jail or permission change
-	ActionShareCreated  = "share_created"
-	ActionShareRevoked  = "share_revoked"
-	ActionAgentRestart  = "agent_restart"
-	ActionAppLaunch     = "app_launch"
-	ActionWake          = "wake_on_lan"
+	ActionPair                    = "pair"
+	ActionRegister                = "register"
+	ActionLogin                   = "login"
+	ActionLoginFailed             = "login_failed"
+	ActionDeviceRevoked           = "device_revoked"
+	ActionDeviceRemoved           = "device_removed"
+	ActionDeviceUpdated           = "device_updated" // limit, jail or permission change
+	ActionShareCreated            = "share_created"
+	ActionShareRevoked            = "share_revoked"
+	ActionAgentRestart            = "agent_restart"
+	ActionAppLaunch               = "app_launch"
+	ActionWake                    = "wake_on_lan"
+	ActionAccountServer           = "account_server"
+	ActionAccountServerPinChanged = "account_server.pin_changed"
+	ActionAppsPolicyChanged       = "apps_policy_changed" // PUT /apps/policy
+	ActionSettingsChanged         = "settings_changed"    // PATCH /settings, PUT /settings/bandwidth
+	ActionUserRemoved             = "user_removed"        // DELETE /users/{username}
+	ActionPairingCodeMinted       = "pairing_code_minted" // POST /pairing/generate; never the code
+	ActionPairRequestApproved     = "pair_request_approved"
+	ActionPairRequestRejected     = "pair_request_rejected"
+	ActionUserAdded               = "user_added"      // POST /users; never the password
+	ActionUserAddFailed           = "user_add_failed" // a refused or failed POST /users
+	ActionBackupCreated           = "backup_created"  // POST /system/backups; never a path or passphrase
+	ActionBackupFailed            = "backup_failed"
+	ActionSystemUpdate            = "system_update" // /system/update/{check,stage,apply}; target is the step
+
+	// Pairing lockout, QR and typed-code events. None holds a code, a QR secret or a token.
+	ActionPairLocked       = "pair.locked"        // a source was locked; the detail has the length
+	ActionPairLockCleared  = "pair.lock_cleared"  // the local owner cleared one source or all
+	ActionPairLockReset    = "pair.lock_reset"    // a correct code ended a source's lock history
+	ActionPairCodeMismatch = "pair.code_mismatch" // a typed match code did not fit; the detail has the count
+	ActionPairLockOverflow = "pair.lock_overflow" // the lock table is full of locks and sources share one bucket
+	ActionQRSpent          = "pair.qr_spent"      // the live QR paired a device
+	ActionQRClosed         = "pair.qr_closed"     // the live QR was closed before it ran out
 )
 
-// Limits. The default and maximum page sizes and the retention are the values
-// the OpenAPI /audit description states.
+// Retention classes, chosen by who caused an event. Each class keeps its own newest Retention rows, so anonymous rows cannot evict the owner's or a paired device's rows. An event with no class is the owner's.
+const (
+	ClassOwner     = store.AuditClassOwner
+	ClassDevice    = store.AuditClassDevice
+	ClassAnonymous = store.AuditClassAnonymous
+)
+
+// WarningPeriod is the minimum gap between two warning rows of the same action.
+const WarningPeriod = time.Minute
+
+// Limits on page sizes and retention.
 const (
 	DefaultLimit     = 100
 	MaxLimit         = 500
 	DefaultRetention = 5000
-	// MaxFieldBytes bounds each of actor, target and detail: they carry text
-	// an unauthenticated caller can choose (a login user name, a device label).
+	// MaxFieldBytes bounds each of actor, target and detail.
 	MaxFieldBytes = 1024
 )
 
-// ErrUnknownAction is returned by Record for an action outside the recorded set.
+// ErrUnknownAction is returned for an action outside the recorded set.
 var ErrUnknownAction = errors.New("audit: action is not a recorded event")
 
-// recorded is the closed set of actions Record accepts.
+// ErrWarningThrottled is returned for a warning row written less than WarningPeriod after the last one of its action; nothing is stored.
+var ErrWarningThrottled = errors.New("audit: warning row dropped, one a minute")
+
+// warnings are the actions that report a condition rather than an act.
+var warnings = map[string]struct{}{ActionPairLockOverflow: {}}
+
+// recorded is the closed set of accepted actions.
 var recorded = map[string]struct{}{
 	ActionPair: {}, ActionRegister: {}, ActionLogin: {}, ActionLoginFailed: {},
 	ActionDeviceRevoked: {}, ActionDeviceRemoved: {}, ActionDeviceUpdated: {},
 	ActionShareCreated: {}, ActionShareRevoked: {}, ActionAgentRestart: {},
-	ActionAppLaunch: {}, ActionWake: {},
+	ActionAppLaunch: {}, ActionWake: {}, ActionAccountServer: {}, ActionAccountServerPinChanged: {},
+	ActionAppsPolicyChanged: {}, ActionSettingsChanged: {}, ActionUserRemoved: {},
+	ActionPairingCodeMinted: {}, ActionPairRequestApproved: {}, ActionPairRequestRejected: {},
+	ActionUserAdded: {}, ActionUserAddFailed: {}, ActionBackupCreated: {}, ActionBackupFailed: {}, ActionSystemUpdate: {},
+	ActionPairLocked: {}, ActionPairLockCleared: {}, ActionPairLockReset: {}, ActionPairCodeMismatch: {},
+	ActionPairLockOverflow: {}, ActionQRSpent: {}, ActionQRClosed: {},
 }
 
-// Store is the database the log writes to and reads from; *store.DB is the
-// production implementation.
+// Store is the database the log writes to and reads from.
 type Store interface {
 	AppendAudit(e store.AuditEntry, retain int) (int64, error)
 	ListAudit(limit int, beforeID int64) ([]store.AuditEntry, error)
 }
 
-// Entry is one recorded event, in the shape GET /audit returns.
+// Entry is one recorded event.
 type Entry struct {
 	ID     int64     `json:"id"`
 	At     time.Time `json:"at"`
 	Action string    `json:"action"`
-	// Actor is the device label or user name responsible, copied in at write
-	// time so the entry stays readable after the device or account is gone.
+	// Actor is the device label or user name responsible, copied in at write time.
 	Actor  string `json:"actor"`
 	Target string `json:"target,omitempty"`
 	Detail string `json:"detail,omitempty"`
 }
 
-// Event is what a caller reports; the log adds the id and the time.
+// Event is one event to record; the log adds the id and the time.
 type Event struct {
 	Action, Actor, Target, Detail string
+	// Class is the retention class of who caused the event; empty means the owner.
+	Class string
 }
 
 // Options configures a Log. The zero value of each field selects the default.
 type Options struct {
 	Now       func() time.Time // default time.Now
 	Retention int              // newest entries kept; default DefaultRetention
-	// OnError receives the failure of Try (default: dropped); Record returns
-	// its error instead.
+	// OnError receives a write failure; when unset the failure is dropped.
 	OnError func(action string, err error)
 }
 
-// Log records and lists audit entries. It is safe for concurrent use because
-// the store serialises writes.
+// Log records and lists audit entries. It is safe for concurrent use.
 type Log struct {
 	st   Store
 	opts Options
+
+	wmu      sync.Mutex
+	lastWarn map[string]time.Time // when each warning action was last written
 }
 
 // New returns a Log over st, filling unset options with their defaults.
@@ -104,24 +141,45 @@ func New(st Store, opts Options) *Log {
 	if opts.Retention <= 0 {
 		opts.Retention = DefaultRetention
 	}
-	return &Log{st: st, opts: opts}
+	return &Log{st: st, opts: opts, lastWarn: make(map[string]time.Time)}
 }
 
-// Record stores one event stamped with the clock's time and trims the log to
-// the retention. It rejects an action outside the recorded set. Actor, target
-// and detail are cleaned first (control characters become spaces, invalid
-// UTF-8 is replaced, each is cut to MaxFieldBytes) so a hostile login name
-// cannot forge lines in a printed log or bloat the table.
-func (l *Log) Record(ev Event) (Entry, error) {
+// Record stores one event stamped with the clock's time and trims the log to the retention. It rejects an action outside the recorded set. Actor, target and detail are cleaned first: control characters become spaces, invalid UTF-8 is replaced and each is cut to MaxFieldBytes.
+func (l *Log) Record(ev Event) (_ Entry, err error) {
 	if _, ok := recorded[ev.Action]; !ok {
 		return Entry{}, fmt.Errorf("%w: %q", ErrUnknownAction, ev.Action)
 	}
+	now := l.opts.Now()
 	e := store.AuditEntry{
-		At:     l.opts.Now().Unix(),
+		At:     now.Unix(),
 		Action: ev.Action,
 		Actor:  clean(ev.Actor),
 		Target: clean(ev.Target),
 		Detail: clean(ev.Detail),
+		Class:  ev.Class,
+	}
+	if _, warn := warnings[ev.Action]; warn {
+		// The slot is taken before the write and given back if it fails.
+		l.wmu.Lock()
+		prev, seen := l.lastWarn[ev.Action]
+		if seen && now.Sub(prev) < WarningPeriod {
+			l.wmu.Unlock()
+			return Entry{}, fmt.Errorf("%w: %s", ErrWarningThrottled, ev.Action)
+		}
+		l.lastWarn[ev.Action] = now
+		l.wmu.Unlock()
+		defer func() {
+			if err == nil {
+				return
+			}
+			l.wmu.Lock()
+			if seen {
+				l.lastWarn[ev.Action] = prev
+			} else {
+				delete(l.lastWarn, ev.Action)
+			}
+			l.wmu.Unlock()
+		}()
 	}
 	id, err := l.st.AppendAudit(e, l.opts.Retention)
 	if err != nil {
@@ -131,10 +189,9 @@ func (l *Log) Record(ev Event) (Entry, error) {
 	return toEntry(e), nil
 }
 
-// Try records ev for a caller that must not fail because the trail could not
-// be written: a failure goes to Options.OnError and is otherwise dropped.
+// Try records ev and drops any failure, reporting it to Options.OnError when set.
 func (l *Log) Try(ev Event) {
-	if _, err := l.Record(ev); err != nil && l.opts.OnError != nil {
+	if _, err := l.Record(ev); err != nil && !errors.Is(err, ErrWarningThrottled) && l.opts.OnError != nil {
 		l.opts.OnError(ev.Action, err)
 	}
 }
@@ -146,9 +203,7 @@ type Page struct {
 	Next    int64   `json:"-"`
 }
 
-// List returns up to limit entries, newest first, older than the entry with id
-// before (0 = start from the newest). A limit outside 1..MaxLimit falls back to
-// DefaultLimit, as the OpenAPI contract states. Entries is never nil.
+// List returns up to limit entries, newest first, older than the entry with id before (0 starts from the newest). A limit outside 1..MaxLimit falls back to DefaultLimit. Entries is never nil.
 func (l *Log) List(limit int, before int64) (Page, error) {
 	if limit < 1 || limit > MaxLimit {
 		limit = DefaultLimit

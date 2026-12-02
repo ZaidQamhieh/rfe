@@ -25,6 +25,7 @@ const BY_STATUS: Record<number, () => string> = {
   429: BY_CODE.TRANSCODE_BUSY,
   502: BY_CODE.TRANSCODE_FAILED,
 };
+const STATUS_IN_TEXT = new RegExp(`\\b(${Object.keys(BY_STATUS).join('|')})\\b`);
 
 /**
  * A plain message for a failed transcoded playback. An agent error is mapped by its code, then its status; any other
@@ -34,7 +35,7 @@ const BY_STATUS: Record<number, () => string> = {
 export function transcodeErrorMessage(e: unknown): string {
   if (e instanceof AgentApiError) return (BY_CODE[e.code] ?? BY_STATUS[e.statusCode] ?? BY_CODE.TRANSCODE_FAILED)();
   const text = typeof e === 'string' ? e : typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : '';
-  const status = /\b(501|429|502)\b/.exec(text);
+  const status = STATUS_IN_TEXT.exec(text);
   return (status ? BY_STATUS[Number(status[1])] : BY_CODE.TRANSCODE_FAILED)();
 }
 

@@ -1,0 +1,13 @@
+{
+  "id": "health-open",
+  "title": "Health answers without a token",
+  "requirement": "QR-2",
+  "steps": [
+    {
+      "do": "health",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

@@ -10,8 +10,7 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/store"
 )
 
-// msgJailRefused is the only text a client sees when a jail folder is refused:
-// the validator's own error may name host paths.
+// msgJailRefused is the text a client sees when a jail folder is refused.
 const msgJailRefused = "jailRoot must be an absolute folder inside the folders this computer shares"
 
 // msgLaunchNeedsView is the BAD_REQUEST text for a launch grant without the catalog grant.
@@ -26,7 +25,7 @@ const queryPurge = "purge"
 // queryNonce is the query parameter that carries the pairing poll nonce.
 const queryNonce = "nonce"
 
-// DeviceJSON is a device as an admin sees it (openapi Device).
+// DeviceJSON is a device as an admin sees it.
 type DeviceJSON struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
@@ -46,6 +45,7 @@ type DeviceJSON struct {
 	Modify      bool   `json:"modify"`
 	Delete      bool   `json:"delete"`
 	Share       bool   `json:"share"`
+	Wake        bool   `json:"wake"`
 	ViaLogin    bool   `json:"viaLogin"`
 }
 
@@ -66,13 +66,12 @@ func deviceJSON(d store.Device, current bool) DeviceJSON {
 		Current: current, LastAddress: d.LastAddress, LastVersion: d.LastVersion, JailRoot: d.JailRoot,
 		ReadOnly: d.ReadOnly, ViewApps: d.ViewApps, LaunchApps: d.LaunchApps,
 		Browse: d.CanBrowse, Download: d.CanDownload, Upload: d.CanUpload, Modify: d.CanModify,
-		Delete: d.CanDelete, Share: d.CanShare, ViaLogin: d.IsAdmin(),
+		Delete: d.CanDelete, Share: d.CanShare, Wake: d.CanWake, ViaLogin: d.IsAdmin(),
 	}
 }
 
-// validateJail checks a jail folder with the configured validator. Any refusal
-// becomes the fixed BAD_REQUEST text, and with no validator every folder is
-// refused (fail closed).
+// validateJail checks a jail folder with the configured validator.
+// Any refusal becomes the fixed BAD_REQUEST text; with no validator every folder is refused.
 func (s *Server) validateJail(root string) (string, error) {
 	if s.cfg.ValidateJail == nil {
 		return "", badRequest(msgJailRefused)
@@ -98,14 +97,14 @@ func (s *Server) devicesList(w http.ResponseWriter, r *http.Request) error {
 	if c.principal.Admin {
 		out := make([]DeviceJSON, 0, len(all))
 		for _, d := range all {
-			out = append(out, deviceJSON(d, d.ID == c.device.ID))
+			out = append(out, deviceJSON(d, d.ID == c.principal.DeviceID))
 		}
 		writeJSON(w, http.StatusOK, out)
 		return nil
 	}
 	own := make([]OwnDeviceJSON, 0, 1)
 	for _, d := range all {
-		if d.ID == c.device.ID {
+		if d.ID == c.principal.DeviceID {
 			own = append(own, OwnDeviceJSON{ID: d.ID, Label: d.Label, Created: d.Created, LastSeen: d.LastSeen, Current: true})
 		}
 	}
@@ -126,6 +125,7 @@ type devicePatchBody struct {
 	Modify     *bool   `json:"modify"`
 	Delete     *bool   `json:"delete"`
 	Share      *bool   `json:"share"`
+	Wake       *bool   `json:"wake"`
 }
 
 // setIf overwrites *dst with *src when src is present.
@@ -136,9 +136,7 @@ func setIf(dst *bool, src *bool) {
 }
 
 // devicePatch changes one device's jail, read-only flag and grants (admin only).
-// Everything is validated, and a revoked device refused with 409, before the
-// first write, so a bad request changes nothing, and the writes are one
-// transaction, so a storage failure changes nothing either.
+// It refuses a revoked device with 409, validates the request, then writes it in one transaction.
 func (s *Server) devicePatch(w http.ResponseWriter, r *http.Request) error {
 	c, err := callOf(r)
 	if err != nil {
@@ -160,7 +158,7 @@ func (s *Server) devicePatch(w http.ResponseWriter, r *http.Request) error {
 	if cur.Revoked {
 		return pairing.ErrDeviceRevoked
 	}
-	by := pairing.ActorOf(c.device)
+	by := c.actor()
 
 	jail := ""
 	if b.JailRoot != nil && *b.JailRoot != "" {
@@ -186,7 +184,7 @@ func (s *Server) devicePatch(w http.ResponseWriter, r *http.Request) error {
 		return badRequest(msgLaunchNeedsView)
 	}
 
-	patch := pairing.DevicePatch{ReadOnly: b.ReadOnly}
+	patch := pairing.DevicePatch{ReadOnly: b.ReadOnly, Wake: b.Wake}
 	if b.JailRoot != nil {
 		patch.Jail = &jail
 	}
@@ -206,12 +204,12 @@ func (s *Server) devicePatch(w http.ResponseWriter, r *http.Request) error {
 	if updated == nil {
 		return pairing.ErrDeviceNotFound
 	}
-	writeJSON(w, http.StatusOK, deviceJSON(*updated, updated.ID == c.device.ID))
+	writeJSON(w, http.StatusOK, deviceJSON(*updated, updated.ID == c.principal.DeviceID))
 	return nil
 }
 
-// deviceDelete revokes a device, or with purge=true deletes its row. A device may
-// act on itself; another device needs an admin (the guard and the service both check).
+// deviceDelete revokes a device, or with purge=true deletes its row.
+// A device may act on itself; another device needs an admin.
 func (s *Server) deviceDelete(w http.ResponseWriter, r *http.Request) error {
 	c, err := callOf(r)
 	if err != nil {
@@ -223,7 +221,7 @@ func (s *Server) deviceDelete(w http.ResponseWriter, r *http.Request) error {
 			return badRequest(msgPurgeInvalid)
 		}
 	}
-	by, id := pairing.ActorOf(c.device), r.PathValue("id")
+	by, id := c.actor(), r.PathValue("id")
 	if purge {
 		err = s.cfg.Pairing.Remove(by, id)
 	} else {
@@ -232,7 +230,7 @@ func (s *Server) deviceDelete(w http.ResponseWriter, r *http.Request) error {
 	if err != nil { // an unknown device is 404 NOT_FOUND, so a caller can tell it was never there
 		return err
 	}
-	// Its unfinished uploads can no longer be completed; drop them so they do not fill the quota if it is paired again.
+	// Drop its unfinished uploads, which can no longer be completed.
 	if d, ok := s.cfg.Transfers.(interface{ DropDevice(deviceID string) }); ok {
 		d.DropDevice(id)
 	}
@@ -249,7 +247,7 @@ func (s *Server) appsList(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	cat, err := s.cfg.Apps.List(r.Context(), c.principal, c.policy)
+	cat, err := s.cfg.Apps.List(s.appsContext(r, c), c.principal, c.policy)
 	if err != nil {
 		return err
 	}
@@ -260,6 +258,95 @@ func (s *Server) appsList(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// iconCacheControl is the Cache-Control value for app icons: one day.
+const iconCacheControl = "private, max-age=86400"
+
+// appIcon answers the icon image of a catalog app as a PNG or an SVG.
+// The response sets nosniff so the image is not read as another type.
+func (s *Server) appIcon(w http.ResponseWriter, r *http.Request) error {
+	c, err := callOf(r)
+	if err != nil {
+		return err
+	}
+	ic, err := s.cfg.Apps.Icon(s.appsContext(r, c), c.principal, c.policy, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	h := w.Header()
+	h.Set("Content-Type", ic.ContentType)
+	h.Set("Content-Length", strconv.Itoa(len(ic.Data)))
+	h.Set("Cache-Control", iconCacheControl)
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(ic.Data)
+	return nil
+}
+
+// killBody is the optional body of a process kill.
+type killBody struct {
+	Force bool `json:"force"`
+}
+
+// Bodies of an accepted process kill: SIGTERM was sent, or SIGKILL when forced.
+const (
+	statusTerminating = "terminating"
+	statusKilled      = "killed"
+)
+
+// appKill stops one process of a catalog app, named by the app id and an opaque
+// process id from GET /apps (never a PID). An empty body means a polite stop
+// (SIGTERM); {"force":true} sends SIGKILL. 202 means the signal was delivered.
+func (s *Server) appKill(w http.ResponseWriter, r *http.Request) error {
+	c, err := callOf(r)
+	if err != nil {
+		return err
+	}
+	var body killBody
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			return err
+		}
+	}
+	if err := s.cfg.Apps.Kill(s.appsContext(r, c), c.principal, c.policy, r.PathValue("id"), r.PathValue("processId"), body.Force); err != nil {
+		return err
+	}
+	status := statusTerminating
+	if body.Force {
+		status = statusKilled
+	}
+	writeJSON(w, http.StatusAccepted, struct {
+		Status string `json:"status"`
+	}{status})
+	return nil
+}
+
+// appKillAll stops every listed process of one app; 202 reports how many signals went out.
+func (s *Server) appKillAll(w http.ResponseWriter, r *http.Request) error {
+	c, err := callOf(r)
+	if err != nil {
+		return err
+	}
+	var body killBody
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			return err
+		}
+	}
+	n, err := s.cfg.Apps.KillAll(s.appsContext(r, c), c.principal, c.policy, r.PathValue("id"), body.Force)
+	if err != nil {
+		return err
+	}
+	status := statusTerminating
+	if body.Force {
+		status = statusKilled
+	}
+	writeJSON(w, http.StatusAccepted, struct {
+		Status string `json:"status"`
+		Count  int    `json:"count"`
+	}{status, n})
+	return nil
+}
+
 // appLaunch asks the host to start a catalog app by its opaque id; 202 means the
 // native launcher accepted the handoff.
 func (s *Server) appLaunch(w http.ResponseWriter, r *http.Request) error {
@@ -267,7 +354,7 @@ func (s *Server) appLaunch(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := s.cfg.Apps.Launch(r.Context(), c.principal, c.policy, r.PathValue("id")); err != nil {
+	if err := s.cfg.Apps.Launch(s.appsContext(r, c), c.principal, c.policy, r.PathValue("id")); err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusAccepted, struct {

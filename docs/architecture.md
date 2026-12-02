@@ -148,7 +148,7 @@ Port notes and gaps: `docs/rn-migration/ledger.md`. The old Flutter source is in
 | `internal/bundle/` | Release bundle `manifest.json` (file hashes): Build, Verify, VerifyFile. |
 | `internal/hostupdate/` | Ed25519-signed release manifest (primary + spare key, injected at build), native-arch pick, disk check, download, safe extract, staging into `versions/`. |
 | `internal/upgrade/` | Apply (snapshot, set pending, exit 75), Downgrade, RestoreSnapshot, snapshot trial; `health/` heartbeat protocol. |
-| `internal/backup/` | Snapshot (VACUUM INTO), archive + manifest, Verify, Restore into a new dir, Prune, scheduler, encrypted off-device copy, `backup-status.json`; served at admin `GET /v1/system/backups`. |
+| `internal/backup/` | Snapshot (VACUUM INTO), archive + manifest, Verify, Restore into a new dir, Prune, scheduler, encrypted off-device copy, `backup-status.json`; served at `GET` and `POST /v1/system/backups`, local-owner only (the local socket; not served over HTTPS). |
 | `cmd/agent/admin.go` | Admin CLI subcommands: `pair`, `devices`, `revoke`, `remove`, `status`. |
 | `cmd/agent/install{,_darwin,_linux,_windows}.go` | `install`/`uninstall` CLI: registers the agent as an auto-start service (systemd --user / launchd / a Windows equivalent) — no root/admin required. |
 | `internal/server/server.go` | chi router wiring — where every route is mounted. |
@@ -172,7 +172,7 @@ Port notes and gaps: `docs/rn-migration/ledger.md`. The old Flutter source is in
 | `internal/server/pair.go` | Pairing endpoint (consumes a DB code, issues a token). |
 | `internal/server/stream_hls.go` (+ `stream_input_*.go`) | `GET /v1/stream`: ffmpeg HLS fMP4 transcode (480p-2160p), max 3 sessions, 501 `TRANSCODE_UNAVAILABLE` without ffmpeg. |
 | `internal/server/events.go`, `internal/events/` | `GET /v1/events` SSE hub (heartbeat, 64-subscriber cap); the desktop (`desktop/src-tauri/src/events.rs`), the web companion (`webui/web/src/lib/events.ts`) and the mobile explorer (`mobile/src/core/agentEvents.ts` over `EventStream.kt`) subscribe. |
-| `internal/server/accounts.go`, `internal/store/accountserver.go`, `federated_session.go` | Optional account server: signed login assertions, pinned trust, 24h federated sessions, `rfe accounts ...` (design: `docs/account-server-design.md`). |
+| `internal/server/accounts.go`, `internal/store/accountserver.go`, `federated_session.go` | Optional account server: signed login assertions, pinned trust, 24h federated sessions, `rfe accounts ...` (design: `docs/account-server-design.md`). Account server PUT and DELETE are local-owner only. The account options `addCentral` and `hostCentral` (FR-13) are off by default and switched only on the local socket; while both are off, `/login`, `/register`, the accounts assertion, `GET /accounts/key` and `POST /users` are not served over HTTPS, and `/system/update` is never on the HTTPS router. |
 | `mobile/src/features/pairing/AccountServerForm.tsx`, `app/pair/account-server.tsx` | Mobile "Sign in with account server". |
 | `mobile/src/features/preview/videoQuality.ts`, `hlsStream.ts` | Video quality selector and HLS URL builder. |
 | `internal/server/ratelimit.go` | Pairing, app-catalog, and app-launch rate limiters. |
@@ -204,6 +204,7 @@ Port notes and gaps: `docs/rn-migration/ledger.md`. The old Flutter source is in
 | `internal/next/rootfs/` | Symlink-safe filesystem layer: a `Set` of allowed folders held as `os.Root` handles, with a protected data folder, a per-device jail and read-only mode. |
 | `internal/next/files/` | File service over a `rootfs.Set`: list, metadata, checksums, write, rename, copy, move, permanent delete, compress/extract, trash and drive list. |
 | `internal/next/transfer/` | Resumable chunked upload engine: sessions with declared size, chunk size and whole-file SHA-256; chunks in any order; atomic publish through the file service. Uploads only; downloads are `GET /content` in the api package (HTTP Range). |
+| `internal/localapi/` | Local API listener: Unix socket `<data dir>/local/api.sock` (dir 0700, socket 0600, atomic bind under the data lock). Accepts only the daemon's own OS user (SO_PEERCRED); the connection carries a `Peer`, which `internal/next/api` turns into the `local-owner` principal (admin, no jail, roots and read-only apply; keyed `local:<uid>` in limiter and audit). Windows pipe is rfe-6rgz.13. |
 | `internal/next/store/` | v3 SQLite database (`agent-v3.db`): accounts, devices, share links, upload sessions, audit log, settings. Tokens stored only as SHA-256 hashes; SQL only. |
 | `internal/next/legacyimport/` | One-time import of an old `agent.db` (PRAGMA `user_version` 0 to 9) into `agent-v3.db`: snapshot, convert, verify, fsync, then rename. The old file is never written. |
 | `internal/next/settings/` | Owner settings (roots, read-only, display name, share switch, photo-backup destination, bandwidth limits) in the v3 settings table; validated, then written in one transaction. |

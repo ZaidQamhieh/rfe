@@ -120,9 +120,14 @@ var oldTiers = map[string]api.Tier{
 	"GET /settings/account-server": api.TierAdmin, "PUT /settings/account-server": api.TierAdmin, "DELETE /settings/account-server": api.TierAdmin,
 	// authenticated group, server.go:78-94
 	"GET /status": api.TierDevice, "GET /transfers/list": api.TierDevice, "DELETE /transfers/{id}": api.TierDevice,
-	"GET /apps": api.TierDevice, "POST /apps/{id}/launch": api.TierDevice,
+	"GET /apps/policy": api.TierAdmin, "PUT /apps/policy": api.TierAdmin,
+	"GET /apps": api.TierDevice, "POST /apps/{id}/launch": api.TierDevice, "GET /apps/{id}/icon": api.TierDevice,
+	"POST /apps/{id}/processes/{processId}/kill": api.TierDevice, "POST /apps/{id}/kill": api.TierDevice,
 	// adminOnly group, server.go:100-109
 	"GET /metrics": api.TierAdmin, "GET /system/backups": api.TierAdmin, "GET /users": api.TierAdmin, "DELETE /users/{username}": api.TierAdmin,
+	// one core (rfe-6rgz.4): account creation, snapshots and host update over the daemon
+	"POST /users": api.TierAdmin, "POST /system/backups": api.TierAdmin,
+	"POST /system/update/check": api.TierAdmin, "POST /system/update/stage": api.TierAdmin, "POST /system/update/apply": api.TierAdmin,
 	"GET /logs": api.TierAdmin, "GET /audit": api.TierAdmin, "POST /agent/restart": api.TierAdmin,
 	// registerSettingsAndDeviceRoutes, server.go:161-181; admin checks live in the
 	// handlers: settings_handlers.go:166,211,225,382; pair.go:180; pair_request.go:307
@@ -131,6 +136,8 @@ var oldTiers = map[string]api.Tier{
 	"GET /devices": api.TierDevice, "PATCH /devices/{id}": api.TierAdmin, "DELETE /devices/{id}": api.TierDevice,
 	"POST /wol": api.TierDevice, "POST /pairing/generate": api.TierAdmin,
 	"GET /pair/requests": api.TierAdmin, "POST /pair/requests/{id}/approve": api.TierAdmin, "POST /pair/requests/{id}/reject": api.TierAdmin,
+	// pairing hardening (rfe-6rgz.10), local owner only: typed match code, clear lockouts, close the QR
+	"POST /pair/requests/approve-code": api.TierAdmin, "DELETE /pair/locks": api.TierAdmin, "DELETE /pairing/qr": api.TierAdmin,
 	// registerShareRoutes, server.go:188-190
 	"POST /share/mint": api.TierDevice, "DELETE /share/{tokenHash}": api.TierDevice, "GET /share": api.TierDevice,
 	// server.go:121-123, registerUpdateRoutes :195-196
@@ -291,7 +298,7 @@ func TestEveryRouteAgreesWithTheOldAgentForAllGrantCombinations(t *testing.T) {
 						}
 					}
 				}
-				if r.Action == authz.ActionViewApps || r.Action == authz.ActionLaunchApps || r.Action == authz.ActionWakeOnLAN {
+				if r.Action == authz.ActionViewApps || r.Action == authz.ActionLaunchApps || r.Action == authz.ActionKillApps || r.Action == authz.ActionWakeOnLAN {
 					continue // covered by the authz tests: they follow other rules
 				}
 				if d.Allowed != wantAllowed || d.Missing != wantMissing {
@@ -319,12 +326,15 @@ func TestWritesMatchTheOldReadOnlyGuard(t *testing.T) {
 
 func TestAppAndDeviceSpecialCases(t *testing.T) {
 	want := map[string]authz.Action{
-		"GET /apps":              authz.ActionViewApps,    // apps_handlers.go:55
-		"POST /apps/{id}/launch": authz.ActionLaunchApps,  // apps_handlers.go:90
-		"POST /wol":              authz.ActionWakeOnLAN,   // wol_handler.go:30
-		"DELETE /devices/{id}":   authz.ActionSelfOrAdmin, // settings_handlers.go:329,347
-		"POST /share/mint":       authz.ActionMintShare,   // server.go:188
-		"POST /fs/move":          authz.ActionMove,        // server.go:207
+		"GET /apps":                                  authz.ActionViewApps,   // apps_handlers.go:55
+		"POST /apps/{id}/launch":                     authz.ActionLaunchApps, // apps_handlers.go:90
+		"GET /apps/{id}/icon":                        authz.ActionViewApps,
+		"POST /apps/{id}/processes/{processId}/kill": authz.ActionKillApps,
+		"POST /apps/{id}/kill":                       authz.ActionKillApps,
+		"POST /wol":                                  authz.ActionWakeOnLAN,   // wol_handler.go:30
+		"DELETE /devices/{id}":                       authz.ActionSelfOrAdmin, // settings_handlers.go:329,347
+		"POST /share/mint":                           authz.ActionMintShare,   // server.go:188
+		"POST /fs/move":                              authz.ActionMove,        // server.go:207
 	}
 	got := map[string]authz.Action{}
 	for _, r := range api.Routes {

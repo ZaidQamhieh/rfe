@@ -4,7 +4,6 @@ package server
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,13 +17,6 @@ import (
 
 // Naming the wrong kind of filesystem object is a client error with a
 // documented code, never a 500 (found by live end-to-end testing).
-
-func errCode(t *testing.T, rr *httptest.ResponseRecorder) string {
-	t.Helper()
-	var body struct{ Code string }
-	_ = json.Unmarshal(rr.Body.Bytes(), &body)
-	return body.Code
-}
 
 func TestDownload_FIFOAndDirectoryAreNotAFile(t *testing.T) {
 	root := t.TempDir()

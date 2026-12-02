@@ -1,9 +1,9 @@
 import type { TransferRecord } from '../../core/native';
 import { t } from '../../i18n';
-import { groupTransfers, isUpload, transferName } from '../transfers/transferLogic';
+import { groupTransfers, isPaused, isUpload, transferName } from '../transfers/transferLogic';
 
 /** What the in-progress strip above the bottom nav shows: one title, one detail line, a 0..1 bar and what its button does. */
-export type StripModel = {
+type StripModel = {
   title: string;
   line: string;
   progress: number;
@@ -13,10 +13,7 @@ export type StripModel = {
   targetIds: string[];
 };
 
-/** How many transfers are in progress (running, waiting or paused): the plain number beside "Transfers" in the nav. */
-export function activeTransferCount(all: readonly TransferRecord[]): number {
-  return groupTransfers([...all]).active.length;
-}
+export { activeTransferCount } from '../transfers/transferLogic';
 
 /**
  * The strip for the transfers still in progress, or null when there are none. Direction and computer name are only named
@@ -47,7 +44,7 @@ export function stripModel(all: readonly TransferRecord[], hostNames: Readonly<R
   const known = active.filter((r) => r.total > 0);
   const total = known.reduce((n, r) => n + r.total, 0);
   const done = known.reduce((n, r) => n + Math.min(r.received, r.total), 0);
-  const paused = active.every((r) => r.state === 'PAUSED');
+  const paused = active.every(isPaused);
   const params = { done: formatSize(done), total: formatSize(total) };
   const line = total <= 0 ? '' : paused ? t('stripPausedLine', params) : t('stripProgressLine', params);
 
@@ -56,6 +53,6 @@ export function stripModel(all: readonly TransferRecord[], hostNames: Readonly<R
     line,
     progress: total > 0 ? Math.min(1, done / total) : 0,
     paused,
-    targetIds: active.filter((r) => (paused ? r.state === 'PAUSED' : r.state !== 'PAUSED')).map((r) => r.id),
+    targetIds: active.filter((r) => (paused ? isPaused(r) : !isPaused(r))).map((r) => r.id),
   };
 }

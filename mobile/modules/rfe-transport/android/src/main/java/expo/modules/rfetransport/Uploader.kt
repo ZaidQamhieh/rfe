@@ -186,12 +186,17 @@ class Uploader(
         reply.status == 507 && reply.retryAfterSec != null && storage < storageRetries -> { storage++; minOf(reply.retryAfterSec * 1000L, storageWaitCapMs) }
         else -> return reply
       }
-      var waited = 0L
-      while (waited < delayMs) {
-        if (stopped()) throw InterruptedException()
-        Thread.sleep(minOf(200L, delayMs - waited))
-        waited += 200L
-      }
+      waitWithStop(delayMs)
+    }
+  }
+
+  /** Sleeps [ms] in 200 ms slices; throws InterruptedException as soon as the transfer is stopped. */
+  private fun waitWithStop(ms: Long) {
+    var waited = 0L
+    while (waited < ms) {
+      if (stopped()) throw InterruptedException()
+      Thread.sleep(minOf(200L, ms - waited))
+      waited += 200L
     }
   }
 
@@ -252,7 +257,7 @@ class Uploader(
         if (stopped() || e is javax.net.ssl.SSLException || attempt >= chunkRetries) throw e
       }
       attempt++
-      Thread.sleep(200L * attempt)
+      waitWithStop(200L * attempt)
     }
   }
 

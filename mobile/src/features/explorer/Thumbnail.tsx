@@ -3,7 +3,6 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { Entry } from '../../core/api/models';
-import { ignoreError } from '../../core/log';
 import { thumbnails } from './thumbnails';
 
 /** Whether this computer refused previews for lack of a download grant; re-renders when that changes. */
@@ -16,8 +15,8 @@ export function Thumbnail({ hostId, entry, size, style, fallback }: { hostId: st
   const [uri, setUri] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    const req = thumbnails.request(hostId, entry.path, entry.modified ?? '', size);
-    req.promise.then((u) => live && setUri(u)).catch(ignoreError('thumbnail'));
+    const req = thumbnails.request(hostId, entry.path, size, entry.modified ?? '');
+    req.promise.then((u) => live && setUri(u));
     return () => {
       live = false;
       req.cancel();

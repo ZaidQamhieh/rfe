@@ -1,10 +1,10 @@
 [package]
 name = "rfe-desktop"
-version = "1.0.3"
+version = "1.0.4"
 description = "RFE desktop PC control app (first slice: pin, log in, list devices)"
 license = "GPL-3.0-only"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 
 [lib]
 name = "rfe_desktop_lib"
@@ -23,8 +23,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
-ed25519-dalek = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
+# The local-socket client (src/local_transport.rs): the same crates reqwest already pulls in, now named directly.
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+ed25519-dalek = "3"
 getrandom = "0.2"
 base64 = "0.22"
 sha2 = "0.10"
@@ -46,6 +50,8 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+# The local pipe connector (src/local_transport.rs): who runs the pipe's server. Already in the lock via other crates.
+windows-sys = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile = "3"

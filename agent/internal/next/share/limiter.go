@@ -7,7 +7,7 @@ import (
 )
 
 // unknownIPKey is the bucket used for a request whose source address is empty.
-const unknownIPKey = "<unknown>"
+const unknownIPKey = ratelimit.UnknownKey
 
 // ipLimiter keeps a fixed-window request budget per source address for the
 // public fetch route, on the shared ratelimit table.

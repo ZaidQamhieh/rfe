@@ -38,3 +38,17 @@ audit-limit1, audit-bad-limit.
 - Mobile `agentClient.deleteDevice`: a 404 throws like any non-2xx; the "missing path counts as done" rule is only for
   delete batches. `PhonesWithAccessScreen` and `HostSettingsScreen` would show an error toast (only if the row
   vanished between listing and the tap).
+
+## Not ported from the legacy agent, and other differences found at the switch
+- Member-side federated login (`POST /login` with an assertion), `login_issuer` device columns, per-server
+  `highest_epoch` and the epoch bump on device revoke are not ported. The issuer role (key, enable/name, pinned
+  server, assertions, epoch bump on account delete) is.
+- The `accounts` CLI (`revoke-all`, key rotation), `setup` and `status` (now `info`) are not in agent-next.
+- Databases made before `can_wake` and the account-server tables (`agent-v3.db`, user_version 1, no migrations) do
+  not match; agent-next is not live yet, so recreate them.
+- `GET /fs/meta` of a symlink reports it as a link (`isSymlink`), also when it points at a folder; a path through a
+  link outside the root may answer `meta` for the link itself. Refusals may read "forbidden".
+- A read-only agent refuses batch move/copy/delete with one `403 READ_ONLY` (see R1); the contract test accepts either shape.
+- `audit_log` has a `class` column (one retention class per row, FR-20): anonymous rows are capped at 5000, and warning rows are written at most once a minute. The daemon writes it; no other writer.
+
+

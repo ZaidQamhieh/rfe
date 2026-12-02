@@ -49,7 +49,6 @@ export function RelayCopySheet({ source, paths, onDone, onClose }: { source: Hos
       <DestinationPicker
         visible
         host={dest.host}
-        originPath=""
         startPath={dest.start}
         title={t('relayCopyTitle', { name: dest.host.label })}
         confirmLabel={t('relayCopyConfirm')}

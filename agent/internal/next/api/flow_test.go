@@ -28,10 +28,11 @@ func commitOf(t *testing.T, nonceHex string) string {
 
 func TestApproveOnPCFlowOverHTTP(t *testing.T) {
 	r := newRig(t, rigOptions{})
-	adminTok, _ := r.registerAdmin(newPhone("admin-1", 1))
+	r.registerAdmin(newPhone("admin-1", 1))
 	p := newPhone("phone-1", 2)
 
 	nonce, sig := r.proof(p)
+	r.do("POST", "/pairing/generate", "", nil, asLocal(localUser))
 	res := r.do("POST", "/pair/request", "", map[string]any{
 		"deviceLabel": "tablet", "deviceId": p.id, "devicePublicKey": p.pub, "nonce": nonce, "signature": sig,
 		"clientNonceCommit": commitOf(t, clientNonce),
@@ -77,14 +78,14 @@ func TestApproveOnPCFlowOverHTTP(t *testing.T) {
 			ID, Label, MatchCode, RemoteIP, Replaces, ExpiresAt string
 		} `json:"requests"`
 	}
-	r.do("GET", "/pair/requests", adminTok, nil).json(t, &list)
+	r.do("GET", "/pair/requests", "", nil, asLocal(localUser)).json(t, &list)
 	if len(list.Requests) != 1 || list.Requests[0].ID != created.RequestID || list.Requests[0].MatchCode != r.prompts[0].SAS || list.Requests[0].ExpiresAt == "" {
 		t.Fatalf("pending list = %+v (prompt SAS %q)", list, r.prompts[0].SAS)
 	}
-	if res := r.do("POST", "/pair/requests/"+created.RequestID+"/approve", adminTok, nil); res.Code != http.StatusNoContent {
+	if res := r.do("POST", "/pair/requests/"+created.RequestID+"/approve", "", nil, asLocal(localUser)); res.Code != http.StatusNoContent {
 		t.Fatalf("approve = %d %s", res.Code, res.Body.String())
 	}
-	r.do("POST", "/pair/requests/"+created.RequestID+"/reject", adminTok, nil).wantError(t, http.StatusNotFound, "NOT_FOUND")
+	r.do("POST", "/pair/requests/"+created.RequestID+"/reject", "", nil, asLocal(localUser)).wantError(t, http.StatusNotFound, "NOT_FOUND")
 
 	// The token is handed out once; this time the nonce comes in the query.
 	res = r.do("GET", reqPath+"?nonce="+url.QueryEscape(clientNonce), "", nil)
@@ -104,18 +105,19 @@ func TestApproveOnPCFlowOverHTTP(t *testing.T) {
 
 func TestRejectedRequestReportsRejected(t *testing.T) {
 	r := newRig(t, rigOptions{})
-	adminTok, _ := r.registerAdmin(newPhone("admin-1", 1))
+	r.registerAdmin(newPhone("admin-1", 1))
 	p := newPhone("phone-1", 2)
 	nonce, sig := r.proof(p)
 	var created struct {
 		RequestID string `json:"requestId"`
 	}
+	r.do("POST", "/pairing/generate", "", nil, asLocal(localUser))
 	r.do("POST", "/pair/request", "", map[string]any{
 		"deviceLabel": "tablet", "deviceId": p.id, "devicePublicKey": p.pub, "nonce": nonce, "signature": sig,
 		"clientNonceCommit": commitOf(t, clientNonce),
 	}).json(t, &created)
 	r.do("POST", "/pair/request/"+created.RequestID+"/reveal", "", map[string]any{"clientNonce": clientNonce})
-	if res := r.do("POST", "/pair/requests/"+created.RequestID+"/reject", adminTok, nil); res.Code != http.StatusNoContent {
+	if res := r.do("POST", "/pair/requests/"+created.RequestID+"/reject", "", nil, asLocal(localUser)); res.Code != http.StatusNoContent {
 		t.Fatalf("reject = %d %s", res.Code, res.Body.String())
 	}
 	var poll api.PollResponse
@@ -126,7 +128,7 @@ func TestRejectedRequestReportsRejected(t *testing.T) {
 }
 
 func TestPairLoginAndRegisterErrorsKeepTheirCodes(t *testing.T) {
-	r := newRig(t, rigOptions{})
+	r := newRig(t, rigOptions{manualClock: true})
 	p := newPhone("phone-1", 2)
 
 	// Missing proof, wrong code, a replayed nonce.
@@ -158,6 +160,7 @@ func TestPairLoginAndRegisterErrorsKeepTheirCodes(t *testing.T) {
 
 	// Login: wrong password and unknown user look the same; the right one issues a token.
 	login := func(user, pass string) result {
+		r.clock.advance(pairing.AccountCheckGap) // one password check per account every gap (FR-20)
 		b := r.pairBody(p, "")
 		delete(b, "pairingCode")
 		b["username"], b["password"] = user, pass

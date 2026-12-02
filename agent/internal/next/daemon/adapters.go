@@ -19,9 +19,8 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/sidecar"
 )
 
-// The adapters must satisfy every interface the HTTP layer looks for. The two
-// extra ones matter most: the HTTP layer answers 501 for a file service that
-// lacks them.
+// The adapters must satisfy every interface the HTTP layer looks for.
+// A file service that lacks the two extra ones gets a 501 from the HTTP layer.
 var (
 	_ api.FileService    = (*fileAdapter)(nil)
 	_ api.FsExtraService = (*fileAdapter)(nil)
@@ -32,12 +31,10 @@ var (
 	_ api.ShareService   = (*shareAdapter)(nil)
 )
 
-// fileAdapter presents one caller's *files.Service as the api file interfaces.
-// The service and the api have separate (field-identical) types because the
-// files package imports the api for its error kinds, so the api cannot name it.
+// fileAdapter presents one caller's file service as the file interfaces of the API.
 type fileAdapter struct{ svc *files.Service }
 
-// entryOf converts a file service entry to its api twin; nil stays nil.
+// entryOf converts a file entry to its API form; nil stays nil.
 func entryOf(e *files.Entry) *api.FileEntry {
 	if e == nil {
 		return nil
@@ -260,8 +257,7 @@ func (t *transferAdapter) WriteChunk(p authz.Principal, id string, n int, data [
 	return t.mgr.WriteChunk(p, id, n, data, chunkSHA256)
 }
 
-// Complete verifies the whole file and publishes it. A nil entry stays a nil
-// interface so the caller can tell "no entry" from an entry.
+// Complete verifies the whole file and publishes it; a nil entry stays a nil interface.
 func (t *transferAdapter) Complete(p authz.Principal, pol authz.Policy, id string) (any, error) {
 	pub, err := t.publisher(p, pol)
 	if err != nil {
@@ -334,7 +330,7 @@ func caller(c api.ShareCaller) share.Caller {
 func auditEvents(in []share.Event) []audit.Event {
 	out := make([]audit.Event, len(in))
 	for i, e := range in {
-		out[i] = audit.Event(e)
+		out[i] = audit.Event{Action: e.Action, Actor: e.Actor, Target: e.Target, Detail: e.Detail}
 	}
 	return out
 }
@@ -398,7 +394,7 @@ func (s *shareAdapter) Resolve(token, ip string) (*api.ShareDownload, error) {
 	}, nil
 }
 
-// DropDevice forwards to the engine so the API can clear a revoked device's unfinished uploads.
+// DropDevice drops a revoked device's unfinished uploads.
 func (t *transferAdapter) DropDevice(deviceID string) { t.mgr.DropDevice(deviceID) }
 
 // The v3 database is the transfer engine's store in production.

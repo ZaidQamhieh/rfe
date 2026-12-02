@@ -15,8 +15,6 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager};
 
 const TRAY_ID: &str = "rfe-tray";
-/// How often the tray's "running" line is checked against the transfers.
-const TRAY_REFRESH: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The choices the window passes on, and whether the tray exists at all.
 #[derive(Default)]
@@ -302,10 +300,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     tray.build(app)?;
     // The "running" line follows the list of transfers.
     let handle = app.clone();
+    let changed = app.state::<Transfers>().running_changed();
     tauri::async_runtime::spawn(async move {
         let mut last = usize::MAX;
         loop {
-            tokio::time::sleep(TRAY_REFRESH).await;
+            changed.notified().await;
             let n = handle.state::<Transfers>().running_count();
             if n != last {
                 last = n;

@@ -1,12 +1,6 @@
-//! Push refresh: follows each saved computer's Server-Sent Events stream (GET /v1/events) and tells
-//! the window, with one Tauri event per computer and kind, that something changed there, so the
-//! window re-reads the open page at once instead of waiting for its poll.
-//!
-//! One background task per signed-in computer, over the same pinned TLS client and bearer login
-//! every other call uses. The task reconnects with a growing wait, gives up quickly on an agent that
-//! has no such route (404, 405, 501: the window keeps polling) or refuses this login, never reads a
-//! line longer than 64 KiB, and ends when the computer is removed, signed out, or the window is
-//! destroyed. An event carries only the computer's key and the kind; the login is never logged.
+//! Push refresh: follows each signed-in computer's event stream and reports each announced change as a Tauri event.
+//! One background task per computer reconnects with a growing wait, and gives up on an agent without the route or a refused login.
+//! An event carries only the computer's key and the kind; the login is never logged.
 
 use crate::agent_client::{AgentClient, CLIENT_VERSION, CLIENT_VERSION_HEADER};
 use crate::applog;
@@ -16,14 +10,14 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
-/// The Tauri event the window listens for: `{host, kind}` for each change the agent announces.
+/// The Tauri event for an announced change, carrying `{host, kind}`.
 pub const EVENT_NAME: &str = "agent-event";
 /// The Tauri event that reports a stream's state: `{host, state}`, state one of "connected",
 /// "disconnected" or "unsupported".
 pub const STREAM_NAME: &str = "agent-stream";
 /// The most one line (and one event's data) of the stream may be; a longer one ends the stream.
 pub const MAX_LINE: usize = 64 * 1024;
-/// The kinds the agent announces (protocol/openapi.yaml, /events). Anything else is ignored.
+/// The change kinds the agent announces; any other kind is ignored.
 pub const KINDS: [&str; 6] = [
     "hello",
     "transfers",
@@ -273,7 +267,7 @@ pub struct Events {
     tasks: Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
 }
 
-/// Tells the window a stream's state. A failed send only means the window is gone.
+/// Sends a stream's state as a Tauri event.
 fn say_state(app: &AppHandle, host: &str, state: &str) {
     let _ = app.emit(STREAM_NAME, StreamState { host, state });
 }
@@ -365,6 +359,12 @@ async fn follow(app: AppHandle, key: String) {
     }
 }
 
+/// Aborts one computer's stream task and reports it as disconnected, because an aborted task never reports that itself.
+fn abort_stream(app: &AppHandle, key: &str, h: tauri::async_runtime::JoinHandle<()>) {
+    h.abort();
+    say_state(app, key, "disconnected");
+}
+
 /// Makes the running streams exactly the ones for `wanted` computers: starts the missing, aborts the rest.
 fn apply(app: &AppHandle, wanted: &[String]) {
     let state = app.state::<Events>();
@@ -373,7 +373,7 @@ fn apply(app: &AppHandle, wanted: &[String]) {
     let (start, stop) = plan(&running, wanted);
     for k in stop {
         if let Some(h) = tasks.remove(&k) {
-            h.abort();
+            abort_stream(app, &k, h);
         }
     }
     for k in start {
@@ -387,7 +387,7 @@ pub fn stop(app: &AppHandle, key: &str) {
     let state = app.state::<Events>();
     let mut tasks = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(h) = tasks.remove(key) {
-        h.abort();
+        abort_stream(app, key, h);
     }
 }
 
@@ -395,13 +395,12 @@ pub fn stop(app: &AppHandle, key: &str) {
 pub fn stop_all(app: &AppHandle) {
     let state = app.state::<Events>();
     let mut tasks = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
-    for (_, h) in tasks.drain() {
-        h.abort();
+    for (k, h) in tasks.drain() {
+        abort_stream(app, &k, h);
     }
 }
 
-/// Starts a stream for each saved computer that has a login and stops those that no longer do.
-/// The window calls it at start and whenever the set of signed-in computers changes.
+/// Starts a stream for each signed-in computer and stops the streams of computers that are no longer signed in.
 #[tauri::command]
 pub async fn events_sync(app: AppHandle) -> Result<(), String> {
     let dir = crate::data_dir(&app)?;

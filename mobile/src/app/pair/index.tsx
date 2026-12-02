@@ -28,7 +28,7 @@ export default function Pair() {
   const [touched, setTouched] = useState(false);
   const lan = useLanScan();
   const saved = useHosts();
-  const { supported, toggle } = lan;
+  const { toggle } = lan;
   const scroll = useRef<ScrollView>(null);
 
   // The address field and Ask button sit at the bottom: when the keyboard opens, bring them into view.
@@ -39,8 +39,8 @@ export default function Pair() {
 
   // Look on this Wi-Fi once when the screen opens, so the list is ready without another tap.
   useEffect(() => {
-    if (supported) void toggle();
-  }, [supported, toggle]);
+    void toggle();
+  }, [toggle]);
 
   const requestPair = (target: string) => router.push({ pathname: '/pair/request', params: { address: target } });
   const account = (path: '/pair/login' | '/pair/register' | '/pair/account-server') => router.push({ pathname: path, params: { address: address.trim() || params.address } });

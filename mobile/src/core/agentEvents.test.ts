@@ -101,3 +101,27 @@ describe('agent event stream', () => {
     expect(backend.stop).toHaveBeenCalledWith(ids[1]);
   });
 });
+
+describe('agent event stream kinds', () => {
+  it('delivers the apps kind like any other', async () => {
+    let listener: (id: string, kind: string) => void = () => {};
+    const ids: string[] = [];
+    const backend: EventsBackend = {
+      run: (id) => {
+        ids.push(id);
+        return new Promise<number>(() => {});
+      },
+      stop: jest.fn(async () => {}),
+      onEvent: (cb) => {
+        listener = cb;
+        return { remove: jest.fn() };
+      },
+    };
+    const got: string[] = [];
+    const stop = connectAgentEvents(backend, spec, (k) => got.push(k), async () => {});
+    await Promise.resolve();
+    listener(ids[0], 'apps');
+    stop();
+    expect(got).toEqual(['apps']);
+  });
+});

@@ -17,19 +17,22 @@ type Props = {
   host: Host;
   entry: Entry;
   isCurrent: boolean;
-  lineNumbers: boolean;
-  rawMarkdown: boolean;
-  follow: boolean;
-  onZoomChange: (zoomed: boolean) => void;
+  lineNumbers?: boolean;
+  rawMarkdown?: boolean;
+  follow?: boolean;
+  onZoomChange?: (zoomed: boolean) => void;
   /** A horizontal swipe on a page that holds the touch itself (images); the pager moves to the neighbour. */
   onSwipe?: (dir: SwipeDirection) => void;
-  onText: (path: string, text: string | null) => void;
+  onText?: (path: string, text: string | null) => void;
 };
 
+const noop = () => {};
+
 /** Port of _viewerFor: the chromeless per-kind viewer for one pager page. */
-export const PreviewPage = memo(function PreviewPage({ host, entry, isCurrent, lineNumbers, rawMarkdown, follow, onZoomChange, onSwipe, onText }: Props) {
+export const PreviewPage = memo(function PreviewPage({ host, entry, isCurrent, lineNumbers = false, rawMarkdown = false, follow = false, onZoomChange = noop, onSwipe, onText = noop }: Props) {
   const reportText = useCallback((text: string | null) => onText(entry.path, text), [onText, entry.path]);
-  switch (previewKindOf(entry)) {
+  const kind = previewKindOf(entry);
+  switch (kind) {
     case 'image':
       return <ImageViewer host={host} entry={entry} onZoomChange={isCurrent ? onZoomChange : undefined} onSwipe={isCurrent ? onSwipe : undefined} />;
     case 'text':
@@ -41,7 +44,7 @@ export const PreviewPage = memo(function PreviewPage({ host, entry, isCurrent, l
     case 'xlsx':
     case 'pptx':
     case 'docx':
-      return <OfficeViewer host={host} entry={entry} kind={previewKindOf(entry) as 'xlsx' | 'pptx' | 'docx'} />;
+      return <OfficeViewer host={host} entry={entry} kind={kind} />;
     case 'archive':
       return <ArchiveViewer host={host} entry={entry} />;
     case 'pdf':

@@ -1,8 +1,8 @@
-import { splitNameExt } from './batchRename';
+import { splitNameExt } from './paths';
 
 /** The extension of the archive Compress makes. */
 const ZIP_SUFFIX = '.zip';
-const ZIP_SUFFIX_RE = /\.zip$/i;
+const ZIP_SUFFIX_RE = new RegExp(`${ZIP_SUFFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
 /** Default archive name when the selection is in a filesystem root and holds several items. */
 export const ROOT_ARCHIVE_STEM = 'Archive';
 

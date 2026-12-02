@@ -1,7 +1,7 @@
 // Pure zoom/pan state machine behind the image viewer's PanResponder (unit-testable, no React).
 
-export const MAX_SCALE = 5;
-export const DOUBLE_TAP_SCALE = 2.5;
+const MAX_SCALE = 5;
+const DOUBLE_TAP_SCALE = 2.5;
 /** Android's ViewConfiguration double-tap timeout. */
 const DOUBLE_TAP_MS = 300;
 const TAP_SLOP = 6;

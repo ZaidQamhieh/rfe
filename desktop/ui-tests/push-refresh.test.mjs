@@ -114,13 +114,15 @@ test("a burst of events while a read runs makes exactly one more read, not one p
   const { w, A } = await open();
   const host = onlineHosts(A)[0];
   let n = 0, release;
+  const settle = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await sleep(10); };
   A.syncAudit = () => { n++; return new Promise((r) => { release = r; }); };
   A.go("history"); await sleep(100);
   n = 0;
   for (let i = 0; i < 5; i++) w.StubBackend.emit("agent-event", { host, kind: "audit" });
-  await sleep(20);
+  await settle(() => n === 1);
   assert.equal(n, 1, "a read is already running");
-  release(0); await sleep(20);
+  release(0);
+  await settle(() => n === 2);
   assert.equal(n, 2, "the changes that came meanwhile are read once more");
   release(0); await sleep(20);
   assert.equal(n, 2, "and then it settles");
@@ -166,4 +168,64 @@ test("polling slows down only while every online computer's stream is connected,
   w.StubBackend.emit("agent-stream", { host: hosts[0], state: "unsupported" });
   t += 1e6;
   assert.deepEqual(await run(t), [1, 2], "an agent that answers 404 or 501 falls back to the old pace");
+});
+
+test("liveDue accepts push as a function of the job", () => {
+  const base = { view: "devices", visible: true, active: false, now: 100000 };
+  const fast = E.liveMs("devices", false, false), slow = E.liveMs("devices", false, true);
+  const asked = [];
+  assert.deepEqual(E.liveDue({ ...base, push: (k) => { asked.push(k); return false; }, last: { devices: 100000 - fast } }), ["devices"]);
+  assert.deepEqual(asked, ["devices"], "asked for the jobs of the open page only");
+  assert.deepEqual(E.liveDue({ ...base, push: (k) => k === "devices", last: { devices: 100000 - fast } }), []);
+  assert.deepEqual(E.liveDue({ ...base, push: () => true, last: { devices: 100000 - slow } }), ["devices"]);
+});
+
+test("the devices job polls slowly only with an admin login on every computer, and nothing is pushed while this PC is the source", async () => {
+  const { w, A } = await open();
+  const hosts = onlineHosts(A); assert.ok(hosts.length >= 1);
+  let n = 0;
+  A.loadDevices = async () => { n++; }; A.loadInbox = async () => {};
+  A.go("devices"); await sleep(100);
+  for (const h of hosts) w.StubBackend.emit("agent-stream", { host: h, state: "connected" });
+  const fast = E.liveMs("devices", false, false);
+  const run = async (t) => { n = 0; A.liveTick(t); const first = n; await sleep(5); A.liveTick(t + fast + 10); const second = n; await sleep(5); return [first, second]; };
+  let t = Date.now() + 1e6;
+  A.X.inboxAdmin = new Set();
+  assert.deepEqual(await run(t), [1, 2], "connected but not known to be admin: the 'devices' event would not come, so the old pace");
+  A.X.inboxAdmin = new Set(hosts.slice(0, -1)); t += 1e6;
+  if (hosts.length > 1) assert.deepEqual(await run(t), [1, 2], "one computer is not admin: the old pace");
+  A.X.inboxAdmin = new Set(hosts); t += 1e6;
+  assert.deepEqual(await run(t), [1, 1], "admin everywhere and connected: slow");
+  const on0 = A.localPC.on; A.localPC.on = () => true; t += 1e6;
+  assert.deepEqual(await run(t), [1, 2], "this PC is the source: not live");
+  A.localPC.on = on0;
+});
+
+test("a listener the core cannot set up is said in the console and a snack, not hidden", async () => {
+  const warns = [];
+  const vc = new VirtualConsole();
+  const dom = await JSDOM.fromFile(page, {
+    runScripts: "dangerously", resources: "usable", pretendToBeVisual: true, virtualConsole: vc,
+    url: "file://" + page + "?fast=1",
+    beforeParse(w) {
+      w.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
+      w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
+      w.ResizeObserver = class { observe() {} disconnect() {} };
+      w.HTMLElement.prototype.scrollIntoView = function () {};
+      Object.defineProperty(w.crypto, "subtle", { value: webcrypto.subtle, configurable: true });
+      w.navigator.clipboard = { writeText: () => Promise.resolve() };
+      Object.defineProperty(w, "innerWidth", { value: 1400, configurable: true, writable: true });
+      const store = new Map();
+      Object.defineProperty(w, "localStorage", { value: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) }, configurable: true });
+      w.console.warn = (...a) => warns.push(a.join(" "));
+      let tauri;
+      Object.defineProperty(w, "__TAURI__", { configurable: true, get: () => tauri, set: (v) => { tauri = v; if (v && v.event) { const listen = v.event.listen; v.event.listen = (name, cb) => (/^agent-/.test(name) ? Promise.reject(new Error("no ipc")) : listen(name, cb)); } } });
+    },
+  });
+  const w = dom.window; live.push(w);
+  for (let i = 0; i < 100 && !(w.A && w.A.ready && w.A.E.servers.length); i++) await sleep(30);
+  await sleep(300);
+  assert.ok(warns.some((m) => /could not listen for agent-event/.test(m)), warns.join(" | "));
+  assert.ok(warns.some((m) => /could not listen for agent-stream/.test(m)));
+  assert.match(w.document.body.textContent, /Live updates are off \(agent-(event|stream)\): no ipc\. The window still refreshes on a timer\./);
 });

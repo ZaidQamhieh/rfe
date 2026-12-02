@@ -191,7 +191,7 @@ func newMisc(t *testing.T, mutate func(*api.MiscServices)) *misc {
 	}
 	h, err := api.New(api.Config{
 		Pairing: panicPairing{r.svc}, Devices: r.db, System: stubSystem{}, Policy: st, Logger: r.logs,
-		Apps: apps.New(apps.Config{Lister: fakeLister{}, Launcher: r.launcher}), Misc: svcs,
+		Apps: apps.New(apps.Config{Lister: fakeLister{}, Launcher: r.launcher}), Misc: svcs, Host: api.HostServices{AccountOption: optionOn},
 	})
 	if err != nil {
 		t.Fatal(err)

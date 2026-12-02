@@ -59,18 +59,21 @@ export function highlightRange(name: string, query: string): { start: number; en
   return { start: origin[idx], end: origin[end] };
 }
 
-export const SEARCH_CATEGORIES = ['folder', 'image', 'video', 'audio', 'document', 'archive', 'other'] as const;
-export type SearchCategory = (typeof SEARCH_CATEGORIES)[number];
+/** The search categories in chip order: each key with its label. Add a category here only. */
+export const SEARCH_CATEGORY_TABLE = [
+  { key: 'folder', label: 'searchCategoryFolders' },
+  { key: 'image', label: 'searchCategoryImages' },
+  { key: 'video', label: 'searchCategoryVideos' },
+  { key: 'audio', label: 'searchCategoryAudio' },
+  { key: 'document', label: 'searchCategoryDocs' },
+  { key: 'archive', label: 'searchCategoryArchives' },
+  { key: 'other', label: 'searchCategoryOther' },
+] as const satisfies readonly { key: string; label: StringKey }[];
+export type SearchCategory = (typeof SEARCH_CATEGORY_TABLE)[number]['key'];
 
-export const CATEGORY_LABEL: Record<SearchCategory, StringKey> = {
-  folder: 'searchCategoryFolders',
-  image: 'searchCategoryImages',
-  video: 'searchCategoryVideos',
-  audio: 'searchCategoryAudio',
-  document: 'searchCategoryDocs',
-  archive: 'searchCategoryArchives',
-  other: 'searchCategoryOther',
-};
+export const SEARCH_CATEGORIES: SearchCategory[] = SEARCH_CATEGORY_TABLE.map((c) => c.key);
+
+export const CATEGORY_LABEL = Object.fromEntries(SEARCH_CATEGORY_TABLE.map((c) => [c.key, c.label])) as Record<SearchCategory, StringKey>;
 
 export const SIZE_PRESETS = [
   { key: 'any', minBytes: undefined, label: 'sizePresetAny' },
@@ -79,7 +82,7 @@ export const SIZE_PRESETS = [
   { key: 'mb100', minBytes: 100 * MB, label: 'sizePresetMb100' },
   { key: 'gb1', minBytes: GB, label: 'sizePresetGb1' },
 ] as const satisfies readonly { key: string; minBytes: number | undefined; label: StringKey }[];
-export type SizePresetKey = (typeof SIZE_PRESETS)[number]['key'];
+type SizePresetKey = (typeof SIZE_PRESETS)[number]['key'];
 
 const HOUR = 3600_000;
 export const DATE_PRESETS = [
@@ -89,7 +92,7 @@ export const DATE_PRESETS = [
   { key: 'last30d', label: 'datePresetLast30d' },
   { key: 'thisYear', label: 'datePresetThisYear' },
 ] as const satisfies readonly { key: string; label: StringKey }[];
-export type DatePresetKey = (typeof DATE_PRESETS)[number]['key'];
+type DatePresetKey = (typeof DATE_PRESETS)[number]['key'];
 
 /** `modifiedAfter` bound for a date preset relative to [now], or undefined for "any time". */
 export function resolveDatePreset(key: DatePresetKey, now: Date): Date | undefined {
@@ -125,3 +128,6 @@ export function suggestQuery(query: string): string | null {
   const fixed = query.replace(/(c)(i)(e)(?=[pvl])/gi, '$1$3$2');
   return fixed === query ? null : fixed;
 }
+
+/** A search that failed reruns by itself once the computer answers again, but only while there is something typed to search for. */
+export const shouldRerunAfterReconnect = (o: { online: boolean; failed: boolean; text: string }): boolean => o.online && o.failed && o.text.trim() !== '';

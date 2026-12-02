@@ -1,4 +1,4 @@
-import { DOUBLE_TAP_SCALE, MAX_SCALE, createZoomGesture } from './zoomGesture';
+import { createZoomGesture } from './zoomGesture';
 
 function setup() {
   const views: { scale: number; x: number; y: number }[] = [];
@@ -19,7 +19,8 @@ test('double tap zooms in and a second double tap resets', () => {
   };
   tap(1000);
   tap(1200);
-  expect(last()).toEqual({ scale: DOUBLE_TAP_SCALE, x: 0, y: 0 });
+  // 2.5 is the zoom level a double tap goes to.
+  expect(last()).toEqual({ scale: 2.5, x: 0, y: 0 });
   expect(z.zoomed()).toBe(true);
   tap(5000);
   tap(5250);
@@ -42,7 +43,8 @@ test('pinch scales with the finger spread, clamped to 1..MAX', () => {
   z.move(200, 0, 0);
   expect(last().scale).toBe(2);
   z.move(10_000, 0, 0);
-  expect(last().scale).toBe(MAX_SCALE);
+  // 5 is the largest zoom a pinch can reach.
+  expect(last().scale).toBe(5);
   z.move(10, 0, 0);
   expect(last()).toEqual({ scale: 1, x: 0, y: 0 });
   z.end(40, 0, 2000); // a pinch release is never a tap

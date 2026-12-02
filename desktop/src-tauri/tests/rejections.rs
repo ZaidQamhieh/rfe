@@ -50,6 +50,9 @@ fn every_known_code_has_its_own_message_and_unknown_codes_stay_raw() {
 #[tokio::test]
 async fn each_rejection_the_agent_can_be_made_to_send_reads_differently() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", PW);
     let raw = Raw::new(&a.host);
     let (id, _d) = identity();
@@ -139,6 +142,9 @@ async fn each_rejection_the_agent_can_be_made_to_send_reads_differently() {
 #[tokio::test]
 async fn too_many_attempts_is_reported_as_rate_limited_with_a_wait_hint() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", PW);
     let raw = Raw::new(&a.host);
     let (id, _d) = identity();

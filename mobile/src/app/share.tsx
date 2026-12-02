@@ -8,13 +8,16 @@ import type { Host } from '../core/models/host';
 import { formatSize } from '../core/format';
 import { log } from '../core/log';
 import { Button, Loading, Text, useToast } from '../design/components';
+import { useScheme } from '../design/theme';
 import { Spacing } from '../design/tokens';
 import { t } from '../i18n';
 import { DestinationPicker } from '../features/explorer/DestinationPicker';
+import { destinationError } from '../features/explorer/destinationPicker';
 import { folderLabel } from '../features/explorer/paths';
 import { loadRoots } from '../features/explorer/rootsCache';
 import { useConflictPrompt } from '../features/explorer/useConflictPrompt';
 import { useHosts } from '../features/hosts/useHosts';
+import { useHostOffline } from '../features/hosts/useHostStatus';
 import { humanizeError } from '../core/humanizeError';
 import { InfoRow, NavRow, SettingsPage, SettingsSection } from '../features/settings/parts';
 import { sharedFiles } from '../features/share/shareLogic';
@@ -25,6 +28,7 @@ import { clientForHost, keyValue } from '../services';
 /** Files shared from another app: pick a paired computer and a folder, then upload with the usual name-clash prompt. */
 export default function Share() {
   const router = useRouter();
+  const c = useScheme();
   const toast = useToast();
   const askConflict = useConflictPrompt();
   const { shareIntent, resetShareIntent } = useShareIntentContext();
@@ -33,6 +37,8 @@ export default function Share() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [picking, setPicking] = useState<{ host: Host; start: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Why the last send did not start; stays on screen until another folder is chosen. */
+  const [failure, setFailure] = useState<string | null>(null);
   /** Uris of shared files already queued (or lost) in an earlier, partly failed send, so a new send does not queue them twice. */
   const handled = useRef(new Set<string>());
 
@@ -45,6 +51,7 @@ export default function Share() {
   }
 
   async function choose(h: Host) {
+    setFailure(null);
     const roots = await loadRoots(keyValue, h.id).catch((e) => {
       log.warn('share roots', e);
       return null;
@@ -87,7 +94,7 @@ export default function Share() {
       resetShareIntent();
       router.replace('/transfers');
     } catch (e) {
-      toast.error(t('operationFailed', { operation: t('uploadFileTooltip'), error: humanizeError(e) }));
+      setFailure(t('operationFailed', { operation: t('uploadFileTooltip'), error: destinationError(e) }));
     } finally {
       setBusy(false);
     }
@@ -122,13 +129,34 @@ export default function Share() {
         </SettingsPage>
       </ScrollView>
       <View style={{ padding: Spacing.md, gap: Spacing.sm }}>
-        <Button label={host ? t('shareChooseFolder', { host: host.label }) : t('shareChooseComputerFirst')} disabled={!host} busy={busy} onPress={() => host && void choose(host)} />
+        {failure !== null && (
+          <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }} color={c.error}>
+            {failure}
+          </Text>
+        )}
+        {host ? <ChooseFolderButton key={host.id} host={host} busy={busy} onPress={() => void choose(host)} /> : <Button label={t('shareChooseComputerFirst')} disabled onPress={() => {}} />}
         <Button kind="text" label={t('cancelButton')} onPress={close} />
       </View>
       {picking && (
-        <DestinationPicker visible host={picking.host} originPath={picking.start} title={t('shareChooseFolderTitle')} confirmLabel={t('shareUploadHere')} onPick={(dir) => void send(picking.host, dir)} onClose={() => setPicking(null)} />
+        <DestinationPicker visible host={picking.host} startPath={picking.start} title={t('shareChooseFolderTitle')} confirmLabel={t('shareUploadHere')} onPick={(dir) => void send(picking.host, dir)} onClose={() => setPicking(null)} />
       )}
     </View>
+  );
+}
+
+/** Sharing into a computer needs it now, so the button is grayed, with the reason, while it is offline. */
+function ChooseFolderButton({ host, busy, onPress }: { host: Host; busy: boolean; onPress: () => void }) {
+  const c = useScheme();
+  const { offline, reason } = useHostOffline(host);
+  return (
+    <>
+      {reason !== null && (
+        <Text style={{ textAlign: 'center' }} color={c.wait}>
+          {reason}
+        </Text>
+      )}
+      <Button label={t('shareChooseFolder', { host: host.label })} disabled={offline} busy={busy} onPress={onPress} />
+    </>
   );
 }
 

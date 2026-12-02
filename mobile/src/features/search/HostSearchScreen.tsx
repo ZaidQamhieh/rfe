@@ -5,31 +5,34 @@ import { FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
 
+import { CONTENT_SEARCH_API_VERSION } from '../../core/api/agentClient';
 import type { Host } from '../../core/models/host';
 import { useDebouncedCall } from '../../core/useDebouncedCall';
 import { Button, DuoIcon, Emoji, ErrorRetry, Pressable, Row, Text, useDialogs } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
+import { PAIR_ROUTE } from '../hosts/EmptyPairPrompt';
 import { clientForHost } from '../../services';
 import { useCollections } from '../../state/collections';
 import { useResolvedVisibility } from '../../state/settings';
 import { useActiveHost } from '../../state/activeHost';
-import { revealInExplorer } from '../explorer/reveal';
+import { openSearchResult } from '../explorer/reveal';
 import { ComputerSwitcherSheet } from '../hosts/ComputerSwitcherSheet';
+import { useHostStatus } from '../hosts/useHostStatus';
 import { useWorkspaces } from '../hosts/useWorkspaces';
 import { folderLabel } from '../explorer/paths';
 import { humanizeError } from '../../core/humanizeError';
 import { SearchFilterSheet } from './SearchFilterSheet';
-import { GlobIndicator, NoResults, ResultRow, ResultSkeleton, ScopeChips, SearchBarRow, SectionHeading, TruncationBanner, type ScopeChipSpec } from './SearchParts';
+import { GlobIndicator, NoResults, ResultRow, ResultSkeleton, ScopeChips, SearchBarRow, SectionHeading, TruncationBanner } from './SearchParts';
 import { createSearchController } from './searchController';
-import { defaultFilters, filterSearchResults, isGlobQuery, suggestQuery, type SearchFilters } from './searchLogic';
+import { defaultFilters, filterSearchResults, shouldRerunAfterReconnect, suggestQuery, type SearchFilters } from './searchLogic';
 import { scopeChips, scopeLabels, scopePhrase, type ScopeChipAction } from './searchScope';
 import { Spacing } from '../../design/tokens';
 
 const DEBOUNCE_MS = 450;
-/** First agent API revision that reads the `content` search option. */
-const CONTENT_SEARCH_API_VERSION = 3;
+/** Delay before a failed content-search capability check is retried once. */
+const HEALTH_RETRY_MS = 3000;
 
 /** Search one host: debounced query, scope chips (this computer, all computers, folder, type, size), filter sheet, recent and saved searches. Tapping a hit shows its folder in Files. */
 export function HostSearchScreen({ host, currentPath, onlyEverywhere }: { host: Host; currentPath: string; onlyEverywhere?: boolean }) {
@@ -49,17 +52,39 @@ export function HostSearchScreen({ host, currentPath, onlyEverywhere }: { host: 
   const [filterOpen, setFilterOpen] = useState(false);
   const debounce = useDebouncedCall(DEBOUNCE_MS);
   // Searching inside files is offered only when this computer says it can (an older one would silently search names).
-  const [canSearchContent, setCanSearchContent] = useState(false);
+  // A failed check is 'unknown' and retried once, so one dropped request does not hide the option for good.
+  const [contentSupport, setContentSupport] = useState<'checking' | 'yes' | 'no' | 'unknown'>('checking');
+  const canSearchContent = contentSupport === 'yes';
   useEffect(() => {
     let live = true;
-    clientForHost(host)
-      .then((cl) => cl.health())
-      .then((hl) => live && setCanSearchContent(hl.apiVersion >= CONTENT_SEARCH_API_VERSION))
-      .catch(() => undefined);
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const check = (attempt: number) => {
+      clientForHost(host)
+        .then((cl) => cl.health())
+        .then((hl) => {
+          if (live) setContentSupport(hl.apiVersion >= CONTENT_SEARCH_API_VERSION ? 'yes' : 'no');
+        })
+        .catch(() => {
+          if (!live) return;
+          setContentSupport('unknown');
+          if (attempt === 0) retry = setTimeout(() => check(1), HEALTH_RETRY_MS);
+        });
+    };
+    check(0);
     return () => {
       live = false;
+      clearTimeout(retry);
     };
   }, [host]);
+
+  // A search that failed because the computer was away runs again by itself when the computer answers.
+  const { online } = useHostStatus(host);
+  const failed = !!state.error && !state.loading;
+  useEffect(() => {
+    if (shouldRerunAfterReconnect({ online, failed, text })) void controller.run(text, filters, currentPath);
+    // Only the computer coming back (or a new failure while it is up) should rerun the search.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online, failed]);
 
   const run = (value: string, f: SearchFilters = filters) => {
     debounce.cancel();
@@ -88,7 +113,7 @@ export function HostSearchScreen({ host, currentPath, onlyEverywhere }: { host: 
   }
 
   const results = useMemo(() => filterSearchResults(state.raw, vis, filters.includeHidden), [state.raw, vis, filters.includeHidden]);
-  const glob = !filters.content && (filters.mode !== 'substring' || isGlobQuery(state.query));
+  const glob = state.glob;
   const active = useActiveHost((s) => s.active);
   const rootPath = active?.host.id === host.id ? active.rootPath : undefined;
   const banner = state.truncated ? t('showingFirstNResults', { limit: results.length }) : state.timeBudgetHit ? t('searchTimedOut') : null;
@@ -96,11 +121,10 @@ export function HostSearchScreen({ host, currentPath, onlyEverywhere }: { host: 
   const scope = scopePhrase(filters.fromHere, labels);
 
   const runChip = (a: ScopeChipAction) => {
-    if (a.kind === 'filters') apply({ ...filters, ...a.patch });
-    else if (a.kind === 'allComputers') allComputers();
+    if (a.kind === 'filters') apply({ ...filters, ...a.patch });    else if (a.kind === 'allComputers') allComputers();
     else setFilterOpen(true);
   };
-  const chips: ScopeChipSpec[] = scopeChips(filters, labels, { canSearchContent }).map(({ action, ...chip }) => ({ ...chip, onPress: () => runChip(action) }));
+
 
   let body: React.ReactNode;
   if (state.query === '') body = <RecentAndSaved onPick={pick} />;
@@ -123,6 +147,7 @@ export function HostSearchScreen({ host, currentPath, onlyEverywhere }: { host: 
       <FlatList
         data={results}
         keyExtractor={(e) => e.path}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: 18 }}
         ListHeaderComponent={
           <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingRight: Spacing.xs }}>
@@ -132,7 +157,7 @@ export function HostSearchScreen({ host, currentPath, onlyEverywhere }: { host: 
             </Pressable>
           </View>
         }
-        renderItem={({ item }) => <ResultRow entry={item} query={state.query} highlight={!glob && !filters.content} onPress={() => revealInExplorer(router, host, item.path, rootPath)} />}
+        renderItem={({ item }) => <ResultRow entry={item} query={state.query} highlight={!glob && !filters.content} onPress={() => openSearchResult(router, host, item, rootPath)} />}
       />
     );
   }
@@ -150,7 +175,7 @@ export function HostSearchScreen({ host, currentPath, onlyEverywhere }: { host: 
         }}
       />
       <SearchComputer host={host} />
-      <ScopeChips chips={chips} />
+      <ScopeChips chips={scopeChips(filters, labels, { canSearchContent })} onAction={runChip} />
       {glob && state.query !== '' && <GlobIndicator />}
       {banner && <TruncationBanner message={banner} />}
       <View style={{ flex: 1 }}>{body}</View>
@@ -180,11 +205,11 @@ function SearchComputer({ host }: { host: Host }) {
         selectedId={host.id}
         onClose={() => setOpen(false)}
         onSelect={(h) => {
-          if (h.id !== host.id) router.replace({ pathname: '/host/[id]/search', params: { id: h.id } } as never);
+          if (h.id !== host.id) router.replace({ pathname: '/host/[id]/search', params: { id: h.id } });
         }}
-        onReview={(h) => router.push({ pathname: '/host/[id]/trust', params: { id: h.id } } as never)}
-        onPair={(address) => router.push({ pathname: '/pair', params: { address } })}
-        onAdd={() => router.push('/pair')}
+        onReview={(h) => router.push({ pathname: '/host/[id]/trust', params: { id: h.id } })}
+        onPair={(address) => router.push({ pathname: PAIR_ROUTE, params: { address } })}
+        onAdd={() => router.push(PAIR_ROUTE)}
         onManage={() => router.push('/workspaces')}
         onChanged={reload}
       />
@@ -195,8 +220,7 @@ function SearchComputer({ host }: { host: Host }) {
 /** Empty-query body: saved searches, then recent ones (each removable), or a short hint plus a way to search every computer when there are none. */
 function RecentAndSaved({ onPick }: { onPick: (q: string) => void }) {
   const c = useScheme();
-  const saved = useCollections((s) => s.savedSearches);
-  const recent = useCollections((s) => s.recentSearches);
+  const saved = useCollections((s) => s.savedSearches);  const recent = useCollections((s) => s.recentSearches);
   const removeSaved = useCollections((s) => s.removeSavedSearch);
   const removeRecent = useCollections((s) => s.removeRecentSearch);
   const clearRecent = useCollections((s) => s.clearRecentSearches);

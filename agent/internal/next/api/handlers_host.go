@@ -13,13 +13,11 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/updates"
 )
 
-// Names, codes and fixed client texts of the host routes. The texts are the
-// old agent's, word for word, except where a comment says otherwise.
+// Names, codes and fixed client texts of the host routes.
 const (
 	pathUsername = "username"
 
-	// codeLastUser is the code of a refused delete of the only account
-	// (openapi Error enum).
+	// codeLastUser is the code of a refused delete of the only account.
 	codeLastUser = "LAST_USER"
 
 	msgNoSuchUser     = "no such user"
@@ -32,9 +30,8 @@ const (
 	wolStatusSent = "sent"
 )
 
-// HostServices are the optional services behind /users, /logs, /agent/restart,
-// /wol and /app/latest, /app/download. A nil service leaves its routes
-// answering 501 NOT_IMPLEMENTED, so a build without it still starts.
+// HostServices are the services behind /users, /logs, /agent/restart, /wol,
+// /app/latest and /app/download. A nil service leaves its routes answering 501 NOT_IMPLEMENTED.
 type HostServices struct {
 	Users   UserDirectory
 	Logs    LogSource
@@ -42,40 +39,45 @@ type HostServices struct {
 	Wake    WakeService
 	Updates UpdateSource
 	Backups BackupStatus
+	// Accounts, Snapshots and Update serve POST /users, POST /system/backups and /system/update/*; nil leaves them answering 501.
+	// AccountOption reports whether the owner switched on an account option; nil means off and refuses login, register,
+	// the accounts routes and HTTPS POST /users.
+	Accounts      AccountService
+	Snapshots     BackupTaker
+	Update        UpdateService
+	AccountOption func() bool
 }
 
-// UserDirectory lists and removes login accounts. *store.DB satisfies it.
+// UserDirectory lists and removes login accounts.
 type UserDirectory interface {
 	Users() ([]store.User, error)
 	DeleteUser(username string) error
 }
 
-// LogSource reads the newest lines of the agent's log. hostops.Journal satisfies it.
+// LogSource reads the newest lines of the agent's log.
 type LogSource interface {
 	Tail(ctx context.Context, limit int) ([]hostops.LogLine, error)
 }
 
-// Restarter restarts the agent's service. Supported says whether this host can;
-// Restart is called after the answer was sent and may wait before it acts.
-// *hostops.Restarter satisfies it.
+// Restarter restarts the agent's service. Supported reports whether this host can.
+// Restart runs after the answer is sent and may wait before it acts.
 type Restarter interface {
 	Supported() bool
 	Restart() error
 }
 
 // WakeService sends a Wake-on-LAN packet for a device and returns the MAC in
-// canonical form. It reports hostops.ErrInvalidMAC and hostops.ErrWakeRateLimited.
-// *hostops.Waker satisfies it.
+// canonical form. It reports an invalid MAC and a rate-limited wake as errors.
 type WakeService interface {
 	Wake(deviceID, mac string) (string, error)
 }
 
 // BackupStatus reports the backup scheduler's status and the launcher's version pointers for
-// GET /system/backups; the value is encoded as the reply body (openapi BackupsStatus).
+// GET /system/backups.
 type BackupStatus interface{ Report() (any, error) }
 
 // UpdateSource finds the newest Android APK. Latest and Open return nil, nil
-// when there is none. *hostops.Updates satisfies it.
+// when there is none.
 type UpdateSource interface {
 	Latest() (*updates.Release, error)
 	Open() (*hostops.Download, error)
@@ -87,28 +89,33 @@ func registerHostHandlers(s *Server, m map[string]handlerFunc) {
 	m[routeKey(del, "/users/{username}")] = s.userDelete
 	m[routeKey(get, "/logs")] = s.logsList
 	m[routeKey(get, "/system/backups")] = s.backupsStatus
+	registerHostAdminHandlers(s, m)
 	m[routeKey(post, "/agent/restart")] = s.agentRestart
 	m[routeKey(post, "/wol")] = s.wakeOnLAN
 	m[routeKey(get, "/app/latest")] = s.appLatest
 	m[routeKey(get, "/app/download")] = s.appDownload
 }
 
-// UserJSON is one account in GET /users (openapi UserSummary): never the hash.
+// UserJSON is one account in GET /users; it never includes the password hash.
 type UserJSON struct {
 	Username string `json:"username"`
 	Created  int64  `json:"created"`
 }
 
-// actorName names the calling device for the audit trail: its label, or its id
-// when it has none.
+// actorName names the caller: the local owner's "local:<uid>", or the device's label
+// (its id when it has none). A device label that could pass for the local owner is shown as "device:<label>".
 func actorName(c *call) string {
+	if c.local != nil {
+		return c.local.Actor()
+	}
 	if c.device == nil {
 		return ""
 	}
-	if c.device.Label != "" {
-		return c.device.Label
+	name := c.device.Label
+	if name == "" {
+		name = c.device.ID
 	}
-	return c.device.ID
+	return pairing.Actor{DeviceID: c.device.ID, Name: name}.AuditName()
 }
 
 // usersList answers GET /users with every login account's name and creation time.
@@ -136,15 +143,21 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request) error {
 	if svc == nil {
 		return notYet
 	}
-	err := svc.DeleteUser(r.PathValue(pathUsername))
+	c, err := callOf(r)
+	if err != nil {
+		return err
+	}
+	name := r.PathValue(pathUsername)
+	err = svc.DeleteUser(name)
 	switch {
 	case err == nil:
+		s.auditAdmin(c, audit.ActionUserRemoved, name, "")
 		writeNoContent(w)
 		return nil
 	case errors.Is(err, store.ErrUserNotFound):
 		return &apiError{kind: ErrNotFound, msg: msgNoSuchUser}
 	case errors.Is(err, store.ErrLastUser):
-		// A typed error carries its own code, which is how Map sends it.
+		// A typed error carries its own code.
 		return &pairing.Error{Code: codeLastUser, Status: http.StatusBadRequest, Message: msgLastUser}
 	}
 	return err
@@ -219,7 +232,7 @@ type wolBody struct {
 
 // wakeOnLAN answers POST /wol: it sends a magic packet for the MAC and records
 // the event. A malformed MAC is BAD_REQUEST and a device over its budget is
-// RATE_LIMITED. (Read-only devices are refused before this by the route's action.)
+// RATE_LIMITED.
 func (s *Server) wakeOnLAN(w http.ResponseWriter, r *http.Request) error {
 	svc := s.cfg.Host.Wake
 	if svc == nil {
@@ -233,11 +246,8 @@ func (s *Server) wakeOnLAN(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(r, &body); err != nil {
 		return err
 	}
-	deviceID := ""
-	if c.device != nil {
-		deviceID = c.device.ID
-	}
-	mac, err := svc.Wake(deviceID, body.MAC)
+	// The budget is per caller: the device id, or "local:<uid>" for the local owner (its own bucket).
+	mac, err := svc.Wake(c.principal.DeviceID, body.MAC)
 	switch {
 	case errors.Is(err, hostops.ErrWakeRateLimited):
 		return &apiError{kind: ErrRateLimited, msg: msgWolRateLimited}
@@ -246,7 +256,7 @@ func (s *Server) wakeOnLAN(w http.ResponseWriter, r *http.Request) error {
 	case err != nil:
 		return err // the real cause is logged; the client sees the fixed internal text
 	}
-	s.recordAudit([]audit.Event{{Action: audit.ActionWake, Actor: actorName(c), Target: mac}})
+	s.recordAudit([]audit.Event{{Action: audit.ActionWake, Actor: actorName(c), Target: mac, Class: audit.ClassDevice}})
 	writeJSON(w, http.StatusOK, map[string]string{"status": wolStatusSent})
 	return nil
 }
@@ -270,8 +280,8 @@ func (s *Server) appLatest(w http.ResponseWriter, _ *http.Request) error {
 	return nil
 }
 
-// appDownload answers GET /app/download with the newest APK. http.ServeContent
-// adds Content-Length and Range support (206, 416).
+// appDownload answers GET /app/download with the newest APK.
+// The response supports Content-Length and Range requests (206, 416).
 func (s *Server) appDownload(w http.ResponseWriter, r *http.Request) error {
 	svc := s.cfg.Host.Updates
 	if svc == nil {

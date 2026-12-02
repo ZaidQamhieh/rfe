@@ -104,6 +104,7 @@ impl Compiled {
     }
 
     /// Name filter (glob or substring), case-insensitive.
+    #[cfg(test)]
     pub fn match_name(&self, name: &str) -> bool {
         if name.bytes().all(|b| !b.is_ascii_uppercase()) && name.is_ascii() {
             return self.match_lower(name);

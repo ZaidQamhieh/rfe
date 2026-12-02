@@ -35,7 +35,8 @@ export function previewKindOf(e: Pick<Entry, 'name' | 'mimeType'>): PreviewKind 
     if (mime === 'application/pdf') return 'pdf';
     if (mime.startsWith('video/')) return 'video';
     if (mime.startsWith('audio/')) return 'audio';
-    if (mime === 'text/markdown') return 'markdown';
+    // A .md file is markdown even when the computer calls it plain text (a generic text type must not hide it).
+    if (mime === 'text/markdown' || (MARKDOWN.has(ext) && (mime === 'text/plain' || mime === 'application/octet-stream'))) return 'markdown';
     if (mime === 'text/csv') return 'csv';
     if (mime === XLSX_MIME) return 'xlsx';
     if (mime === PPTX_MIME) return 'pptx';
@@ -78,8 +79,11 @@ export function mimeFromExtension(fileName: string): string {
     xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     zip: 'application/zip', gz: 'application/gzip', tgz: 'application/gzip',
-    txt: 'text/plain', log: 'text/plain', md: 'text/plain', csv: 'text/plain', html: 'text/html', htm: 'text/html', json: 'application/json', xml: 'text/xml',
+    txt: 'text/plain', log: 'text/plain', html: 'text/html', htm: 'text/html', json: 'application/json', xml: 'text/xml',
     apk: 'application/vnd.android.package-archive',
   };
-  return map[previewExtension(fileName)] ?? 'application/octet-stream';
+  const ext = previewExtension(fileName);
+  if (MARKDOWN.has(ext)) return 'text/markdown';
+  if (CSV.has(ext)) return 'text/csv';
+  return map[ext] ?? 'application/octet-stream';
 }

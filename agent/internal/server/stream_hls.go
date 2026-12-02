@@ -361,6 +361,21 @@ func waitFile(ctx context.Context, r *hlsRun, name string) error {
 	}
 }
 
+// writeHLSSegErr maps a segment-wait or run-start failure onto the response: jail and read-only refusals keep
+// their own status, a missing segment is 404, a cancelled request stays silent, anything else is a transcoder failure.
+func writeHLSSegErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, fsops.ErrForbidden), errors.Is(err, fsops.ErrReadOnly), errors.Is(err, fsops.ErrNotRegular):
+		handleFsError(w, err)
+	case errors.Is(err, os.ErrNotExist):
+		writeError(w, http.StatusNotFound, "PATH_NOT_FOUND", "no such segment")
+	case errors.Is(err, context.Canceled):
+	default:
+		log.Printf("stream: %v", err)
+		writeError(w, http.StatusBadGateway, codeTranscodeFailed, "the transcoder failed")
+	}
+}
+
 // hlsArgs builds the ffmpeg command for one run starting at segment startSeg.
 func hlsArgs(ffmpeg string, in hlsInput, height int, outDir string, startSeg int) *exec.Cmd {
 	ss := float64(startSeg * hlsSegSeconds)
@@ -368,7 +383,7 @@ func hlsArgs(ffmpeg string, in hlsInput, height int, outDir string, startSeg int
 	if startSeg > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(ss, 'f', 3, 64))
 	}
-	args = append(args, "-i", in.arg(),
+	args = append(args, "-protocol_whitelist", "pipe,fd,file", "-i", in.arg(),
 		"-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
 		"-vf", fmt.Sprintf("scale=-2:min(%d\\,ih),format=yuv420p", height),
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
@@ -397,7 +412,7 @@ func hlsArgs(ffmpeg string, in hlsInput, height int, outDir string, startSeg int
 func probeDuration(ctx context.Context, ffprobe string, in hlsInput) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", in.arg())
+	cmd := exec.CommandContext(ctx, ffprobe, "-v", "error", "-protocol_whitelist", "pipe,fd,file", "-show_entries", "format=duration", "-of", "csv=p=0", in.arg())
 	in.attach(cmd)
 	out, err := cmd.Output()
 	if err != nil {
@@ -570,18 +585,7 @@ func streamHandler(baseOps *fsops.Ops, mgr *hlsManager) http.HandlerFunc {
 			return
 		}
 		if err != nil {
-			writeInternal(w, "stream", err)
-			return
-		}
-		if err != nil {
-			switch {
-			case errors.Is(err, os.ErrNotExist):
-				writeError(w, http.StatusNotFound, "PATH_NOT_FOUND", "no such segment")
-			case errors.Is(err, context.Canceled):
-			default:
-				log.Printf("stream: %v", err)
-				writeError(w, http.StatusBadGateway, codeTranscodeFailed, "the transcoder failed")
-			}
+			writeHLSSegErr(w, err)
 			return
 		}
 		sf, err := os.Open(filepath.Join(run.dir, name))

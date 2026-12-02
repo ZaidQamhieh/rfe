@@ -82,3 +82,43 @@ test("the pairing-request poll keeps running while the window is hidden when not
   assert.equal(due({ ...base, visible: true, online: 0 }), false, "no computer online");
   assert.equal(due({ ...base, visible: true, paused: true }), false);
 });
+
+test("a notification the system cannot show falls back to a snack with the same text", async () => {
+  const { A, E } = await away();
+  const call = E.call; E.call = (n, a) => (n === "desktop_notify" ? Promise.reject(new Error("no notification daemon")) : call(n, a));
+  const snacks = []; A.snack = (m, o) => snacks.push([m, o]);
+  A.osNotify("error", "b.txt: failed"); await sleep(30);
+  assert.deepEqual(snacks.map((s) => s[0]), ["b.txt: failed"]);
+  assert.equal(snacks[0][1].error, true, "an error stays styled as one");
+  A.osNotify("ok", "a.txt downloaded"); await sleep(30);
+  assert.equal(snacks[1][0], "a.txt downloaded");
+  assert.equal(!!snacks[1][1].error, false);
+});
+
+test("a failed automatic update look is kept and shown in the update window; a release with no package shows its page", async () => {
+  const { w, A, d } = await open();
+  A.S.autoUpdate = true; A.S.lastUpdateCheck = 0;
+  A.onSwitch("autoUpdate"); await sleep(100); /* a look that works: the result is kept */
+  w.StubBackend.cmds.update_check = () => { throw new Error("GitHub is down"); };
+  A.S.lastUpdateCheck = 0; A.onSwitch("autoUpdate"); await sleep(100);
+  A.S.lastUpdateCheck = Date.now(); /* recent, so the dialog does not look again by itself */
+  const n = w.StubBackend.calls.filter((c) => c === "update_check").length;
+  A.updateDialog(); await sleep(100);
+  assert.equal(w.StubBackend.calls.filter((c) => c === "update_check").length, n, "the dialog showed what was kept");
+  assert.match(d.querySelector('.scrim [role="dialog"]').textContent, /GitHub is down/);
+});
+
+test("an available release with no package for this system shows its release page and a Copy link button; one with a package does not", async () => {
+  const noPkg = await open();
+  noPkg.w.StubBackend.cmds.update_check = () => ({ current: "1.0.0", latest: "1.1.0", available: true, prerelease: false, notes: [], page: "https://github.com/x/y/releases/tag/desktop-v1.1.0", package: null });
+  noPkg.A.updateDialog(); await sleep(200);
+  const dlg = noPkg.d.querySelector('.scrim [role="dialog"]');
+  assert.match(dlg.textContent, /no package for this system/);
+  assert.match(dlg.textContent, /https:\/\/github\.com\/x\/y\/releases\/tag\/desktop-v1\.1\.0/);
+  const btn = [...dlg.querySelectorAll(".df button")].find((b) => b.textContent.trim() === "Copy link");
+  assert.ok(btn && !btn.hidden, "the link can be copied");
+  const withPkg = await open();
+  withPkg.A.updateDialog(); await sleep(200);
+  const btn2 = [...withPkg.d.querySelectorAll('.scrim [role="dialog"] .df button')].find((b) => b.textContent.trim() === "Copy link");
+  assert.ok(!btn2 || btn2.hidden, "with a package there is nothing to copy");
+});

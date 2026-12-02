@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/bundle"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/minclient"
 	"github.com/ZaidQamhieh/rfe/agent/internal/upgrade/health"
 )
 
@@ -27,6 +28,14 @@ const (
 	ExitLauncherError = 70
 	// maxStarts bounds the start/restart loop of one launcher run; past it the last exit code goes to the OS supervisor.
 	maxStarts = 16
+	// DefaultLockedRetryDelay is how long the launcher waits before starting the agent again after it exited with
+	// ExitDataLocked; repeated exits double the wait up to maxLockedBackoff times this value.
+	DefaultLockedRetryDelay = 250 * time.Millisecond
+	// maxLockedRetries bounds consecutive ExitDataLocked exits; past it the code goes to the OS supervisor, so a lock
+	// that is never released does not keep the launcher looping for ever.
+	maxLockedRetries = 20
+	// maxLockedBackoff is the largest multiple of the retry delay the launcher waits.
+	maxLockedBackoff = 8
 )
 
 // Config describes one launcher run.
@@ -35,7 +44,7 @@ type Config struct {
 	Root string
 	// Args are passed to the agent unchanged (the data dir flags among them).
 	Args []string
-	// Env is the agent's environment; nil means the launcher's own. The launcher adds RootEnv, VersionEnv and the
+	// Env is the agent's environment; nil means the launcher's own. The launcher adds its root and version variables and the
 	// health variables.
 	Env []string
 	// Stdin, Stdout and Stderr connect the agent; nil means the launcher's own.
@@ -43,24 +52,26 @@ type Config struct {
 	Stdout, Stderr io.Writer
 	// Signals delivers termination signals to forward to the running agent.
 	Signals <-chan os.Signal
-	// AgentName overrides the agent file name inside a bundle (default AgentFileName()).
+	// AgentName overrides the agent file name inside a bundle (default: the platform's agent file name).
 	AgentName string
 	// Logf receives one line per decision; nil discards them.
 	Logf func(format string, args ...any)
 
-	// StartTimeout, Probation, HealthGap, PollInterval and ProbeInterval tune the watcher of a pending version (see
-	// the Default* constants for the meaning and the default of each).
+	// StartTimeout, Probation, HealthGap, PollInterval and ProbeInterval tune the watcher of a pending version; zero means the default.
 	StartTimeout, Probation, HealthGap, PollInterval, ProbeInterval time.Duration
+	// LockedRetryDelay is the first wait before restarting an agent that exited with ExitDataLocked (default
+	// DefaultLockedRetryDelay); it doubles on each repeat up to 8 times its value.
+	LockedRetryDelay time.Duration
 	// Clock is the watcher's time source (default: the wall clock).
 	Clock Clock
 	// ProbeAddr is the agent's TLS address for the certificate check; empty means the address the agent reports in
 	// its heartbeats.
 	ProbeAddr string
-	// ProbeFingerprint returns the leaf-certificate fingerprint presented at an address (default TLSFingerprint).
+	// ProbeFingerprint returns the leaf-certificate fingerprint presented at an address (default: the TLS leaf fingerprint).
 	ProbeFingerprint func(addr string) (string, error)
 	// DataDir is the agent's data directory, needed only to roll the database back; empty skips that step.
 	DataDir string
-	// Data does the database work of a rollback (default ExecDataTool running the agent of the previous version).
+	// Data does the database work of a rollback (default: runs the previous version's agent).
 	Data DataTool
 
 	storeHook func(step string) error // tests only: see Store.hook
@@ -78,7 +89,8 @@ func (c *Config) setDefaults(agentName string) {
 		p *time.Duration
 		v time.Duration
 	}{{&c.StartTimeout, DefaultStartTimeout}, {&c.Probation, DefaultProbation}, {&c.HealthGap, DefaultHealthGap},
-		{&c.PollInterval, DefaultPollInterval}, {&c.ProbeInterval, DefaultProbeInterval}} {
+		{&c.PollInterval, DefaultPollInterval}, {&c.ProbeInterval, DefaultProbeInterval},
+		{&c.LockedRetryDelay, DefaultLockedRetryDelay}} {
 		if *d.p <= 0 {
 			*d.p = d.v
 		}
@@ -97,12 +109,13 @@ func (c *Config) setDefaults(agentName string) {
 // Run takes the root's lock and keeps one agent running per state.json. It starts the pending version if there is
 // one that is not bad and has not failed twice, else the current version; refuses a version whose agent binary no
 // longer matches its bundle manifest (marking it bad and falling back to the previous one); restarts when the
-// agent exits with 75; and otherwise returns the agent's exit code for the OS supervisor to act on.
+// agent exits with 75; waits and starts it again, without counting a failed attempt, when it exits with
+// ExitDataLocked (another process holds the data directory lock); and otherwise returns the agent's exit code for the OS supervisor to act on.
 //
 // A pending version is on trial: it must send a "ready" heartbeat within StartTimeout, then stay healthy and keep
 // presenting the recorded certificate for Probation, after which it is promoted. A crash, a silent hang, a health
 // gap or a changed certificate kills it and counts as one failed attempt; the second failure marks it bad and rolls
-// back (see rollbackData). Run never opens the agent's database or creates certificates.
+// back. Run never opens the agent's database or creates certificates.
 func Run(cfg Config) (int, error) {
 	store := NewStore(cfg.Root)
 	store.hook = cfg.storeHook
@@ -120,6 +133,7 @@ func Run(cfg Config) (int, error) {
 	}
 	cfg.setDefaults(name)
 	last := 0
+	lockedRetries := 0
 	for starts := 0; starts < maxStarts; starts++ {
 		st, err := store.Read()
 		if err != nil {
@@ -155,8 +169,29 @@ func Run(cfg Config) (int, error) {
 			}
 			continue
 		}
+		if res.code != ExitDataLocked {
+			lockedRetries = 0
+		}
 		onTrial := isPending && !res.promoted
 		switch {
+		case res.code == ExitDataLocked && res.failure == "":
+			// Not a failure of this version: an offline command holds the data lock, so no bad mark or failed attempt is recorded,
+			// and the restart does not use up one of the maxStarts either.
+			lockedRetries++
+			if lockedRetries > maxLockedRetries {
+				cfg.logf("version %s still finds the data dir locked after %d tries; giving up", version, maxLockedRetries)
+				return res.code, nil
+			}
+			delay := cfg.LockedRetryDelay << min(lockedRetries-1, 3)
+			delay = min(delay, cfg.LockedRetryDelay*maxLockedBackoff)
+			cfg.logf("version %s found the data dir locked; starting it again in %v (not counted as a failed attempt)", version, delay)
+			select {
+			case <-cfg.Clock.After(delay):
+			case <-cfg.Signals:
+				return 0, nil
+			}
+			starts--
+			continue
 		case onTrial && res.failure != "":
 			cfg.logf("pending version %s failed: %s", version, res.failure)
 		case res.code == 0:
@@ -201,7 +236,7 @@ func failPending(cfg *Config, store *Store, version string) (State, error) {
 // rollbackData makes the database usable by the previous version. It asks that version's own agent binary what
 // the database now needs: when its min_compatible is above what that binary supports (the failed version ran a
 // breaking migration), the newest premigration snapshot is restored into a new directory; otherwise the pointer
-// flip alone is enough, because additive migrations leave older agents able to read the database.
+// flip alone is enough.
 func rollbackData(cfg *Config, store *Store, prev string) error {
 	if cfg.DataDir == "" || cfg.Data == nil {
 		cfg.logf("no data dir configured: not checking whether the database needs a rollback")
@@ -216,13 +251,40 @@ func rollbackData(cfg *Config, store *Store, prev string) error {
 	if err != nil {
 		return fmt.Errorf("ask %s about the database: %w", prev, err)
 	}
+	// Keep the minimum client apiVersion floor in a copy outside the data dir across the restore, and put it back
+	// afterwards; if either step fails, nothing older is started. The copy stays after a successful rollback.
+	carry := filepath.Join(cfg.Root, floorCarryDir)
+	floor, err := minclient.Effective(cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("read the minimum client apiVersion before the rollback: %w", err)
+	}
+	if err := os.MkdirAll(carry, 0o700); err != nil {
+		return fmt.Errorf("keep the minimum client apiVersion across the rollback: %w", err)
+	}
+	if _, err := minclient.Raise(carry, floor); err != nil {
+		return fmt.Errorf("keep the minimum client apiVersion across the rollback: %w", err)
+	}
 	if info.CanOpen() {
 		cfg.logf("database (min_compatible %d) is still readable by %s (level %d): pointer flip only", info.MinCompatible, prev, info.SupportedLevel)
-		return nil
+	} else {
+		cfg.logf("database min_compatible %d is above %s's level %d: restoring the premigration snapshot", info.MinCompatible, prev, info.SupportedLevel)
+		if err := cfg.Data.RestoreSnapshot(ctx, dir, cfg.DataDir); err != nil {
+			return err
+		}
 	}
-	cfg.logf("database min_compatible %d is above %s's level %d: restoring the premigration snapshot", info.MinCompatible, prev, info.SupportedLevel)
-	return cfg.Data.RestoreSnapshot(ctx, dir, cfg.DataDir)
+	kept, err := minclient.Effective(carry)
+	if err != nil {
+		return fmt.Errorf("read the kept minimum client apiVersion: %w", err)
+	}
+	if _, err := minclient.Raise(cfg.DataDir, kept); err != nil {
+		return fmt.Errorf("put the minimum client apiVersion %d back after the rollback (do not start %s): %w", kept, prev, err)
+	}
+	return nil
 }
+
+// floorCarryDir is where the launcher keeps a copy of the minimum client apiVersion floor under the install root
+// while a rollback replaces the data dir.
+const floorCarryDir = "min-client-carry"
 
 // childResult is how one run of the agent ended.
 type childResult struct {
@@ -236,7 +298,7 @@ type childResult struct {
 
 // runChild starts dir/name with the configured args and environment and a fresh health listener, forwards signals
 // to it, applies the watcher's verdicts (kill, promote, record the certificate fingerprint) and waits for it to exit.
-// Every state write happens on this goroutine. A panic (a simulated kill in tests) kills the child first.
+// Every state write happens on this goroutine. A panic kills the child first.
 func runChild(cfg *Config, store *Store, st State, dir, name, version string, pending bool) (res childResult) {
 	if abs, aerr := filepath.Abs(dir); aerr == nil {
 		dir = abs // an absolute path is never looked up on PATH

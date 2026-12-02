@@ -19,7 +19,8 @@ import { factRows } from '../features/preview/previewFacts';
 import { networkTransports } from '../core/native';
 import { pagerChipTop, pagerChipTopClearance } from '../features/preview/pagerChip';
 import { preloadNeighbours } from '../features/preview/neighbourPreload';
-import { fetchPreviewFile, MAX_EDITABLE_BYTES, MAX_IN_MEMORY_PREVIEW_BYTES } from '../features/preview/previewFile';
+import { useHostOffline } from '../features/hosts/useHostStatus';
+import { cachedPreviewUri, fetchPreviewFile, MAX_EDITABLE_BYTES, MAX_IN_MEMORY_PREVIEW_BYTES } from '../features/preview/previewFile';
 import { previewKindOf } from '../features/preview/previewKind';
 import { neighbourIndex, type SwipeDirection } from '../features/preview/swipeNav';
 import { useEditorSession, usePreviewSession } from '../features/preview/session';
@@ -29,7 +30,9 @@ import { deleteDoneMessage } from '../features/explorer/deleteToast';
 import { useSettings } from '../state/settings';
 import { utf8Length } from '../features/preview/textDecode';
 import { PreviewPage } from '../features/preview/viewers/PreviewPage';
-import { enqueueDownloads } from '../features/transfers/enqueueDownloads';
+import { enqueueDownloads, saveFromPreviewCache } from '../features/transfers/enqueueDownloads';
+import { queueWhenOffline, seenOf } from '../features/transfers/pendingChanges';
+import { pendingChanges } from '../features/transfers/pendingStore';
 
 /**
  * Port of PreviewPager: swipe between the previewable siblings the explorer handed over, one shared
@@ -69,6 +72,7 @@ function Pager({ onClose }: { onClose: () => void }) {
   const [texts, setTexts] = useState<Record<string, string>>({});
   const list = useRef<FlatList<Entry>>(null);
   const external = useExternalActions(session.host);
+  const { offline: hostOffline } = useHostOffline(session.host);
   const allowCellular = useSettings((x) => x.state.app.preloadPreviewOnCellular);
 
   // Warm the images either side of the current page so the next swipe is instant.
@@ -124,6 +128,8 @@ function Pager({ onClose }: { onClose: () => void }) {
   async function save() {
     setMoreOpen(false);
     try {
+      // A file already open is saved from its copy on the phone, so it works offline.
+      if (await saveFromPreviewCache(session.host, current)) return void toast.success(t('savedFile', { name: current.name }));
       await enqueueDownloads(session.host, [current.path]);
       toast.info(t('savingFile', { name: current.name }));
     } catch (e) {
@@ -148,6 +154,7 @@ function Pager({ onClose }: { onClose: () => void }) {
       toast.success(deleteDoneMessage(choice === 'forever', current.name));
       dropCurrent();
     } catch (e) {
+      if (await queueWhenOffline(pendingChanges, session.host.id, e, [{ kind: 'delete', path: current.path, permanent: choice === 'forever', seen: seenOf(current) }])) return void toast.info(t('pcQueued'));
       toast.error(t('deleteFailed', { error: humanizeError(e) }));
     }
   }
@@ -230,6 +237,7 @@ function Pager({ onClose }: { onClose: () => void }) {
       {onDark ? <PreviewFacts host={session.host} entry={current} media onDark /> : null}
       <PreviewActions
         onDark={onDark}
+        bytesBlocked={hostOffline && !cachedPreviewUri(session.host.id, current)}
         bottomInset={insets.bottom}
         onShare={() => void external.share(current)}
         onSave={can(caps, 'download') ? () => void save() : undefined}

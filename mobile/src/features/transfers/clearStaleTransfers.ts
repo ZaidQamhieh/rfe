@@ -1,4 +1,5 @@
 import type { transfers } from '../../core/native';
+import { removeEach } from './forgetTransfers';
 import { staleAuthFailures } from './transferLogic';
 
 /**
@@ -7,7 +8,6 @@ import { staleAuthFailures } from './transferLogic';
  */
 export async function clearStaleTransfers(hostId: string, api: Pick<typeof transfers, 'list' | 'remove'>): Promise<void> {
   const stale = staleAuthFailures(await api.list(), hostId);
-  const results = await Promise.allSettled(stale.map((r) => api.remove(r.id)));
-  const failed = results.find((x): x is PromiseRejectedResult => x.status === 'rejected');
+  const failed = await removeEach(stale, api);
   if (failed) throw failed.reason;
 }

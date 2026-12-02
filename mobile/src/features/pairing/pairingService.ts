@@ -20,7 +20,7 @@ import {
   MissingCertPin,
   normalizeFingerprint,
 } from "../../core/api/pin";
-import type { Host } from "../../core/models/host";
+import { sameHostAddress, type Host } from "../../core/models/host";
 import type { DeviceIdentity } from "../../core/security/deviceIdentity";
 import { sleep as defaultSleep } from "../../core/sleep";
 import { ignoreError } from "../../core/log";
@@ -29,29 +29,31 @@ import { hexToBytes, matchCode } from "./matchCode";
 
 /** A few dropped or busy polls in a row are retried; this many in a row fail the pairing. */
 const MAX_TRANSIENT_POLL_ERRORS = 5;
-/** Delay between approval polls when the caller does not set one. */
+/** Default delay between approval polls. */
 const DEFAULT_POLL_MS = 2000;
-/** Device label sent with a pairing request when the caller sets none. */
+/** Default device label sent with a pairing request. */
 const DEFAULT_DEVICE_LABEL = "Mobile App";
 
 export type PairingDeps = {
   transport: Transport;
   identity: DeviceIdentity;
   store: HostStore;
-  /** Android ID; lets a re-pair of the same phone reuse its device row. */
+  /** Returns the Android ID of this phone, or null. */
   deviceId: () => Promise<string | null>;
   deviceLabel?: string;
-  /** TLS handshake only: the leaf SHA-256 the host at `https://<address>` presents. Never sends a request. */
+  /** Performs only a TLS handshake and returns the SHA-256 of the leaf certificate the host at `https://<address>` presents. */
   probe: (url: string) => Promise<string>;
   randomBytes: (n: number) => Uint8Array;
-  /** Called with the computer's id after a pairing is saved, to forget its transfer rows that failed because the phone was refused. */
+  /** Clears the stale transfer rows of the computer with the given id. */
   clearStaleTransfers?: (hostId: string) => Promise<void>;
+  /** Makes the computer with the given id the one the app shows after pairing. */
+  selectHost?: (hostId: string) => Promise<void>;
 };
 
 export type PairingTarget = { address: string; fingerprint: string };
 
 /** Fields of the pairing QR: `{"address","certFingerprint","pairingCode"}`. */
-export type PairingQr = { address: string; certFingerprint: string; pairingCode: string };
+export type PairingQr = { address: string; certFingerprint: string; pairingCode: string; username?: string };
 
 export type QrParseError = 'invalidQrFormat' | 'qrMissingFields' | 'qrInvalidFingerprint';
 
@@ -69,19 +71,15 @@ export function parsePairingQr(raw: string): { ok: true; qr: PairingQr } | { ok:
   }
   const fp = normalizeFingerprint(j.certFingerprint);
   if (fp === null) return { ok: false, error: 'qrInvalidFingerprint' };
-  return { ok: true, qr: { address: j.address, certFingerprint: fp, pairingCode: j.pairingCode } };
+  const username = typeof j.username === "string" && j.username.trim() ? j.username.trim() : undefined;
+  return { ok: true, qr: { address: j.address, certFingerprint: fp, pairingCode: j.pairingCode, username } };
 }
 
-/**
- * What the device key signs (agent: security.DeviceProofMessageV2): the certificate this phone pinned plus the
- * agent's nonce. A relay that passes another agent's nonce to this phone gets a signature that names the wrong
- * certificate, so it cannot replay it at the real agent.
- */
+/** Builds the message the device key signs from a certificate fingerprint and a nonce. */
 export const proofMessage = (fingerprintHex: string, nonce: string) => `rfe-device-proof-v2\n${fingerprintHex.toLowerCase()}\n${nonce}`;
 
 async function proof(client: AgentClient, identity: DeviceIdentity, fingerprintHex: string) {
-  // The challenge goes through the pinned client too: a wrong host is rejected
-  // before anything (even a nonce request) is exchanged.
+  // Requests the challenge through the pinned client, which rejects a wrong host.
   const nonce = await client.challenge();
   return {
     devicePublicKey: await identity.publicKeyBase64(),
@@ -90,15 +88,11 @@ async function proof(client: AgentClient, identity: DeviceIdentity, fingerprintH
   };
 }
 
-const sameAddress = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
 /**
- * Before a password is sent to [target]: refuses a host already saved at this address under a different
- * certificate (the pin is never silently replaced), and reports whether the certificate is one this phone already
- * trusts. A first contact is not known; the caller shows its fingerprint for confirmation.
+ * Throws when a saved computer at this address has a different certificate; otherwise returns 'known' if one is saved at this address, else 'new'.
  */
 export async function checkKnownPin(deps: PairingDeps, target: PairingTarget): Promise<'known' | 'new'> {
-  const same = (await deps.store.listHosts()).filter((h) => sameAddress(h.address, target.address));
+  const same = (await deps.store.listHosts()).filter((h) => sameHostAddress(h.address, target.address));
   if (same.some((h) => normalizeFingerprint(h.certFingerprint) !== target.fingerprint)) throw new CertPinMismatch();
   return same.length > 0 ? 'known' : 'new';
 }
@@ -111,11 +105,7 @@ async function commit(deps: PairingDeps, target: PairingTarget, resp: PairRespon
   const pin = normalizeFingerprint(target.fingerprint);
   if (pin === null) throw new MissingCertPin();
   if (!resp.deviceToken || !resp.deviceId) throw incompleteResponse();
-  // The same computer (same pinned certificate) paired again keeps its saved entry, so its name, favorites, kept
-  // folders and backups stay; only the address, pin and token are refreshed. The computer may hand out a new device id
-  // (it was removed there, or the phone's id changed), and that must not add a second copy of the same machine.
-  // Found by the pinned certificate (the record's mirror, else the pin in the secure store, so a record saved before the
-  // mirror existed still matches), or failing that by the device id the computer hands out: that is the same entry.
+  // Reuses the saved entry that matches this certificate or device id, keeping its name and other saved settings; only address, pin and token are updated.
   const saved = await deps.store.listHosts();
   let known = saved.find((h) => normalizeFingerprint(h.certFingerprint) === pin);
   for (const h of known ? [] : saved) {
@@ -134,11 +124,31 @@ async function commit(deps: PairingDeps, target: PairingTarget, resp: PairRespon
     tailscaleAddress: resp.tailscaleAddress ?? known?.tailscaleAddress,
   };
   await deps.store.commitPairing(host, { token: resp.deviceToken, fingerprint: pin });
-  // The committed entry is listed last, so it is the copy a merge keeps. A failed merge is retried at the next app
-  // start and must never fail a pairing that already succeeded.
+  // Merges duplicate entries after the commit; a failure is ignored.
   await deps.store.mergeDuplicates().catch(ignoreError('merge duplicate computers after pairing'));
   await deps.clearStaleTransfers?.(host.id).catch(ignoreError('clear stale transfers after pairing'));
+  await deps.selectHost?.(host.id).catch(ignoreError('select the newly paired computer'));
   return host;
+}
+
+/** Thrown when the computer has both account options off. */
+export class AccountsOffError extends Error {}
+
+/** Throws AccountsOffError when the computer reports its account options are off. */
+async function assertAccountsOn(client: AgentClient): Promise<void> {
+  if (!(await client.health()).accountsOn) throw new AccountsOffError('accounts are off');
+}
+
+/** Returns whether the computer's account options are on, or null when that cannot be read. */
+export async function probeAccountsOn(deps: PairingDeps, address: string): Promise<boolean | null> {
+  try {
+    const target = await probeTarget(deps, address);
+    return (await pinnedClient(deps, target).health()).accountsOn;
+  } catch (e) {
+    // A certificate mismatch or missing pin is the caller's to show; any other failure reads as unknown.
+    if (e instanceof CertPinMismatch || e instanceof MissingCertPin) throw e;
+    return null;
+  }
 }
 
 function pinnedClient(deps: PairingDeps, target: PairingTarget): AgentClient {
@@ -169,6 +179,7 @@ export async function loginWithAccount(
 ): Promise<Host> {
   await checkKnownPin(deps, target);
   const client = pinnedClient(deps, target);
+  await assertAccountsOn(client);
   const p = await proof(client, deps.identity, target.fingerprint);
   const resp = await client.login({
     username: creds.username.trim(),
@@ -191,6 +202,7 @@ export async function loginWithAccountServer(
   deps: PairingDeps,
   target: PairingTarget,
   accountClient: AgentClient,
+  accountHostId?: string,
 ): Promise<Host> {
   await checkKnownPin(deps, target);
   const pin = normalizeFingerprint(target.fingerprint);
@@ -208,7 +220,14 @@ export async function loginWithAccountServer(
     ...p,
     deviceId: await deviceIdFor(deps),
   });
-  return commit(deps, target, resp);
+  const host = await commit(deps, target, resp);
+  if (accountHostId === undefined) return host;
+  // Records the account server that signed this sign-in.
+  const saved = await deps.store.patchHost(host.id, { signedInVia: accountHostId }).catch((e) => {
+    ignoreError('account sign-in: record the account')(e);
+    return false;
+  });
+  return saved ? { ...host, signedInVia: accountHostId } : host;
 }
 
 export async function registerAccount(
@@ -218,6 +237,7 @@ export async function registerAccount(
 ): Promise<Host> {
   await checkKnownPin(deps, target);
   const client = pinnedClient(deps, target);
+  await assertAccountsOn(client);
   const p = await proof(client, deps.identity, target.fingerprint);
   const resp = await client.register({
     pairingCode: a.pairingCode.trim(),
@@ -249,8 +269,7 @@ export class PairExpired extends Error {
 export type PairRequestHandle = { target: PairingTarget; requestId: string; clientNonce: string; matchCode: string; expiresInSeconds: number };
 
 /**
- * Learns the certificate the host at [address] presents (first contact, trust on first use) so the user never has to
- * see or type a fingerprint; every later request is pinned to it.
+ * Returns the address and the certificate fingerprint the host at [address] presents.
  */
 export async function probeTarget(deps: PairingDeps, address: string): Promise<PairingTarget> {
   const authority = address.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
@@ -265,36 +284,31 @@ const mapMissingRoute = (e: unknown): never => {
   throw isMissingRoute(e) ? unsupportedByAgent("pairRequest") : e;
 };
 
-/** Older agents have /pair/request but take the nonce up front: they answer the commit-reveal request with 400. */
+// An older agent answers a pair request it cannot parse with 400 BAD_REQUEST; report it as lacking pairing.
 const mapOlderPairProtocol = (e: unknown): never => {
-  if (
-    e instanceof AgentApiError &&
-    e.statusCode === 400 &&
-    e.code === "BAD_REQUEST"
-  )
+  if (e instanceof AgentApiError && e.statusCode === 400 && e.code === "BAD_REQUEST")
     throw unsupportedByAgent("pairRequest");
   return mapMissingRoute(e);
 };
 
 /**
- * Asks the computer at [address] to approve this phone; nothing is typed. The certificate the host presents is
- * pinned on first contact (the user never sees or enters it); the match code the computer shows is derived from that
- * pin, so a machine relaying the connection produces a code that differs from the one on the computer's screen.
+ * Asks the computer at [address] to approve this phone and returns the request with the match code derived from the host's pinned certificate.
  */
 export async function requestPairing(
   deps: PairingDeps,
   address: string,
   knownHealth?: Health | null,
 ): Promise<PairRequestHandle> {
-  // Health needs a token, so a first pairing usually has none: then the route itself answers, and 404/405 maps below.
+  // Health needs a token, so a first pairing usually has none; the route answers instead.
   if (!hasFeature(knownHealth, "pairRequest"))
     throw unsupportedByAgent("pairRequest");
   const target = await probeTarget(deps, address);
+  // A saved computer at this address with another certificate is refused, as with a code or an account, never saved as a second copy.
+  await checkKnownPin(deps, target);
   const fp = target.fingerprint;
   const client = pinnedClient(deps, target);
   const p = await proof(client, deps.identity, fp);
-  // Commit to the nonce first and reveal it only once the agent has chosen the request id. A relay that
-  // could see the nonce before the id exists could grind an id that makes both match codes agree.
+  // Commits to the nonce, then reveals it once the request id is known.
   const clientNonce = hex(deps.randomBytes(16));
   const deviceId = await deviceIdFor(deps);
   const r = await client
@@ -316,7 +330,7 @@ export async function requestPairing(
   };
 }
 
-/** Polls until the owner answers; resolves with the paired host. Aborting stops polling (the request lapses on the computer). */
+/** Polls until the owner answers; resolves with the paired host. Aborting stops polling. */
 export async function awaitPairing(
   deps: PairingDeps,
   h: PairRequestHandle,
@@ -330,8 +344,7 @@ export async function awaitPairing(
   while (!o.signal?.aborted) {
     if (now() > deadline) throw new PairExpired();
     let s: Awaited<ReturnType<AgentClient['pairRequestStatus']>> | undefined;
-    // Only the status request is retried; saving the approved host below is outside this try, so a failure to save
-    // is a real failure and is never mistaken for a dropped poll.
+    // Retries only the status request; a failure to save the approved host is not retried.
     try {
       s = await client.pairRequestStatus(h.requestId, h.clientNonce);
       transient = 0;
@@ -343,7 +356,7 @@ export async function awaitPairing(
       if (++transient >= MAX_TRANSIENT_POLL_ERRORS) throw e;
     }
     if (s) {
-      // Cancelled while this request was in flight: do not save the host and token the person just backed out of.
+      // Stops without saving when cancelled while the request was in flight.
       if (o.signal?.aborted) throw abortError();
       if (s.status === 'approved') return commit(deps, h.target, s.response);
       if (s.status === 'rejected') throw new PairRejected();

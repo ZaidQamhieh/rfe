@@ -11,7 +11,7 @@ import { Brand, FontFamily, Radii, Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
 import { clientForHost } from '../../../services';
 import { humanizeError } from '../../../core/humanizeError';
-import { PAGER_CHIP_CLEARANCE } from '../previewFile';
+import { PAGER_CHIP_CLEARANCE } from '../pagerChip';
 import { PreviewError, PreviewLoading } from '../PreviewChrome';
 
 /** Port of ArchivePreviewScreen: the agent lists the archive; tapping a folder filters to its prefix. */

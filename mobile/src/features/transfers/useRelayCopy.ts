@@ -1,9 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { ignoreError } from '../../core/log';
-import { transfers } from '../../core/native';
 import { useTransfers } from '../hosts/useTransfers';
-import { finishRelay, loadRelayJobs, updateRelayJobs } from './relayCopy';
+import { finishRelay, readRelayState, updateRelayJobs } from './relayCopy';
 import { planRelay } from './relayPlan';
 
 const TICK_MS = 4000;
@@ -13,23 +12,21 @@ export function useRelayCopy(): void {
   // A change in the transfers is only the cue to look again; the plan reads the list itself (see below).
   const items = useTransfers();
   const busy = useRef(false);
-  useEffect(() => {
+  const tick = useCallback(() => {
     const run = async () => {
       if (busy.current) return;
       busy.current = true;
       try {
-        const jobs = await loadRelayJobs();
+        const { jobs, records } = await readRelayState();
         if (jobs.length === 0) return;
-        // Read after the jobs: a job is saved only once its download is queued, so a listing taken now has it. A copy
-        // of the list taken earlier (the hook's own) can miss a download queued since and would get its job dropped.
-        const records = await transfers.list();
         const step = planRelay(jobs, records);
         const done = new Set(step.drop);
         for (const s of step.start) {
           try {
             await finishRelay(s.job, s.localPath);
             done.add(s.job.downloadId);
-          } catch {
+          } catch (e) {
+            ignoreError('relay copy: finish')(e);
             // Keep the job: the next tick tries again.
           }
         }
@@ -38,9 +35,15 @@ export function useRelayCopy(): void {
         busy.current = false;
       }
     };
-    const tick = () => void run().catch(ignoreError('relay copy: tick'));
+    void run().catch(ignoreError('relay copy: tick'));
+  }, []);
+  // The interval is set once; a change in the transfers runs one tick now and does not restart it.
+  useEffect(() => {
     tick();
     const timer = setInterval(tick, TICK_MS);
     return () => clearInterval(timer);
-  }, [items]);
+  }, [tick]);
+  useEffect(() => {
+    if (items !== null) tick();
+  }, [items, tick]);
 }

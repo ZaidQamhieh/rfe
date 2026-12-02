@@ -4,7 +4,7 @@ use crate::agent_client::{
     capture_fingerprint, match_code, new_client_nonce, normalize_fingerprint, AgentClient,
     AgentError, Device, LoginOk, PairPoll, STATUS_UNAUTHORIZED,
 };
-use crate::applog::{self, Level};
+use crate::applog::{self, logged, Level};
 use crate::fsutil::write_private;
 use crate::identity::Identity;
 use serde::{Deserialize, Serialize};
@@ -275,16 +275,6 @@ pub fn diagnostics(dir: &Path) -> String {
          before you post it in public.\n",
     );
     out
-}
-
-/// Logs the outcome of one flow: `what` succeeded, or failed with the error text (which never
-/// holds a credential).
-fn logged<T>(what: &str, r: Result<T, AgentError>) -> Result<T, AgentError> {
-    match &r {
-        Ok(_) => applog::info(&format!("{what}: ok")),
-        Err(e) => applog::error(&format!("{what} failed: {e}")),
-    }
-    r
 }
 
 /// Loads the saved state and the token from the keystore. A token left in `state.json` by an

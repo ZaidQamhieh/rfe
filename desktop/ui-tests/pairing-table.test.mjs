@@ -46,16 +46,16 @@ const REQS = [
 /** Puts `reqs` in the inbox and draws the Devices page. */
 const show = (A, reqs) => { A.X.inbox = reqs.map((q) => ({ ...q })); A.pageDevices(); };
 
-test("one table row per waiting request, with Device, Number and Time left", async () => {
+test("one table row per waiting request, with Device and Time left", async () => {
   const { d, A, errs } = await open();
   show(A, REQS);
   const tables = d.querySelectorAll("#stage table.prt");
   assert.equal(tables.length, 1, "one table for all requests");
-  assert.deepEqual([...tables[0].querySelectorAll("thead th")].slice(0, 3).map(text), ["Device", "Number", "Time left"]);
+  assert.deepEqual([...tables[0].querySelectorAll("thead th")].slice(0, 2).map(text), ["Device", "Time left"]);
   const rows = tables[0].querySelectorAll("tbody tr");
   assert.equal(rows.length, 2);
-  assert.match(text(rows[0]), /Pixel 9/); assert.match(text(rows[0]), /4829 1307/); assert.match(text(rows[0]), /1:42/);
-  assert.match(text(rows[1]), /sam-thinkpad/); assert.match(text(rows[1]), /0316 8842/); assert.match(text(rows[1]), /1:09/);
+  assert.match(text(rows[0]), /Pixel 9/); assert.match(text(rows[0]), /1:42/);
+  assert.match(text(rows[1]), /sam-thinkpad/); assert.match(text(rows[1]), /1:09/);
   assert.match(text(rows[1]), /Replace work-laptop/);
   assert.equal(d.querySelectorAll("#stage .fxc.warn").length, 0, "the old big cards are gone");
   assert.deepEqual(errs, []);
@@ -93,6 +93,27 @@ test("Allow… and Refuse call the existing approve and deny actions for their o
   rows[0].querySelector('[data-fx="dev.deny|0"]').click();
   await sleep(50);
   assert.match(text(d.querySelector(".dlg")), /Refuse Pixel 9\?/);
+});
+
+test("Allow… accepts only the code typed from the asking device, which the PC does not show", async () => {
+  const { d, A } = await open();
+  const E = A.E;
+  show(A, REQS);
+  assert.doesNotMatch(text(d.querySelector("#stage")), /4829 ?1307/);
+  const calls = [];
+  const call0 = E.call; E.call = (name, args) => { if (name === "answer_pair_request") calls.push(args); return call0.call(E, name, args); };
+  d.querySelector('#stage [data-fx="dev.approve|0"]').click();
+  await sleep(50);
+  const dlg = d.querySelector(".dlg"), input = dlg.querySelector("#pairin");
+  assert.doesNotMatch(text(dlg), /4829 ?1307/);
+  const accept = [...dlg.querySelectorAll("button")].find((b) => /Accept/.test(b.textContent));
+  input.value = "4829"; accept.click();
+  await sleep(50);
+  assert.equal(calls.length, 0, "a short code is not sent");
+  assert.match(text(dlg), /The code is 8 digits/);
+  input.value = "4829 1307"; accept.click();
+  await sleep(50);
+  assert.deepEqual(calls.map((c) => [c.id, c.approve, c.code]), [["r1", true, "48291307"]]);
 });
 
 test("the address is not shown by default; it sits in a closed Technical details fold", async () => {

@@ -1,6 +1,8 @@
 import type { Entry } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
 import { isUserCancel } from '../../core/userCancel';
+import { isOffline } from '../../core/reachability';
+import { humanizeError } from '../../core/humanizeError';
 import { useToast } from '../../design/components';
 import { t } from '../../i18n';
 import { openEntryWith, shareEntry } from './externalFiles';
@@ -14,7 +16,8 @@ export function useExternalActions(host: Host) {
       if (!(await action(host, entry))) toast.error(failed);
     } catch (e) {
       // A hand-off the person cancelled is not a failure to report.
-      if (!isUserCancel(e)) toast.error(failed);
+      // Offline, say so instead of only "could not".
+      if (!isUserCancel(e)) toast.error(isOffline(host.id) ? humanizeError(e) : failed);
     }
   };
   return {

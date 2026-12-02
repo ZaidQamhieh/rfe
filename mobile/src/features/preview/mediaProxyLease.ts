@@ -27,7 +27,11 @@ export function leaseMediaProxy(
   let startCalled = false;
   let startSettled = false;
   const stop = () => {
+    // A failed stop is only logged: the lease is already released and has no way to retry it.
     void proxy.stop(id).catch(ignoreError('media proxy stop'));
+  };
+  const maybeStop = () => {
+    if (released && startSettled && startCalled) stop();
   };
   const uri = getSpec().then((spec) => {
     if (released) throw new Error('media proxy released');
@@ -36,7 +40,7 @@ export function leaseMediaProxy(
   });
   const settled = () => {
     startSettled = true;
-    if (released && startCalled) stop();
+    maybeStop();
   };
   uri.then(settled, settled);
   return {
@@ -45,7 +49,7 @@ export function leaseMediaProxy(
       if (released) return;
       released = true;
       // Once `start` has returned (or failed) nothing else will stop it; before that, `settled` does.
-      if (startSettled && startCalled) stop();
+      maybeStop();
     },
   };
 }

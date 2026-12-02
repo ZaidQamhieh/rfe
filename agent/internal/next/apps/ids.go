@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -106,7 +105,10 @@ type runFunc func(ctx context.Context, name string, args ...string) error
 // execRun is the production runFunc.
 func execRun(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
+	// Not io.Discard: that makes Go copy the output through a pipe and wait for every holder of it, so a
+	// launcher that leaves the app running would block here until the app exits or the timeout kills it.
+	// A nil Stdout/Stderr is the null device, which has nothing to wait for.
+	cmd.Stdout = nil
+	cmd.Stderr = nil
 	return cmd.Run()
 }

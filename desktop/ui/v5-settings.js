@@ -1,12 +1,11 @@
 /* RFE v5 - the Settings page and the Tools pages (Favorites & offline, Storage, Trash, Share links, Backup & sync, Apps),
    drawn in the v5 mockup's markup over the existing logic.
-   Settings: the old page (pages.js pageSettings plus every group the later files add through A.settingsExtra) is still
+   Settings: the old page (pages.js pageSettings plus every group and row the later files register through A.settingsGroup and A.settingsRow) is still
    built first, so each setting, switch and button keeps its handler; this file then re-lays that same page out like the
    mockup (section list at the left, one section of rows at the right). Nothing is invented: a row exists only if the old
    page has it.
    Tools: each tool is drawn from the same data the old tools use (A.X: favorites, offline copies, Trash, share links,
-   sync rules, the computers' storage and apps) and every button keeps its old data-fx action (fpages.js, features.js).
-   It is used only while the window wears the v5 wrapper (class "d5" on #app); otherwise the old pages stay. */
+   sync rules, the computers' storage and apps) and every button keeps its old data-fx action (fpages.js, features.js). */
 rfeModule('v5-settings', ['fx6'], function () {
   'use strict';
   const A = window.A, E = A.E, U = A.U, S = A.S, $ = A.$, esc = A.esc, ic = A.ic, st = A.state, X = A.X, H = A.fxHandlers, F = A.fx;
@@ -15,7 +14,6 @@ rfeModule('v5-settings', ['fx6'], function () {
   const scopeToHost = A.U.scopeToHost;
   const T = (A.v5Settings = {});
 
-  T.on = A.v5on; /* true while the v5 wrapper is on the window (v5-shell.js) */
   const stage = () => $('#stage');
   const host = (id) => A.hostName(id);
   /* A mockup page header (title, small line, buttons at the right). */
@@ -60,7 +58,7 @@ rfeModule('v5-settings', ['fx6'], function () {
 
   /* ================= Tools ================= */
 
-  /* The tool tabs: the six built-in ones with their counts, then any a later file added through A.toolTabs. */
+  /* The tool tabs: the six built-in ones with their counts, then any added at runtime through A.toolTabs. */
   const tabs = () => [['fav', 'star', 'Favorites & offline'], ['store', 'pie', 'Storage'], ['trash', 'trash', 'Trash', scopeToHost(X.trash, (r) => r.host, toolScope().sel, toolScope().all).length], ['share', 'link', 'Share links', scopeToHost(X.shares, (s) => s.host, toolScope().sel, toolScope().all).filter((s) => s.exp > E.now()).length], ['sync', 'refresh', 'Backup & sync'], ['apps', 'grid', 'Apps']].concat((A.toolTabs || []).map((f) => f()));
 
   /* Favorites, recent files and the files kept offline. */
@@ -101,7 +99,7 @@ rfeModule('v5-settings', ['fx6'], function () {
       '<div class="k-g2">' + sec('Largest files', btn(X.bigBusy ? 'Scanning…' : 'Scan again', { i: 'refresh', k: 'sm ghost', fx: 'big.scan', dis: X.bigBusy }), bigBody) + sec('Duplicates', btn(X.dupeBusy ? 'Scanning…' : dup ? 'Scan again' : 'Find duplicates', { k: 'sm ghost', fx: 'dup.scan', dis: X.dupeBusy }), dupBody) + '</div>';
   }
 
-  /* The title of the old "Delete old items" question (features.js): the Trash banner below shows it, and the dialog hook further down matches it by this title. */
+  /* The title of the "Delete old items" question. The Trash banner shows it, and its dialog is matched by this title. */
   /* Deleted items from every connected computer, with the selection the Restore / Delete forever buttons act on. */
   function toolTrash() {
     const sc = toolScope();
@@ -135,10 +133,10 @@ rfeModule('v5-settings', ['fx6'], function () {
     const s = X.shares[+i], u = s && urls[s.host + '~' + s.hash];
     if (u) A.copy(u, 'Link copied'); else A.snack('This link can’t be shown again. Make a new one to copy it.', { error: true });
   };
-  /* The banner of Trash: the existing "Delete old items" question (features.js), shown here instead of as a dialog while this page style is on. */
+  /* The banner of Trash: the "Delete old items" question, shown here instead of as a dialog. */
   const ask0 = A.askOldTrash;
   A.askOldTrash = function (o) {
-    if (T.on() && o && Array.isArray(o.actions)) { X.v5TrashOld = o; return null; }
+    if (o && Array.isArray(o.actions)) { X.v5TrashOld = o; return null; }
     return ask0.apply(this, arguments);
   };
   /* Delete them runs the dialog's own delete button; Keep them just closes the banner (the question is not asked again for the same items). */
@@ -181,14 +179,16 @@ rfeModule('v5-settings', ['fx6'], function () {
   };
   /* The programs a connected computer lets this login start; a whole card launches. */
   function toolApps() {
-    const on = online(); if (!on.length) return noServer('toolbox', 'No apps to show', 'A connected computer lists the apps it lets you start.');
-    if (!X.appHost) X.appHost = toolScope().sel;
-    const s = pick('appHost'), a = X.apps[s.id] || {}, seg = hostSeg(s.id, 'app.host');
+    const on = online(), local = !on.length && A.localPC && A.localPC.srv();
+    if (!on.length && !local) return noServer('toolbox', 'No apps to show', 'A connected computer lists the apps it lets you start.');
+    if (local) { X.appHost = local.id; X.apEdit = true; } else if (!X.appHost) X.appHost = toolScope().sel;
+    const s = local || pick('appHost'), a = X.apps[s.id] || {}, seg = local ? '' : hostSeg(s.id, 'app.host');
     if (a.err) return '<div class="k-fbar">' + seg + '</div>' + empty('warning', 'Could not list apps', a.err);
     if (!a.cat) return '<div class="k-fbar">' + seg + '</div>' + empty('hourglass_not_done', 'Loading…','Asking ' + s.name + ' for its apps.');
     const cat = a.cat, q = (X.appQ || '').toLowerCase(), apps = cat.apps.filter((x) => !q || (x.name + ' ' + (x.category || '')).toLowerCase().includes(q));
     const cards = apps.slice(0, 60).map((x) => { const ok = x.launchable && cat.launchAllowed, busy = X.busyApp === s.id + x.id; return '<button type="button" class="k-app' + (ok ? '' : ' dim') + '"' + (ok ? ' data-fx="app.run|' + esc(x.id) + '" data-tip="Open ' + esc(x.name) + ' on ' + esc(s.name) + '’s screen"' : ' disabled') + (busy ? ' data-busy="1"' : '') + '><span class="k-appic">' + em(appEm(x), 24) + '</span><div><b>' + esc(x.name) + '</b><small>' + esc(x.description || '') + '</small><small class="mut">' + esc(x.category || 'App') + '</small></div>' + (ok ? '<span class="k-go">' + ic('play', { size: 14 }) + (busy ? 'Starting…' : 'Launch') + '</span>' : '<small class="mut">Cannot be launched</small>') + '</button>'; }).join('');
-    return '<div class="k-fbar">' + seg + '<span class="sp"></span><label class="k-in sm">' + ic('filter', { size: 14 }) + '<input id="appq" placeholder="Filter apps" aria-label="Filter apps" value="' + esc(X.appQ || '') + '" spellcheck="false"></label></div>' +
+    if (X.apEdit) return toolAppsEdit(s, cat);
+    return '<div class="k-fbar">' + seg + '<span class="sp"></span><label class="k-in sm">' + ic('filter', { size: 14 }) + '<input id="appq" placeholder="Filter apps" aria-label="Filter apps" value="' + esc(X.appQ || '') + '" spellcheck="false"></label>' + '</div>' +
       (cards ? '<div class="k-apps">' + cards + '</div>' : empty('toolbox', q ? 'No app matches' : 'No apps to show', q ? 'Try another word in the filter.' : 'This computer lists no apps to start.')) + (apps.length > 60 ? '<p class="v5sub">+ ' + (apps.length - 60) + ' more. Type in the filter to narrow the list.</p>' : '') +
       note('Apps open on ' + s.name + '’s own screen.' + (cat.launchAllowed ? '' : ' This sign-in may see the list but not start apps there.'));
   }
@@ -196,6 +196,39 @@ rfeModule('v5-settings', ['fx6'], function () {
   /* The computer buttons and Show all of the Tools pages. Choosing a computer or flipping Show all clears the Trash selection so Restore never acts on rows that are hidden. */
   H['tool.host'] = (id) => { X.toolHost = id; X.toolAll = false; X.appHost = id; X.trashSel.clear(); A.pageTools(); };
   H['tool.all'] = () => { X.toolAll = !X.toolAll; X.trashSel.clear(); A.pageTools(); };
+  /* The app allowlist page (Tools > Apps > Allowed apps): the PC's owner chooses which apps other devices (phones, other PCs) may see, run and stop.
+     Only this app, on the PC itself, can save it; the agent refuses anyone else. The draft lives in X.apPol until Save. */
+  const apIds = (p) => Array.from(p.set).sort().join(',');
+  const apDirty = (p) => p.restricted !== p.base.restricted || apIds(p) !== p.base.ids;
+  const apLoad = async (s) => { const pol = await E.call('get_apps_policy', { host: s.id }); X.apPol = { host: s.id, restricted: !!pol.restricted, set: new Set(pol.allowed || []), base: { restricted: !!pol.restricted, ids: (pol.allowed || []).slice().sort().join(',') } }; };
+  function toolAppsEdit(s, cat) {
+    const p = X.apPol && X.apPol.host === s.id ? X.apPol : null;
+    if (!p) { if (!X.apLoading) { X.apLoading = true; apLoad(s).then(() => { X.apLoading = false; A.pageTools(); }, (e) => { X.apLoading = false; X.apEdit = false; A.snack(e.message || String(e), { error: true }); A.pageTools(); }); } return empty('hourglass_not_done', 'Loading…', 'Asking ' + s.name + ' which apps are allowed.'); }
+    const q = (X.appQ || '').toLowerCase(), all = cat.apps, list = all.filter((x) => !q || (x.name + ' ' + (x.category || '')).toLowerCase().includes(q)), n = all.filter((x) => p.set.has(x.id)).length;
+    const cards = list.map((x) => { const ok = !p.restricted || p.set.has(x.id), on = p.restricted && p.set.has(x.id);
+      return '<button type="button" class="ap-c' + (p.restricted ? (on ? ' ok' : '') : ' all') + '"' + (p.restricted ? ' data-fx="app.pick|' + esc(x.id) + '" aria-pressed="' + on + '"' : ' disabled') + '><span class="k-appic">' + em(appEm(x), 24) + '</span><b>' + esc(x.name) + '</b><small>' + esc(x.description || '') + '</small><small class="mut">' + (x.launchable ? esc(x.category || 'App') : 'Cannot be started anyway') + '</small><span class="ap-tk">' + (ok ? ic('check', { size: 12 }) : '') + '</span></button>'; }).join('');
+    const count = p.restricted ? (n ? n + ' of ' + all.length + ' allowed' : 'Nothing allowed: devices see no apps') : 'All ' + all.length + ' allowed';
+    return '<div class="k-fbar"><label class="ap-tg" data-fx="app.limit"><span>' + (p.restricted ? 'Devices can run only the apps ticked below' : 'Devices can run every app') + '</span><span class="k-sw' + (p.restricted ? ' on' : '') + '" role="switch" aria-checked="' + p.restricted + '" tabindex="0"></span></label></div>' +
+      '<div class="k-fbar ap-tb"><label class="k-in sm">' + ic('filter', { size: 14 }) + '<input id="appq" placeholder="Search apps" aria-label="Search apps" value="' + esc(X.appQ || '') + '" spellcheck="false"></label><span class="sp"></span><small class="' + (p.restricted && !n ? 'ap-zero' : 'mut') + '">' + count + '</small>' + btn('Allow all', { k: 'sm ghost', fx: 'app.all', dis: !p.restricted }) + btn('Allow none', { k: 'sm ghost', fx: 'app.none', dis: !p.restricted }) + '</div>' +
+      (cards ? '<div class="ap-cards wide">' + cards + '</div>' : empty('filter', q ? 'No app matches “' + q + '”' : 'No apps found', q ? 'Try another word.' : s.name + ' lists no apps.')) +
+      '<div class="ap-save"><span>' + ic('info', { size: 14 }) + ' ' + (apDirty(p) ? 'Changes not saved yet. ' : '') + 'Only this window, on this computer, can change the list. Other devices cannot.</span><span class="sp"></span>' + btn('Discard', { k: 'ghost', fx: 'app.discard', dis: !apDirty(p) }) + btn('Save', { k: 'pri', fx: 'app.save', dis: !apDirty(p) }) + '</div>';
+  }
+  H['app.edit'] = () => { X.apEdit = true; X.appQ = ''; X.apPol = null; A.pageTools(); };
+  H['app.open'] = () => { X.apEdit = false; X.appQ = ''; A.pageTools(); };
+  H['app.limit'] = () => { if (!X.apPol) return; X.apPol.restricted = !X.apPol.restricted; A.pageTools(); };
+  H['app.pick'] = (id) => { const p = X.apPol; if (!p || !p.restricted) return; if (p.set.has(id)) p.set.delete(id); else p.set.add(id); A.pageTools(); };
+  const apCat = () => { const s = E.server(X.appHost); return s && (X.apps[s.id] || {}).cat; };
+  H['app.all'] = () => { const p = X.apPol, c = apCat(); if (!p || !c) return; c.apps.forEach((x) => p.set.add(x.id)); A.pageTools(); };
+  H['app.none'] = () => { const p = X.apPol, c = apCat(); if (!p || !c) return; c.apps.forEach((x) => p.set.delete(x.id)); A.pageTools(); };
+  H['app.discard'] = () => { const p = X.apPol; if (!p) return; p.restricted = p.base.restricted; p.set = new Set(p.base.ids ? p.base.ids.split(',') : []); A.pageTools(); };
+  H['app.save'] = () => {
+    const p = X.apPol, s = E.server(X.appHost); if (!p || !s || X.apSaving) return; X.apSaving = true;
+    E.call('set_apps_policy', { host: s.id, restricted: p.restricted, allowed: Array.from(p.set) }).then(() => {
+      p.base = { restricted: p.restricted, ids: apIds(p) }; X.apSaving = false;
+      A.snack(p.restricted ? 'Other devices can now use ' + Array.from(p.set).length + ' ' + (p.set.size === 1 ? 'app' : 'apps') + ' on ' + s.name : 'Other devices can use every app on ' + s.name); A.pageTools();
+    }, (e) => { X.apSaving = false; A.snack(e.message || String(e), { error: true }); });
+  };
+
   const appHost0 = H['app.host'];
   H['app.host'] = (id) => { X.toolHost = id; appHost0(id); };
 
@@ -206,7 +239,7 @@ rfeModule('v5-settings', ['fx6'], function () {
     const s = stage(), t = X.tool;
     const body = BODIES[t] ? BODIES[t]() : A.toolBodies && A.toolBodies[t] ? A.toolBodies[t]() : toolFav();
     const bar = '<div class="k-ttabs" role="tablist">' + tabs().map((x) => '<button type="button" class="k-chip' + (t === x[0] ? ' on' : '') + '" role="tab" aria-selected="' + (t === x[0]) + '" data-fx="tool.tab|' + x[0] + '">' + ic(x[1], { size: 16 }) + esc(x[2]) + (x[3] ? ' <span class="cnt">' + x[3] + '</span>' : '') + '</button>').join('') + '</div>';
-    const html = '<div class="v5pg">' + head('Tools', 'Favorites, storage, Trash, links, sync and your computers’ apps') + bar + '<div class="k-tbody">' + body + '</div></div>';
+    const html = '<div class="v5pg">' + head('Tools', 'Favorites, storage, Trash, links, sync and your computers’ apps', t === 'apps' && online().length ? (X.apEdit ? btn('Open apps', { i: 'play', fx: 'app.open' }) : btn('Allowed apps', { i: 'shield', fx: 'app.edit', tip: 'Choose which apps other devices may run' })) : '') + bar + '<div class="k-tbody">' + body + '</div></div>';
     s.className = 'stage page';
     if (s._tv === html && s.querySelector('.v5pg')) return;
     const a = document.activeElement; let sel = '';
@@ -215,8 +248,7 @@ rfeModule('v5-settings', ['fx6'], function () {
     s.innerHTML = html; s._tv = html; if (keep) s.scrollTop = keep;
     if (sel) { const n = s.querySelector(sel); if (n && document.activeElement !== n) n.focus({ preventScroll: true }); }
   };
-  const pageTools0 = A.pageTools;
-  A.pageTools = () => { if (T.on()) T.tools(); else pageTools0(); };
+  A.pageTools = () => { T.tools(); };
 
   /* The "more" button of Trash: the two ways to remove for good (each asks first, in its old dialog). */
   H['v5.trashmore'] = (a, b, el) => { const r = el.getBoundingClientRect(); A.menu(r.right - 220 * A.u(), r.bottom + 4, [{ icon: 'x', label: 'Delete forever', danger: true, disabled: !X.trashSel.size, onClick: () => H['trash.purge']() }, '-', { icon: 'trash', label: 'Empty Trash…', danger: true, onClick: () => H['trash.empty']() }]); };
@@ -313,12 +345,12 @@ rfeModule('v5-settings', ['fx6'], function () {
         row.innerHTML = '<div><b>Check for updates</b><small>Asks GitHub’s public list of releases; the app never installs anything</small></div>';
         const right = document.createElement('div'); right.appendChild(upd); row.appendChild(right);
         ver.after(row);
-        /* the update channel sits in the same row (the generic [data-set] handler stores S.channel, as the update dialog's own buttons do) */
+        /* the update channel sits in the same row; its button stores S.channel. */
         const ch = S.channel === 'beta' ? 'beta' : 'stable', seg = document.createElement('span');
         seg.className = 'k-seg'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Update channel'); seg.setAttribute('data-set', 'channel');
         seg.innerHTML = [['stable', 'Stable'], ['beta', 'Beta']].map((o) => '<button type="button" data-v="' + o[0] + '" class="' + (ch === o[0] ? 'on' : '') + '" aria-pressed="' + (ch === o[0]) + '">' + o[1] + '</button>').join('');
         right.insertBefore(seg, upd);
-        /* Check automatically (S.autoUpdate, read by the daily check in fx6.js) and Report a problem (the existing report dialog) */
+        /* Check automatically (S.autoUpdate) and Report a problem (the report dialog). */
         const auto = document.createElement('div'); auto.className = 'k-set';
         auto.innerHTML = '<div><b>Check automatically</b><small>Once a day while the app runs. Nothing is installed without you.</small></div><div><button type="button" class="k-sw' + (S.autoUpdate ? ' on' : '') + '" data-sw="autoUpdate" role="switch" aria-checked="' + !!S.autoUpdate + '" aria-label="Check automatically"></button></div>';
         row.after(auto);
@@ -385,8 +417,7 @@ rfeModule('v5-settings', ['fx6'], function () {
    A computer can take the account-server role (it signs short-lived sign-in assertions with its own key) and can trust one other
    computer's account server. The pin is the owner's decision: the key is looked up without trusting it, its fingerprint (worked out
    from the key by the app core) is shown to be compared with the other computer's screen, and only a ticked comparison enables
-   the trust button. A session that an account server vouched for may not change the pin; the agent says 403 and the app core words it. */
-  const AS_MSG = (e) => (e && e.message) || String(e);
+   the trust button. A session that an account server vouched for may not change the pin; the agent says 403 and the app core words it. */  const AS_MSG = (e) => (e && e.message) || String(e);
   const asAlert = (m) => (m ? '<p class="v5err" role="alert">' + esc(m) + '</p>' : '');
   const asMono = (v) => '<code class="mono" data-nolocal style="word-break:break-all">' + esc(v) + '</code>';
   const asRow = (label, hint, ctl) => '<div class="kv2"><div><b>' + esc(label) + '</b>' + (hint ? '<small>' + esc(hint) + '</small>' : '') + '</div><div>' + ctl + '</div></div>';
@@ -483,17 +514,40 @@ rfeModule('v5-settings', ['fx6'], function () {
         E.call('account_server_status', { host: srv.id }).then((st) => { s.st = st; s.loading = false; s.err = ''; draw(); }, (e) => { s.loading = false; s.err = AS_MSG(e); draw(); });
       } });
   };
-  const asExtra0 = A.settingsExtra;
-  A.settingsExtra = (k) => {
-    const h = asExtra0(k);
-    return h.replace('<div class="sg"><h3>Security</h3>', () => '<div class="sg"><h3>Security</h3>' + k.row('Account server', 'Choose whose accounts can sign in to this computer', '<button class="btn" data-sx="acctserver">Manage…</button>'));
+  A.settingsRow('Security', 'start', ({ row }) => {
+    aoLoad();
+    return row('Account server', 'Choose whose accounts can sign in to this computer', '<button class="btn" data-sx="acctserver">Manage…</button>') +
+      row('Add a central server', 'Let a central server add its accounts to this computer. Off by default; turning it off revokes nobody.', aoBtn('addCentral')) +
+      row('Host a central server', 'Let this computer hold accounts for the computers that connect to it. Off by default; turning it off revokes nobody.', aoBtn('hostCentral'));
+  });
+  /* The two account options (FR-13) belong to the agent: read and switched over its local socket only. */
+  const ao = (T.acctOpts = { loaded: false, loading: false, failed: false, addCentral: false, hostCentral: false });
+  const aoLoad = () => {
+    if (ao.loaded || ao.loading || ao.failed) return;
+    ao.loading = true;
+    E.call('account_options').then((v) => { ao.addCentral = !!v.addCentral; ao.hostCentral = !!v.hostCentral; ao.loaded = true; ao.loading = false; if (st.view === 'settings') A.pageSettings(); },
+      () => { ao.loading = false; ao.failed = true; if (st.view === 'settings') A.pageSettings(); });
   };
-  const asAction0 = A.settingsAction;
-  A.settingsAction = (a) => { if (a === 'acctserver') { T.accountServer(); return true; } return asAction0(a); };
+  const aoBtn = (key) => ao.failed ? '<span class="k-muted">Not available from this computer right now</span>'
+    : !ao.loaded ? '<span class="k-muted">Reading the setting…</span>'
+    : '<button class="btn" data-sx="acct-' + key + '">' + (ao[key] ? 'Turn off' : 'Turn on') + '</button>';
+  A.settingsActions.push((a) => {
+    if (a === 'acctserver') { T.accountServer(); return true; }
+    if (a === 'acct-addCentral' || a === 'acct-hostCentral') {
+      const key = a.slice(5);
+      if (!ao.loaded) return true;
+      E.call('account_option_set', { name: key, on: !ao[key] }).then((v) => {
+        ao.addCentral = !!v.addCentral; ao.hostCentral = !!v.hostCentral;
+        A.snack((key === 'addCentral' ? 'Add a central server is ' : 'Host a central server is ') + (ao[key] ? 'on' : 'off'));
+        if (st.view === 'settings') A.pageSettings();
+      }, (e) => A.snack(String(e), { error: true }));
+      return true;
+    }
+    return false;
+  });
 
   const pageSettings0 = A.pageSettings;
   A.pageSettings = () => {
-    if (!T.on()) { pageSettings0(); return; }
     const sel = focusSel();
     pageSettings0(); skinSettings();
     if (A.fixSw) A.fixSw();

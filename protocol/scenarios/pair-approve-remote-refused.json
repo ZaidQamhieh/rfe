@@ -1,0 +1,17 @@
+{
+  "id": "pair-approve-remote-refused",
+  "title": "A pairing request cannot be approved over TCP, even by an admin device",
+  "requirement": "UC-PAIR-BY-IP",
+  "steps": [
+    {
+      "do": "call",
+      "method": "POST",
+      "path": "/pair/requests/nope/approve",
+      "as": "admin",
+      "expect": {
+        "status": 403,
+        "code": "FORBIDDEN"
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Emoji, Text } from '../../design/components';
 import { menuBoxShadow } from '../../design/components/Menu';
+import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { Radii, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
@@ -16,7 +17,7 @@ const MENU_TOP_OFFSET = 52;
 
 /**
  * The computer menu (mockup `.menu`): a small card with 48 high rows, a 24 picture and 15 text, and a rule before the
- * app-wide Settings. Tapping outside closes it; a row closes it, then acts.
+ * app-wide Settings. Tapping outside closes it; a row closes it, then acts. A greyed-out row shows its reason underneath.
  */
 export function ComputerMenu({ visible, entries, onClose, onPick }: { visible: boolean; entries: ComputerMenuEntry[]; onClose: () => void; onPick: (key: ComputerMenuKey) => void }) {
   const c = useScheme();
@@ -35,19 +36,26 @@ export function ComputerMenu({ visible, entries, onClose, onPick }: { visible: b
               <RNPressable
                 key={e.key}
                 accessibilityRole="menuitem"
-                accessibilityLabel={e.label}
+                accessibilityLabel={e.reason ? `${e.label}, ${e.reason}` : e.label}
                 accessibilityState={{ disabled: !!e.disabled }}
                 disabled={e.disabled}
                 onPress={() => {
                   onClose();
                   onPick(e.key);
                 }}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, height: 48, paddingHorizontal: Spacing.md, opacity: e.disabled ? 0.4 : 1 }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 48, paddingHorizontal: Spacing.md, opacity: e.disabled ? 0.4 : 1 }}
               >
                 <Emoji name={e.emoji} size={24} />
-                <Text style={{ fontSize: 15, flex: 1 }} numberOfLines={1}>
-                  {e.label}
-                </Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15 }} numberOfLines={1}>
+                    {e.label}
+                  </Text>
+                  {e.reason ? (
+                    <Text style={LumenType.meta} muted>
+                      {e.reason}
+                    </Text>
+                  ) : null}
+                </View>
               </RNPressable>
             ),
           )}

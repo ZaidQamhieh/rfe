@@ -2,6 +2,7 @@
   "expo": {
     "name": "RFE",
     "slug": "remote-file-explorer",
+    "extra": { "githubRepo": "ZaidQamhieh/rfe" },
     "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

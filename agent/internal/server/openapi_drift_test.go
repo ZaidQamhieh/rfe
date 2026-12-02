@@ -66,7 +66,21 @@ func specOperations(t *testing.T) map[string]bool {
 var routesNotInSpec = map[string]string{}
 
 // Spec operations the router intentionally does not serve (none today).
-var specNotInRouter = map[string]string{}
+var specNotInRouter = map[string]string{
+	"GET /v1/apps/{}/icon":                "served by agent-next only; the legacy router has no app routes beyond list and launch",
+	"POST /v1/apps/{}/processes/{}/kill":  "served by agent-next only",
+	"POST /v1/apps/{}/kill":               "served by agent-next only",
+	"GET /v1/apps/policy":                 "served by agent-next only",
+	"PUT /v1/apps/policy":                 "served by agent-next only",
+	"POST /v1/pair/requests/approve-code": "served by agent-next only (local owner, SR-7)",
+	"DELETE /v1/pair/locks":               "served by agent-next only (local owner, SR-7)",
+	"DELETE /v1/pairing/qr":               "served by agent-next only (local owner, SR-7)",
+	"POST /v1/users":                      "served by agent-next only (FR-13)",
+	"POST /v1/system/backups":             "served by agent-next only (local owner, FR-14)",
+	"POST /v1/system/update/check":        "served by agent-next only (local socket)",
+	"POST /v1/system/update/stage":        "served by agent-next only (local socket)",
+	"POST /v1/system/update/apply":        "served by agent-next only (local socket)",
+}
 
 // TestOpenAPIMatchesRegisteredRoutes fails when a route is added to or removed
 // from the router without the same change in protocol/openapi.yaml. The spec is

@@ -8,6 +8,9 @@ export type FactRow = { labelKey: StringKey; value: string };
 const MONTH_KEYS: readonly StringKey[] = ['dateMonthJan', 'dateMonthFeb', 'dateMonthMar', 'dateMonthApr', 'dateMonthMay', 'dateMonthJun', 'dateMonthJul', 'dateMonthAug', 'dateMonthSep', 'dateMonthOct', 'dateMonthNov', 'dateMonthDec'];
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
+/** A file's modified time as formatDateTime shows it; empty when missing or not a date. */
+export const formatModified = (modified: string | undefined): string => (modified ? formatDateTime(Date.parse(modified)) : '');
+
 /** A moment as "8 Nov 2026, 17:02" in the phone's own time zone; empty when the value is not a real date. */
 export function formatDateTime(ms: number | undefined): string {
   if (ms === undefined || Number.isNaN(ms)) return '';
@@ -44,6 +47,6 @@ export function factRows(entry: Pick<Entry, 'size' | 'modified'>, info?: MediaIn
   add('previewFactTaken', formatDateTime(info?.takenAt));
   add('previewFactDimensions', formatDimensions(info?.width, info?.height));
   add('previewFactLength', formatDuration(info?.durationMs));
-  add('previewFactModified', entry.modified ? formatDateTime(Date.parse(entry.modified)) : '');
+  add('previewFactModified', formatModified(entry.modified));
   return rows;
 }

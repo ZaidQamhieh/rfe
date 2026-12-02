@@ -1,18 +1,10 @@
-//! Account-server controls for one connected computer: read its account-server status, turn its own
-//! account-server role on or off, and choose which other computer's account server it trusts.
-//! All of it is the agent's `/settings/account-server` route (admin sessions only) plus the public
-//! `GET /accounts/key` of the computer to be trusted, read before anything is pinned.
-//!
-//! Trusting a key is the one step that needs the owner: the fingerprint is worked out here from the
-//! key itself (never taken from what the other computer claims), shown to the owner to compare with
-//! the one on that computer's own screen, and sent back with the key so the agent can refuse a key
-//! that changed in between. A session that an account server vouched for may not change the pin; the
-//! agent answers 403 and `explain` says so in plain words.
+//! Reads and changes this computer's account-server role and trusted server, and looks up another computer's key.
 
 use crate::agent_client::{self, normalize_fingerprint, AgentError, CODE_CAPABILITY_DENIED};
-use crate::applog;
-use crate::device_actions::{logged, session};
+use crate::applog::{self, logged};
+use crate::device_actions::session;
 use crate::health::{STATUS_FORBIDDEN, STATUS_UNAUTHORIZED};
+use crate::local_transport::{agent_data_dir, is_this_pc, LocalClient};
 use crate::secrets::Offloaded;
 use base64::Engine as _;
 use reqwest::Method;
@@ -20,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// The agent's own limit on an account server's display name (openapi `AccountServerSettingsUpdate`).
+/// Maximum length of an account server's display name, in characters.
 pub const MAX_NAME_CHARS: usize = 64;
 
 /// An Ed25519 public key is 32 raw bytes.
@@ -32,7 +24,7 @@ const STATUS_TOO_MANY_REQUESTS: u16 = 429;
 /// What a name falls back to when the other computer sends none that is fit to show.
 const DEFAULT_NAME: &str = "Account server";
 
-/// 403 on a change: a pairing code login, or a login an account server vouched for, may not do it.
+/// Message shown when the agent refuses a change with 403.
 pub const NOT_ALLOWED: &str =
     "This sign-in cannot change the account server. Sign in on this computer with its own account \
      password, not a pairing code or an account server.";
@@ -42,7 +34,7 @@ pub const DISABLED: &str =
     "That computer's account server is turned off. Turn it on there (Settings, Security, Account \
      server, or rfe accounts enable), then look up its key again.";
 
-/// The route is missing: an agent from before the account server.
+/// Message shown when the agent has no account-server route.
 pub const TOO_OLD: &str = "This agent has no account server support. Update the agent first.";
 
 /// The other computer answered with something that is not an Ed25519 public key.
@@ -68,6 +60,9 @@ pub const WRONG_PASSWORD: &str =
 pub const TOO_MANY_PASSWORDS: &str =
     "Too many wrong passwords for this account in a short time. Wait a few minutes, then try \
      again.";
+
+/// Message shown when a change targets another computer.
+pub const REMOTE_CHANGE_REFUSED: &str = "Change this on that computer itself; this app cannot change another computer's account-server settings.";
 
 /// The one account server a computer accepts sign-ins from.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -117,8 +112,7 @@ pub struct KeyView {
     pub key_fingerprint: String,
 }
 
-/// The SHA-256 of a raw Ed25519 public key (given as standard base64), as 64 lowercase hex
-/// characters: the fingerprint both computers show. Anything that is not a 32-byte key is refused.
+/// SHA-256 of a base64 Ed25519 public key as 64 lowercase hex characters; a key that is not 32 bytes is an error.
 pub fn key_fingerprint(public_key_b64: &str) -> Result<String, AgentError> {
     let raw = base64::engine::general_purpose::STANDARD
         .decode(public_key_b64.trim())
@@ -129,25 +123,38 @@ pub fn key_fingerprint(public_key_b64: &str) -> Result<String, AgentError> {
     Ok(hex::encode(Sha256::digest(&raw)))
 }
 
-/// A display name another computer chose, made safe to show: trimmed, and `fallback` when it is
-/// empty, longer than the agent accepts, or holds a control character.
-pub fn clean_name(name: &str, fallback: &str) -> String {
+/// Why a display name is refused.
+pub(crate) enum NameError {
+    Empty,
+    TooLong,
+    Control,
+}
+
+/// Trims a display name and checks its length and characters.
+pub(crate) fn check_name(name: &str) -> Result<&str, NameError> {
     let name = name.trim();
-    if name.is_empty()
-        || name.chars().count() > MAX_NAME_CHARS
-        || name.chars().any(char::is_control)
-    {
-        return fallback.to_string();
+    if name.is_empty() {
+        return Err(NameError::Empty);
     }
-    name.to_string()
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(NameError::TooLong);
+    }
+    if name.chars().any(char::is_control) {
+        return Err(NameError::Control);
+    }
+    Ok(name)
+}
+
+/// Trims a display name and returns `fallback` when it is empty, too long, or holds a control character.
+pub fn clean_name(name: &str, fallback: &str) -> String {
+    check_name(name).map_or_else(|_| fallback.to_string(), str::to_string)
 }
 
 fn parse<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> Result<T, AgentError> {
     serde_json::from_value(v).map_err(|e| AgentError::Local(format!("unexpected response: {e}")))
 }
 
-/// Reads the settings and, best effort, what the health report offers, on an open session. A health
-/// report that fails leaves `offered` empty: the settings already say everything that matters.
+/// Reads the settings and the health report's offer on an open session; a failed health read leaves `offered` empty.
 async fn read_status(s: &crate::device_actions::Session) -> Result<Status, AgentError> {
     let settings: Settings = parse(
         s.client
@@ -197,16 +204,34 @@ pub async fn lookup_key(host_port: &str) -> Result<KeyView, AgentError> {
     )
 }
 
-/// Sends one change (`PUT` or `DELETE /settings/account-server`) and returns the status afterwards.
+/// The computer a change targets: the `host` (none, empty or `this-pc` means this computer) and this computer's agent data folder.
+#[derive(Debug, Clone, Copy)]
+pub struct ChangeTarget<'a> {
+    pub host: Option<&'a str>,
+    pub agent_dir: &'a Path,
+}
+
+/// The local-socket client for a change, or the refusal when the target is another computer.
+fn local_for_change(target: &ChangeTarget<'_>) -> Result<LocalClient, AgentError> {
+    if is_this_pc(target.host) {
+        Ok(LocalClient::for_data_dir(target.agent_dir))
+    } else {
+        Err(AgentError::Local(REMOTE_CHANGE_REFUSED.into()))
+    }
+}
+
+/// Sends one change over this computer's local socket and returns the status read afterwards; another computer is refused first.
 async fn change(
     dir: &Path,
     store: &Offloaded,
-    method: Method,
+    target: &ChangeTarget<'_>,
+    method: &'static str,
     body: Option<serde_json::Value>,
 ) -> Result<Status, AgentError> {
+    let local = local_for_change(target)?;
     let s = session(dir, store).await?;
-    s.client
-        .call_device_json(method, "/settings/account-server", &s.token, body.as_ref())
+    local
+        .call_checked(method, "/settings/account-server", body.as_ref())
         .await?;
     read_status(&s).await
 }
@@ -215,6 +240,7 @@ async fn change(
 pub async fn set_enabled(
     dir: &Path,
     store: &Offloaded,
+    target: &ChangeTarget<'_>,
     enabled: bool,
 ) -> Result<Status, AgentError> {
     let body = serde_json::json!({ "enabled": enabled });
@@ -223,16 +249,14 @@ pub async fn set_enabled(
     } else {
         "turning the account server off"
     };
-    logged(what, change(dir, store, Method::PUT, Some(body)).await)
+    logged(what, change(dir, store, target, "PUT", Some(body)).await)
 }
 
-/// Pins `public_key` as the one account server this computer trusts. `confirmed_fingerprint` is what
-/// the owner compared on screen; the key must still have it, or nothing is sent. Pinning a different
-/// key ends every sign-in the previous server vouched for. `password` is the signed-in account's
-/// password, which the agent checks before it pins anything; it is only sent, never kept or logged.
+/// Pins `public_key` as the trusted account server if its fingerprint matches `confirmed_fingerprint`; `password` is sent to the agent, never kept or logged.
 pub async fn trust(
     dir: &Path,
     store: &Offloaded,
+    target: &ChangeTarget<'_>,
     name: &str,
     public_key: &str,
     confirmed_fingerprint: &str,
@@ -249,21 +273,23 @@ pub async fn trust(
     }, "password": password });
     logged(
         &format!("trusting the account server with key {fp}"),
-        change(dir, store, Method::PUT, Some(body)).await,
+        change(dir, store, target, "PUT", Some(body)).await,
     )
 }
 
-/// Stops trusting the pinned account server; every sign-in it vouched for ends.
-pub async fn untrust(dir: &Path, store: &Offloaded) -> Result<Status, AgentError> {
+/// Stops trusting the pinned account server.
+pub async fn untrust(
+    dir: &Path,
+    store: &Offloaded,
+    target: &ChangeTarget<'_>,
+) -> Result<Status, AgentError> {
     logged(
         "no longer trusting the account server",
-        change(dir, store, Method::DELETE, None).await,
+        change(dir, store, target, "DELETE", None).await,
     )
 }
 
-/// The text the window shows for a failed account-server call: a missing, wrong or rate-limited
-/// password on a pin, the refusal of a session that may not change the pin, a computer whose account server is off and an agent without the feature each get
-/// their own sentence; everything else is the agent client's usual wording.
+/// Returns the user-facing message for a failed account-server call, with specific text for each known refusal.
 pub fn explain(e: &AgentError) -> String {
     match e {
         AgentError::Server {
@@ -303,7 +329,7 @@ pub fn explain(e: &AgentError) -> String {
     }
 }
 
-// The Tauri commands: thin wrappers so the tests drive the same functions the window does.
+// Tauri command wrappers.
 pub mod commands {
     use super::*;
 
@@ -314,6 +340,14 @@ pub mod commands {
 
     fn keystore() -> Offloaded {
         Offloaded::os_keystore()
+    }
+
+    /// Returns the agent folder for a change, or a refusal when `host` names another computer.
+    fn agent_dir_for_change(host: Option<&str>) -> Result<std::path::PathBuf, String> {
+        if !is_this_pc(host) {
+            return Err(REMOTE_CHANGE_REFUSED.to_string());
+        }
+        agent_data_dir().map_err(|e| explain(&e))
     }
 
     #[tauri::command]
@@ -337,9 +371,19 @@ pub mod commands {
         host: Option<String>,
         enabled: bool,
     ) -> Result<Status, String> {
-        set_enabled(&dir(&app)?, &keystore().scoped(host), enabled)
-            .await
-            .map_err(|e| explain(&e))
+        let agent_dir = agent_dir_for_change(host.as_deref())?;
+        let target = ChangeTarget {
+            host: host.as_deref(),
+            agent_dir: &agent_dir,
+        };
+        set_enabled(
+            &dir(&app)?,
+            &keystore().scoped(host.clone()),
+            &target,
+            enabled,
+        )
+        .await
+        .map_err(|e| explain(&e))
     }
 
     #[tauri::command]
@@ -351,9 +395,15 @@ pub mod commands {
         key_fingerprint: String,
         password: String,
     ) -> Result<Status, String> {
+        let agent_dir = agent_dir_for_change(host.as_deref())?;
+        let target = ChangeTarget {
+            host: host.as_deref(),
+            agent_dir: &agent_dir,
+        };
         trust(
             &dir(&app)?,
-            &keystore().scoped(host),
+            &keystore().scoped(host.clone()),
+            &target,
             &name,
             &public_key,
             &key_fingerprint,
@@ -368,7 +418,12 @@ pub mod commands {
         app: tauri::AppHandle,
         host: Option<String>,
     ) -> Result<Status, String> {
-        untrust(&dir(&app)?, &keystore().scoped(host))
+        let agent_dir = agent_dir_for_change(host.as_deref())?;
+        let target = ChangeTarget {
+            host: host.as_deref(),
+            agent_dir: &agent_dir,
+        };
+        untrust(&dir(&app)?, &keystore().scoped(host.clone()), &target)
             .await
             .map_err(|e| explain(&e))
     }

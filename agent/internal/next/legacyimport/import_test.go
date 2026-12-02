@@ -245,6 +245,7 @@ func checkDevices(t *testing.T, db *nstore.DB, f legacyfixtures.Fixture) {
 			LastAddress: g.LastAddress, LastVersion: g.LastVersion, Revoked: g.Revoked, JailRoot: g.JailRoot,
 			ReadOnly: g.ReadOnly, CanBrowse: g.CanBrowse, CanDownload: g.CanDownload, CanUpload: g.CanUpload,
 			CanModify: g.CanModify, CanDelete: g.CanDelete, CanShare: g.CanShare, ViewApps: g.ViewApps, LaunchApps: g.LaunchApps,
+			CanWake: got.CanWake, // the shared fixtures predate the grant; Check verifies the stored value round-trips
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("device %s:\n got  %+v\n want %+v", g.ID, got, want)

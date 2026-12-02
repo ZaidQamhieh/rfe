@@ -10,8 +10,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/api"
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/apps"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/authz"
 )
 
@@ -161,5 +163,13 @@ func TestEveryEmittedCodeIsInTheOpenAPIEnum(t *testing.T) {
 		if !enum[c.code] {
 			t.Errorf("%s: code %q not in the spec enum", c.name, c.code)
 		}
+	}
+}
+
+func TestMapCarriesTheRetryAfterOfAnAppsError(t *testing.T) {
+	e := *apps.ErrLaunchRateLimited
+	e.RetryAfter = 7 * time.Second
+	if m := api.Map(&e); m.RetryAfter != 7*time.Second || m.Status != http.StatusTooManyRequests {
+		t.Fatalf("Map = %+v", m)
 	}
 }

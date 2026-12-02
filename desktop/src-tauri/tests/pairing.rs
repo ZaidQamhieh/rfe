@@ -30,6 +30,9 @@ async fn pair(
 #[tokio::test]
 async fn pairing_with_a_code_enrolls_an_ordinary_device_that_sees_only_itself() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
     let dir = TempDir::new().unwrap();
@@ -56,6 +59,9 @@ async fn pairing_with_a_code_enrolls_an_ordinary_device_that_sees_only_itself() 
 #[tokio::test]
 async fn a_used_code_is_refused_the_second_time() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
     let code = a.pair_code();
@@ -73,6 +79,9 @@ async fn a_used_code_is_refused_the_second_time() {
 #[tokio::test]
 async fn a_wrong_code_does_not_burn_the_valid_one() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
     let dir = TempDir::new().unwrap();
@@ -95,6 +104,9 @@ async fn a_wrong_code_does_not_burn_the_valid_one() {
 #[tokio::test]
 async fn a_bad_device_proof_does_not_burn_the_valid_code() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
     let code = a.pair_code();
@@ -122,6 +134,9 @@ async fn a_bad_device_proof_does_not_burn_the_valid_code() {
 #[tokio::test]
 async fn a_locked_keystore_stops_pairing_before_the_code_is_sent() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let code = a.pair_code();
     let dir = TempDir::new().unwrap();
@@ -148,6 +163,9 @@ async fn a_locked_keystore_stops_pairing_before_the_code_is_sent() {
 #[tokio::test]
 async fn signing_out_of_a_code_pairing_revokes_it_and_an_empty_code_never_leaves_the_app() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
     let dir = TempDir::new().unwrap();
@@ -173,6 +191,9 @@ async fn signing_out_of_a_code_pairing_revokes_it_and_an_empty_code_never_leaves
 #[tokio::test]
 async fn a_code_paired_device_is_told_plainly_that_admin_actions_are_not_for_it() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     a.add_user("owner", "pw-for-403-test");
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
@@ -189,7 +210,8 @@ async fn a_code_paired_device_is_told_plainly_that_admin_actions_are_not_for_it(
     assert_eq!(code_of(&e), "FORBIDDEN", "{e:?}");
     assert!(e.to_string().contains("Sign in with the account"), "{e}");
 
-    // Control: an account session is allowed the same call, so the 403 was about the session.
+    // Minting a code is decided at the computer (SR-7): even an account session is refused over
+    // HTTPS, and the same call on the agent's local socket (no token, same OS user) is allowed.
     let admin_dir = TempDir::new().unwrap();
     let admin = flows::login(
         admin_dir.path(),
@@ -210,7 +232,12 @@ async fn a_code_paired_device_is_told_plainly_that_admin_actions_are_not_for_it(
         .send()
         .await
         .unwrap();
-    assert!(resp.status().is_success(), "{}", resp.status());
+    assert_eq!(resp.status().as_u16(), 403, "an account session over HTTPS");
+    let (status, made) = a.local("POST", "/pairing/generate", Some(json!({})));
+    assert!(
+        (200..300).contains(&status),
+        "the local socket mints a code: {status} {made}"
+    );
 
     // And the two sessions see different lists of the same agent.
     let seen_by_ordinary = flows::list_devices(ordinary_dir.path(), &store)

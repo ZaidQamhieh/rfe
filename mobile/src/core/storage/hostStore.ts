@@ -30,6 +30,7 @@ export class MemoryKeyValueStore implements KeyValueStore {
 export const HOSTS_KEY = 'rfe_hosts_v1';
 const lastSeenKey = (id: string) => `rfe_last_seen_${id}`;
 const refusedKey = (id: string) => `rfe_refused_${id}`;
+const settingsKey = (id: string) => `rfe_host_settings_${id}`;
 
 export class HostStore {
   constructor(
@@ -42,12 +43,7 @@ export class HostStore {
   async listHosts(): Promise<Host[]> {
     const raw = await this.kv.get(HOSTS_KEY);
     if (!raw) return [];
-    let arr: unknown;
-    try {
-      arr = JSON.parse(raw);
-    } catch {
-      return [];
-    }
+    const arr = safeParse(raw, null);
     if (!Array.isArray(arr)) return [];
     // One corrupt record must never hide the rest of the list (PR-54).
     return arr.map((e) => hostFromJson(typeof e === 'string' ? safeParse(e) : e)).filter((h): h is Host => h !== null);
@@ -134,20 +130,34 @@ export class HostStore {
       await this.save((await this.listHosts()).filter((h) => h.id !== id));
       await this.kv.remove(lastSeenKey(id));
       await this.kv.remove(refusedKey(id));
+      await this.kv.remove(settingsKey(id));
       // A forgotten host must not keep serving its cached listings and files. Cleanup is best effort: the
       // host, token and pin are already gone, so a failure here cannot resurrect access.
       await this.onRemoved(id).catch(ignoreError('forget host: cleanup'));
     });
   }
 
-  /** Last successful /health, shown on offline hosts. */
+  /** The computer's settings as last loaded (non-secret JSON), shown while it does not answer; null if never saved. */
+  getSettingsSnapshot(id: string): Promise<string | null> {
+    return this.kv.get(settingsKey(id));
+  }
+
+  /** Remembers the computer's settings; ignored for a host that is no longer listed, so a late save leaves nothing. */
+  setSettingsSnapshot(id: string, json: string) {
+    return this.serial(async () => {
+      if (!(await this.listHosts()).some((h) => h.id === id)) return;
+      await this.kv.set(settingsKey(id), json);
+    });
+  }
+
+  /** When the computer last answered, shown on offline hosts. */
   async getLastSeen(id: string): Promise<Date | null> {
     const raw = await this.kv.get(lastSeenKey(id));
     const ms = raw === null ? NaN : Number(raw);
     return Number.isFinite(ms) ? new Date(ms) : null;
   }
 
-  /** Records a successful /health; ignored for a host that is no longer listed, so a late ping cannot resurrect it. */
+  /** Records when the computer last answered; ignored for a host that is no longer listed, so a late answer cannot resurrect it. */
   setLastSeen(id: string, at: Date = new Date()) {
     return this.serial(async () => {
       if (!(await this.listHosts()).some((h) => h.id === id)) return;

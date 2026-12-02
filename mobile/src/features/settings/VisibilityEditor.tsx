@@ -8,17 +8,8 @@ import { useScheme } from '../../design/theme';
 import { FontFamily, Radii, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { visibilityPresets, type VisibilityPrefs } from '../../core/visibility';
-import { ToggleRow } from './parts';
-import { addExtension, addName, customExtensions, removeExtension, removeName, setHideDotfiles } from './visibilityEdit';
-
-/** A `.sec` style label for one group of chips, with the 16 side padding the flat lists use. */
-function GroupLabel({ title }: { title: string }) {
-  return (
-    <Text muted accessibilityRole="header" style={[LumenType.sectionLabel, { paddingHorizontal: Spacing.md, paddingTop: Spacing.md2, paddingBottom: 6 }]}>
-      {title}
-    </Text>
-  );
-}
+import { SectionHeading, ToggleRow } from './parts';
+import { addExtension, addName, customExtensions, removeExtension, removeName, sameName, setHideDotfiles } from './visibilityEdit';
 
 /**
  * Which files the explorer hides: dotfiles, and per file type (extension or exact name) grouped by category. It edits
@@ -28,7 +19,6 @@ export function VisibilityEditor({ prefs, onChange }: { prefs: VisibilityPrefs; 
   const c = useScheme();
   const [draft, setDraft] = useState('');
   const custom = customExtensions(prefs);
-  const lowerNames = new Set([...prefs.hiddenNames].map((n) => n.toLowerCase()));
 
   const submit = () => {
     if (draft.trim() === '') return;
@@ -41,20 +31,20 @@ export function VisibilityEditor({ prefs, onChange }: { prefs: VisibilityPrefs; 
       <ToggleRow icon={EyeOff} title={t('hideDotfiles')} subtitle={t('hideDotfilesSubtitle')} value={prefs.hideDotfiles} onChange={(v) => onChange(setHideDotfiles(prefs, v))} />
       {visibilityPresets.map((preset) => (
         <View key={preset.labelKey}>
-          <GroupLabel title={t(preset.labelKey)} />
+          <SectionHeading text={t(preset.labelKey)} />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, paddingHorizontal: Spacing.md }}>
             {[...preset.extensions].sort().map((ext) => {
               const on = prefs.hiddenExtensions.has(ext);
               return <Chip key={ext} label={`.${ext}`} selected={on} onPress={() => onChange(on ? removeExtension(prefs, ext) : addExtension(prefs, ext))} />;
             })}
             {[...preset.names].sort().map((name) => {
-              const on = lowerNames.has(name.toLowerCase());
+              const on = [...prefs.hiddenNames].some((h) => sameName(h, name));
               return <Chip key={name} label={name} selected={on} onPress={() => onChange(on ? removeName(prefs, name) : addName(prefs, name))} />;
             })}
           </View>
         </View>
       ))}
-      <GroupLabel title={t('customLabel')} />
+      <SectionHeading text={t('customLabel')} />
       {custom.length === 0 ? (
         <Text style={[LumenType.meta, { marginBottom: Spacing.sm, paddingHorizontal: Spacing.md }]} muted>
           {t('noCustomExtensions')}

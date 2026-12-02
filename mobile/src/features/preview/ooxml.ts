@@ -155,6 +155,9 @@ function columnOf(ref: string): number {
   return letters ? col - 1 : -1;
 }
 
+/** Phonetic-run depth after an <rPh> tag: an open counts up, a close counts down and never goes below zero. */
+const phoneticDepth = (depth: number, kind: XmlEvent): number => (kind === 'open' ? depth + 1 : kind === 'close' ? Math.max(0, depth - 1) : depth);
+
 /** The strings of sharedStrings.xml in order: each <si>'s <t> text, rich runs joined, phonetic hints (<rPh>) skipped. */
 function readSharedStrings(xml: string): string[] {
   const out: string[] = [];
@@ -175,7 +178,7 @@ function readSharedStrings(xml: string): string[] {
       if (kind === 'open') cur = '';
       else if (kind === 'self') out.push('');
     } else if (name === 't') inT = kind === 'open';
-    else if (name === 'rPh') phonetic = kind === 'open' ? phonetic + 1 : kind === 'close' ? Math.max(0, phonetic - 1) : phonetic;
+    else if (name === 'rPh') phonetic = phoneticDepth(phonetic, kind);
   });
   flush();
   return out;
@@ -276,7 +279,7 @@ function readSheet(xml: string, shared: string[]): SheetData {
         inT = kind === 'open';
         return;
       case 'rPh':
-        phonetic = kind === 'open' ? phonetic + 1 : kind === 'close' ? Math.max(0, phonetic - 1) : phonetic;
+        phonetic = phoneticDepth(phonetic, kind);
     }
   });
   endRow();

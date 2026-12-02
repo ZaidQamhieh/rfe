@@ -7,7 +7,7 @@ const MINUTE_MS = 60 * SECOND_MS;
 
 /**
  * The wait before each automatic attempt, counted from the failure. One entry per attempt, so the list's length is the cap:
- * 10 s, then 1 min, then 5 min. After the last one the row keeps only its Retry button.
+ * 10 s, then 1 min, then 5 min. After the last one only the computer's return (or the owner) resumes the transfer.
  */
 export const AUTO_RETRY_DELAYS_MS: readonly number[] = [10 * SECOND_MS, MINUTE_MS, 5 * MINUTE_MS];
 
@@ -22,14 +22,14 @@ export const AUTO_RETRY_TICK_MS = SECOND_MS;
 /** Per transfer: the automatic attempts used so far, and when the next one is due (null until the failure is seen). */
 type AutoRetryTrack = { attempts: number; dueAt: number | null };
 export type AutoRetryTracks = ReadonlyMap<string, AutoRetryTrack>;
-export type AutoRetryStep = { tracks: AutoRetryTracks; resume: string[] };
+type AutoRetryStep = { tracks: AutoRetryTracks; resume: string[] };
 
 /**
  * Decides which failed transfers to resume now. Pure: the caller passes the records, the tracks from the previous call,
  * the current time and whether the app is in the foreground, then resumes the ids it gets back.
  * - A connection failure is due after its wait; once due (in the foreground) it is resumed and its attempt is counted.
  * - A running transfer keeps its count; a success or a cancel drops it; a pause keeps it but does not resume.
- * - Other failures are never resumed. Once every wait is used, the transfer stays failed for the owner's Retry.
+ * - Other failures are never resumed. Once every wait is used, the timed schedule leaves the transfer failed.
  */
 export function scheduleAutoRetries(records: readonly TransferRecord[], tracks: AutoRetryTracks, now: number, foreground: boolean): AutoRetryStep {
   if (!foreground) return { tracks, resume: [] };
@@ -61,6 +61,15 @@ export function scheduleAutoRetries(records: readonly TransferRecord[], tracks: 
     }
   }
   return { tracks: next, resume };
+}
+
+/**
+ * The computer `hostId` answers again: picks its transfers that failed to reach it, to be resumed now, and gives all of
+ * its transfers their automatic attempts back. Pure, like the timed schedule above.
+ */
+export function resumeOnReturn(records: readonly TransferRecord[], tracks: AutoRetryTracks, hostId: string): AutoRetryStep {
+  const theirs = records.filter((r) => r.hostId === hostId);
+  return { tracks: resetAutoRetry(tracks, theirs.map((r) => r.id)), resume: theirs.filter(isAutoRetryable).map((r) => r.id) };
 }
 
 /** The owner tapped Retry: these transfers get their automatic attempts back. */

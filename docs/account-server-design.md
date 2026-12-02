@@ -21,3 +21,23 @@ Review of phase 1 to 3 (agent, mobile, desktop). Findings and what this change d
 - Epoch (fixed): the issuer keeps a monotonic `account_epoch` (migration 12), raised on user delete, device revoke and `rfe accounts revoke-all`, and carried in the signed assertion (`Epoch` claim). A member stores the highest epoch seen per issuer (`trusted_account_server.highest_epoch`) and the epoch each federated device was minted under (`devices.federated_epoch`). A higher epoch revokes every lower-epoch federated device and its share links; a lower epoch gets 401. The assertion endpoint refuses accounts that no longer exist.
 - Grant profile (fixed): a federated device is never admin or owner. It gets `store.FederatedGrantProfile()`: browse, download, upload; no modify, delete or share. Migration 12 moves sessions minted earlier onto this profile and drops their share links. `denyFederated` stays as defence in depth.
 - Still open: push revocation over SSE, fail-closed when the issuer is unreachable for about 30 minutes, client auto-renewal of the 10-minute session.
+
+
+## Phase 4 review (2026-11-24, inline by the agent)
+
+Scope: the phone's renewal (federatedRenewal.ts), the signedInVia link (host record, pairingService.ts) and the TTL decisions.
+This is the agent's own review, not an independent security-engineer review; an independent review is still owed before
+release.
+
+- R1 (no new secret): the host record stores only the id of the saved account-server host. The renewal reuses the
+  account server's stored token and the member's pin; nothing new is written to the secure store.
+- R2 (single-use assertions): each renewal asks for a fresh member challenge and a fresh assertion, as a first sign-in
+  does. No assertion is stored or reused.
+- R3 (fail closed): a session that cannot be renewed ends at its 10-minute TTL. Renewal retries after 30 seconds, so a
+  down account server cannot keep a session alive past its TTL.
+- R4 (revocation bound): a revoked or removed account is refused at the next renewal, so the bound on how long a revoked
+  sign-in survives is one TTL (10 minutes). SSE push is not built.
+- R5 (residual): renewal runs while the app is in memory, including behind the app lock. The lock gates the UI, not the
+  stored session token, which is the same as an ordinary device session today. Changing that is a separate decision.
+- R6 (residual): if the phone is backgrounded past the TTL, the session ends and the next request needs a fresh sign-in.
+  This is the intended fail-closed outcome, not a bug.

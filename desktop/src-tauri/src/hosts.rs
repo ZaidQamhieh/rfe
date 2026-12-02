@@ -20,6 +20,7 @@
 //! still read it). The app opens on the host used last because switching makes it the active
 //! session, which is what `state.json` already remembers between runs.
 
+use crate::account_server::{check_name, NameError, MAX_NAME_CHARS};
 use crate::applog;
 use crate::flows::{self, pin_key, Saved};
 use crate::fsutil::write_private;
@@ -33,7 +34,6 @@ use tauri::Manager;
 /// The format of `hosts.json`. A file with a higher number is from a newer app and is refused
 /// rather than rewritten, so a downgrade cannot drop what the newer app stored.
 const VERSION: u32 = 1;
-const MAX_NAME_CHARS: usize = 64;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Record {
@@ -385,19 +385,11 @@ pub fn switch(dir: &Path, store: &dyn SecretStore, key: &str) -> Result<Saved, S
 }
 
 fn clean_name(name: &str) -> Result<String, String> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err("enter a name for the host".into());
-    }
-    if name.chars().count() > MAX_NAME_CHARS {
-        return Err(format!(
-            "the name can be at most {MAX_NAME_CHARS} characters"
-        ));
-    }
-    if name.chars().any(char::is_control) {
-        return Err("the name cannot contain control characters".into());
-    }
-    Ok(name.to_string())
+    check_name(name).map(str::to_string).map_err(|e| match e {
+        NameError::Empty => "enter a name for the host".into(),
+        NameError::TooLong => format!("the name can be at most {MAX_NAME_CHARS} characters"),
+        NameError::Control => "the name cannot contain control characters".into(),
+    })
 }
 
 /// Changes only the display name; the address, pin and login are untouched.

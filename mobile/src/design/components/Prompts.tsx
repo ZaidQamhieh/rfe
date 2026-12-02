@@ -1,6 +1,6 @@
 import { TriangleAlert } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable as RNPressable, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable as RNPressable, ScrollView, View } from 'react-native';
 
 import { t } from '../../i18n';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,7 +19,7 @@ function Center({ visible, onClose, children }: { visible: boolean; onClose: () 
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoidingView style={{ flex: 1 }}>
         <RNPressable style={{ flex: 1, backgroundColor: SCRIM, justifyContent: 'center', ...insetPadding(insets, Spacing.lg) }} onPress={onClose} accessibilityLabel={t('dismissButton')}>
           <RNPressable accessibilityViewIsModal style={{ backgroundColor: c.surfaceContainer, borderRadius: Radii.lg, overflow: 'hidden', maxHeight: '90%' }}>
             {children}
@@ -60,11 +60,13 @@ export function PromptDialog({
   );
 }
 
-export type ChoiceOption<T extends string> = { value: T; label: string; icon?: ReactNode; tint?: string };
+/** `destructive` draws the label in the theme's error colour. */
+export type ChoiceOption<T extends string> = { value: T; label: string; icon?: ReactNode; tint?: string; destructive?: boolean };
 
 /** Dialog with a hero and a list of choices (conflict resolution, three-way delete). */
-export function ChoiceDialog<T extends string>({ visible, title, subtitle, options, icon, tint, onChoose, onDismiss }: { visible: boolean; title: string; subtitle?: string; options: ChoiceOption<T>[]; icon?: ReactNode; tint?: string; onChoose: (v: T) => void; onDismiss: () => void }) {
+export function ChoiceDialog<T extends string>({ visible, title, subtitle, options, icon, tint: tintProp, destructive, onChoose, onDismiss }: { visible: boolean; title: string; subtitle?: string; options: ChoiceOption<T>[]; icon?: ReactNode; tint?: string; destructive?: boolean; onChoose: (v: T) => void; onDismiss: () => void }) {
   const c = useScheme();
+  const tint = destructive ? c.error : tintProp;
   return (
     <Center visible={visible} onClose={onDismiss}>
       <SheetHero showGrabber={false} badge={icon ?? <TriangleAlert size={24} color={c.primary} />} badgeColor={tint ? withAlpha(tint, 0.2) : undefined} tint={tint} title={title} subtitle={subtitle} />
@@ -73,7 +75,7 @@ export function ChoiceDialog<T extends string>({ visible, title, subtitle, optio
           {options.map((o, i) => (
             <RNPressable key={o.value} accessibilityRole="button" accessibilityLabel={o.label} onPress={() => onChoose(o.value)} style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingHorizontal: Spacing.md, minHeight: 48, borderTopWidth: i ? 1 : 0, borderColor: withAlpha(c.outlineVariant, 0.5) }}>
               {o.icon}
-              <Text variant="bodyLarge" color={o.tint}>{o.label}</Text>
+              <Text variant="bodyLarge" color={o.destructive ? c.error : o.tint}>{o.label}</Text>
             </RNPressable>
           ))}
         </View>

@@ -1,20 +1,18 @@
 import { ChevronDown, ChevronUp, LayoutGrid, List } from 'lucide-react-native';
 import { View } from 'react-native';
 
-import type { SortField, SortOrder } from '../../core/models/sort';
+import type { SortOrder } from '../../core/models/sort';
 import { DuoIcon, Pressable, Text } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
 import { Radii, Spacing } from '../../design/tokens';
+import { sortFieldLabel } from './paths';
 
 /** Height of the sort button and the list/grid switch. */
 const CONTROL_HEIGHT = 40;
 /** Width of the list/grid switch. */
 const GRID_TOGGLE_WIDTH = 48;
-
-/** The visible name of a sort field ("Name", "Size", "Date", "Type"). */
-export const sortFieldLabel = (f: SortField) => t(f === 'name' ? 'sortFieldName' : f === 'size' ? 'sortFieldSize' : f === 'date' ? 'sortFieldDate' : 'sortFieldType');
 
 /**
  * Mockup `.tools`: a 44 dp row under the path with the item count on the left (14/20 ink-2), the sort button (field name

@@ -1,6 +1,7 @@
-//! RFE desktop app, first slice: pin the agent's certificate, log in, list devices.
+//! The RFE desktop app: pins the agent's certificate, logs in and lists devices.
 //! The device key and login token are kept in the OS keystore.
 
+pub mod account_options;
 pub mod account_server;
 pub mod agent_client;
 pub mod applog;
@@ -19,9 +20,11 @@ pub mod health;
 pub mod hosts;
 pub mod identity;
 pub mod local; // feature:local-files
+pub mod local_transport;
 pub mod native;
 pub mod pair_inbox; // feature:pair-inbox
 pub mod pairing_codes; // feature:pairing-codes
+pub mod pipe_identity;
 pub mod secrets;
 pub mod updates;
 // ---- feature:transfers ----
@@ -34,8 +37,7 @@ use serde::Serialize;
 use std::sync::Mutex;
 use tauri::Manager;
 
-/// The product name, as the window, the tray, the autostart entry and the download folder show it.
-/// `tauri.conf.json` carries the same text; `tests/versions.rs` keeps them equal.
+/// The product name shown in the window, the tray, the autostart entry and the download folder.
 pub const APP_NAME: &str = "RFE Desktop";
 
 pub(crate) fn keystore() -> Offloaded {
@@ -69,8 +71,7 @@ impl From<Saved> for SavedView {
     }
 }
 
-// Every command that touches the keystore is async and goes through `Offloaded`, so an open
-// unlock prompt never blocks the main thread or a runtime worker.
+// Keystore commands run off the main thread, so an open unlock prompt never blocks it.
 #[tauri::command]
 async fn saved_agent(app: tauri::AppHandle) -> Result<SavedView, String> {
     let dir = data_dir(&app)?;
@@ -144,13 +145,12 @@ async fn pair_with_code(
     .map_err(|e| e.to_string())
 }
 
-/// The pairing request this window is waiting on. Only one at a time: asking again replaces it.
+/// The pairing request being waited on. Only one is held: a new request replaces it.
 #[derive(Default)]
 struct PendingPair(Mutex<Option<flows::PairWait>>);
 
 impl PendingPair {
-    /// Clears the slot only if it still holds `request_id`: a poll that finishes after the window asked
-    /// for a newer request must not discard that one (audit F-141).
+    /// Clears the slot only if it still holds `request_id`, so a late poll never discards a newer request.
     fn take_if(&self, request_id: &str) {
         let mut slot = self.0.lock().unwrap();
         if slot.as_ref().is_some_and(|w| w.request_id == request_id) {
@@ -219,8 +219,7 @@ async fn poll_pairing(
             Ok(view("approved", Some(saved.into())))
         }
         Err(e) => {
-            // An error after the agent handed out the approval cannot be retried: the request
-            // is spent. Keep waiting only for errors that left it untouched.
+            // An error after an approval was handed out is final, since the request is spent; only errors that leave it untouched are retried.
             if matches!(e, agent_client::AgentError::Local(_)) {
                 pending.take_if(&wait.request_id);
             }
@@ -285,8 +284,7 @@ struct FoundView {
 /// How long the search for agents on the local network runs.
 const DISCOVER_DURATION: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Looks for agents on the local network for a few seconds. The result is a list of addresses to
-/// try, nothing more: no credential is sent and no agent is trusted by being listed.
+/// Searches the local network for agents and returns addresses to try. It sends no credential and trusts nothing it finds.
 #[tauri::command]
 async fn discover_agents(app: tauri::AppHandle) -> Result<Vec<FoundView>, String> {
     let dir = data_dir(&app)?;
@@ -321,8 +319,7 @@ async fn sign_out(app: tauri::AppHandle) -> Result<flows::SignOut, String> {
 }
 
 // ---- feature:health-metrics ----
-/// One refresh of the health and metrics screen for the saved session. Takes no argument: the
-/// address and certificate are the ones already trusted, and the three routes are fixed.
+/// Refreshes health and metrics for the saved session, using its trusted address and certificate; takes no argument.
 #[tauri::command]
 async fn agent_health(
     app: tauri::AppHandle,
@@ -334,29 +331,50 @@ async fn agent_health(
 }
 
 // ---- feature:pairing-codes ----
-/// Mints a one-time pairing code for a phone. Admin sessions only; any other session gets
-/// `status: "forbidden"`. The code is never logged or saved.
+/// Mints a one-time pairing code on this PC's agent over its local socket. The code is never logged or saved. For any other `host` it is refused with a message to do it on that computer.
 #[tauri::command]
 async fn generate_pairing_code(
-    app: tauri::AppHandle,
     host: Option<String>,
     ttl_seconds: Option<u64>,
 ) -> Result<pairing_codes::CodeView, String> {
-    pairing_codes::generate_for(
-        &data_dir(&app)?,
-        &keystore().scoped(host),
-        ttl_seconds.unwrap_or(pairing_codes::TTL_SECONDS),
-    )
-    .await
-    .map_err(|e| e.to_string())
+    local_transport::require_this_pc(host.as_deref())?;
+    let dir = local_transport::agent_data_dir().map_err(|e| e.to_string())?;
+    pairing_codes::generate_for(&dir, ttl_seconds.unwrap_or(pairing_codes::TTL_SECONDS))
+        .await
+        .map_err(|e| e.to_string())
 }
 
-/// Mints a pairing code from the agent on this PC (no computer added yet).
+/// How long to wait for the agent to end a live pairing QR when closing.
+const QR_CLOSE_BOUND: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Ends the live pairing QR of this PC's agent, waiting at most `QR_CLOSE_BOUND` for the answer. It blocks so the request is not cut off by the process exiting.
+fn close_pairing_qr_before_exit() {
+    tauri::async_runtime::block_on(async {
+        let closing = async {
+            if let Ok(dir) = local_transport::agent_data_dir() {
+                let _ = pairing_codes::close_qr(&dir).await;
+            }
+        };
+        let _ = tokio::time::timeout(QR_CLOSE_BOUND, closing).await;
+    });
+}
+
+/// Ends the live pairing QR on this PC's agent (`DELETE /pairing/qr`).
+#[tauri::command]
+async fn close_pairing_qr() -> Result<(), String> {
+    let dir = local_transport::agent_data_dir().map_err(|e| e.to_string())?;
+    pairing_codes::close_qr(&dir)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Mints a pairing code from the agent on this PC (no computer added yet): over the local socket when the
+/// agent runs, else through its command line.
 #[tauri::command]
 async fn generate_local_pairing_code(
     ttl_seconds: Option<u64>,
 ) -> Result<pairing_codes::CodeView, String> {
-    pairing_codes::generate_local(ttl_seconds.unwrap_or(pairing_codes::TTL_SECONDS))
+    pairing_codes::generate_on_this_pc(ttl_seconds.unwrap_or(pairing_codes::TTL_SECONDS))
         .await
         .map_err(|e| e.to_string())
 }
@@ -430,26 +448,26 @@ pub fn run() {
         std::process::exit(1);
     }
     tauri::Builder::default()
-        // First, as the plugin requires: a second launch hands over to the running app, which
-        // brings its window forward, and the second process exits.
+        // A second launch hands over to the running app, which is brought forward, and the second process exits.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             applog::info("a second launch was handed over to this window");
             desktop::show_main(app);
         }))
-        // Remembers the window's size and position between runs (kept in the app's config folder;
-        // it holds nothing but geometry).
+        // Saves the window's size and position between runs.
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
-        // Notifications are shown only by `desktop_notify`: the page has no permission on this plugin.
+        // Notifications are shown only by the notify command, not by the page.
         .plugin(tauri_plugin_notification::init())
         .manage(desktop::Desktop::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 desktop::on_close_requested(window, api);
             }
-            // The window is gone for good (not just hidden to the tray): stop following the computers.
+            // On a real close (not hiding to the tray), stop following the computers.
             if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
                 events::stop_all(window.app_handle());
+                // A live pairing QR is ended on close so its code cannot stay usable.
+                close_pairing_qr_before_exit();
             }
         })
         .manage(PendingPair::default())
@@ -515,9 +533,12 @@ pub fn run() {
             check_keystore,
             apps::list_host_apps,  // feature:app-catalog
             apps::launch_host_app, // feature:app-catalog
+            apps::get_apps_policy, // feature:app-catalog
+            apps::set_apps_policy, // feature:app-catalog
             agent_health,
             generate_pairing_code, // feature:pairing-codes
             generate_local_pairing_code,
+            close_pairing_qr,
             local_agent_admin,
             audit_page, // feature:audit-logs
             agent_log,
@@ -529,6 +550,8 @@ pub fn run() {
             device_actions::commands::revoke_device,
             device_actions::commands::remove_device,
             // feature:account-server
+            account_options::commands::account_options,
+            account_options::commands::account_option_set,
             account_server::commands::account_server_status,
             account_server::commands::account_server_key,
             account_server::commands::account_server_enable,

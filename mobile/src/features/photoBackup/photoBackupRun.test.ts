@@ -2,10 +2,12 @@ import type { MemoryKeyValueStore } from '../../core/storage/hostStore';
 import { transfers } from '../../core/native';
 import { keyValue } from '../../services';
 import { backupTransferId } from './photoBackupLogic';
-import { photoBackupStore, resetPhotoBackupRecord, runPhotoBackup, watchPhotoBackup } from './photoBackupService';
+import { listAlbums, photoBackupStore, resetPhotoBackupRecord, runPhotoBackup, watchPhotoBackup } from './photoBackupService';
 
 let mockAssets: { id: string }[] = [];
-let mockAlbums: { id: string }[] = [];
+let mockAlbums: { id: string; getTitle?: () => Promise<string> }[] = [];
+/** Makes reading one album's assets fail (or vanish) when it returns a rejected promise; undefined reads normally. */
+let mockAlbumRead: (albumId: string) => Promise<never> | undefined = () => undefined;
 /** File lengths the next reads return, then a steady 10; two different ones make a file look like it is still being written. */
 let mockSizes: number[] = [];
 let mockHosts: { id: string; label: string; address: string }[] = [];
@@ -20,13 +22,17 @@ jest.mock('expo-battery', () => ({ BatteryState: { CHARGING: 2, FULL: 3 }, getBa
 jest.mock('../../core/sleep', () => ({ sleep: async () => {} }));
 jest.mock('expo-media-library', () => {
   class Query {
-    album() {
+    albumId = '';
+    album(album: { id: string }) {
+      this.albumId = album.id;
       return this;
     }
     eq() {
       return this;
     }
     exe() {
+      const failed = mockAlbumRead(this.albumId);
+      if (failed) return failed;
       return Promise.resolve(mockAssets.map((a) => ({ ...a, getUri: async () => 'file:///src/x.jpg', getFilename: async () => 'x.jpg', getCreationTime: async () => Date.UTC(2026, 2, 9, 12) })));
     }
   }
@@ -374,5 +380,31 @@ describe('constraints after the photos are queued', () => {
     resume.mockClear();
     await runPhotoBackup();
     expect(resume).not.toHaveBeenCalled();
+  });
+});
+
+describe('listAlbums', () => {
+  afterEach(() => {
+    mockAlbums = [{ id: 'a1' }];
+    mockAlbumRead = () => undefined;
+  });
+
+  it('raises an error from an album that is still on the device', async () => {
+    mockAlbums = [{ id: 'a1', getTitle: async () => 'Camera' }];
+    mockAlbumRead = () => Promise.reject(new Error('read failed'));
+    await expect(listAlbums()).rejects.toThrow('read failed');
+  });
+
+  it('leaves out an album that vanished while it was read and keeps the others', async () => {
+    mockAlbums = [
+      { id: 'gone', getTitle: async () => 'Gone' },
+      { id: 'kept', getTitle: async () => 'Kept' },
+    ];
+    mockAlbumRead = (albumId) => {
+      if (albumId !== 'gone') return undefined;
+      mockAlbums = mockAlbums.filter((a) => a.id !== 'gone');
+      return Promise.reject(new Error('album not found'));
+    };
+    expect((await listAlbums()).map((a) => a.id)).toEqual(['kept']);
   });
 });

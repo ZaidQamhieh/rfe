@@ -28,8 +28,11 @@ struct Fixture {
     admin_token: String,
 }
 
-async fn fixture() -> Fixture {
+async fn fixture() -> Option<Fixture> {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return None;
+    }
     a.add_user("owner", "pw-for-device-actions");
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let store = Offloaded::new(MemoryStore::default());
@@ -45,14 +48,14 @@ async fn fixture() -> Fixture {
     )
     .await
     .unwrap();
-    Fixture {
+    Some(Fixture {
         a,
         store,
         fp,
         admin_dir,
         admin_id: admin.device_id,
         admin_token: admin.token,
-    }
+    })
 }
 
 impl Fixture {
@@ -117,7 +120,9 @@ async fn an_admin_session_changes_the_access_of_another_device_and_the_agent_agr
     if !common::modern("the wake grant") {
         return;
     }
-    let f = fixture().await;
+    let Some(f) = fixture().await else {
+        return;
+    };
     let (_d, other) = f.pair_other().await;
     let id = other.device_id.as_str();
 
@@ -285,7 +290,9 @@ async fn an_admin_session_changes_the_access_of_another_device_and_the_agent_agr
 
 #[tokio::test]
 async fn an_admin_session_revokes_then_removes_another_device_and_the_agent_agrees() {
-    let f = fixture().await;
+    let Some(f) = fixture().await else {
+        return;
+    };
     let (other_dir, other) = f.pair_other().await;
     let (_d2, bystander) = f.pair_other().await;
     let id = other.device_id.as_str();
@@ -376,7 +383,9 @@ async fn an_admin_session_revokes_then_removes_another_device_and_the_agent_agre
 
 #[tokio::test]
 async fn an_ordinary_session_is_refused_and_nothing_changes() {
-    let f = fixture().await;
+    let Some(f) = fixture().await else {
+        return;
+    };
     let (ordinary_dir, ordinary) = f.pair_other().await;
     let (_d, target) = f.pair_other().await;
     let ord = ordinary_dir.path();
@@ -438,7 +447,9 @@ async fn an_ordinary_session_is_refused_and_nothing_changes() {
 
 #[tokio::test]
 async fn acting_on_this_computers_own_device_needs_a_confirmation_and_signs_it_out() {
-    let f = fixture().await;
+    let Some(f) = fixture().await else {
+        return;
+    };
     let (_d, other) = f.pair_other().await;
 
     for call in 0..3 {
@@ -494,7 +505,9 @@ async fn acting_on_this_computers_own_device_needs_a_confirmation_and_signs_it_o
 
 #[tokio::test]
 async fn a_login_saved_without_its_device_id_still_needs_the_self_confirmation() {
-    let f = fixture().await;
+    let Some(f) = fixture().await else {
+        return;
+    };
     // An older state file: the login is there, the device id is not.
     let state = f.admin().join("state.json");
     let text = std::fs::read_to_string(&state).unwrap();
@@ -524,7 +537,9 @@ async fn a_login_saved_without_its_device_id_still_needs_the_self_confirmation()
 
 #[tokio::test]
 async fn an_ordinary_session_may_still_remove_itself_when_it_confirms() {
-    let f = fixture().await;
+    let Some(f) = fixture().await else {
+        return;
+    };
     let (dir, me) = f.pair_other().await;
     let done = actions::remove(dir.path(), &f.store, &me.device_id, true)
         .await
@@ -539,7 +554,9 @@ async fn an_ordinary_session_may_still_remove_itself_when_it_confirms() {
 
 #[tokio::test]
 async fn ids_that_could_change_the_url_are_refused_before_anything_is_sent() {
-    let f = fixture().await;
+    let Some(f) = fixture().await else {
+        return;
+    };
     for bad in ["", "..", "../settings", "a/b", "a?purge=true", "a b", "ä"] {
         let e = actions::revoke(f.admin(), &f.store, bad, true)
             .await
@@ -561,7 +578,9 @@ async fn ids_that_could_change_the_url_are_refused_before_anything_is_sent() {
 
 #[tokio::test]
 async fn without_a_login_the_actions_say_so() {
-    let f = fixture().await;
+    let Some(f) = fixture().await else {
+        return;
+    };
     let nobody = TempDir::new().unwrap();
     let e = actions::revoke(nobody.path(), &f.store, "abc", false)
         .await

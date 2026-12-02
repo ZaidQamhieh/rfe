@@ -106,10 +106,10 @@ in** on its card. It has three tabs.
 A pairing code is eight letters and digits (without 0, 1, I, O and similar look-alikes); the field
 accepts it in lower or upper case, with or without the space.
 
-**Ask the PC.** Press **Ask for approval**. The dialog shows a match code. The PC shows the same code in
-a notification, in **Devices** of the app running there, or in `rfe pair requests`. Approve only
-if the two codes are identical: the code is computed from the certificate this app saw, so a machine in
-the middle shows a different one. Then **Accept** on the PC (or `rfe pair accept`). The dialog
+**Ask the PC.** Press **Ask for approval**. The dialog shows an 8-digit code. On the PC, open
+**Devices** in the app running there, press **Allow…**, type that code and press **Accept** (from the
+command line, compare it with `rfe pair requests` and use `rfe pair accept`). The code is computed from
+the certificate this app saw, so a machine in the middle gives a different one. The dialog
 waits for the answer for about five minutes and stops with a message if it is rejected, expires or times
 out. **Not now** or `Esc` stops waiting.
 
@@ -126,7 +126,7 @@ code for the RFE phone app, so you do not have to walk to the PC and run `rfe pa
 with the QR icon at the top of the window opens the same thing in a dialog.)
 
 1. Choose the computer in **Devices** if you have several, then open its "Devices on <computer>" section. The app asks the agent for a code
-   when the page opens and shows it with the time it has left (2, 5 or 10 minutes, as set in Settings).
+   when the page opens and shows it with the time it has left (2 or 5 minutes, as set in Settings).
 2. On the phone, scan the QR code (**RFE for Android → Add computer → Scan QR**) or type the address and
    the code. The phone is paired as an ordinary device with browse access only; give it more under
    **Permissions** in the list below.
@@ -136,9 +136,10 @@ with the QR icon at the top of the window opens the same thing in a dialog.)
 
 A code works once. **New code** makes another one; it does not cancel an earlier one, which stays valid
 until it is used or its time is up. The code leaves the window when you change page or sign out, and it
-is never written to `state.json`, the keystore or the log. Only an account sign-in may do this: a computer
-paired with a code or approved on the PC sees "This login cannot create pairing codes" and the agent
-mints nothing.
+is never written to `state.json`, the keystore or the log. Closing the dialog also ends the QR
+on the agent, so a code left on a screen nobody looks at stops working. The code is asked of the agent on
+this PC over its local socket, as the user who runs it; an agent that refuses shows "This login cannot create
+pairing codes" and mints nothing.
 <!-- /feature:pairing-codes -->
 
 <!-- feature:pair-inbox -->
@@ -152,11 +153,11 @@ of at the terminal. The "Devices on <computer>" section of **Devices** lists eve
 | Device | The name the asking device gave itself. It is whatever that device sent, so do not trust it on its own. If the request would take over a device that is already paired, a line under the name says which one. |
 | From | The network address the request came from. |
 | Waiting, Expires in | How long ago it was made, and how long you have left. A request lasts 2 minutes. |
-| Match code | The code the agent worked out for this request. The device asking shows its own code. |
 
-**Accept only if the code matches the one shown on the device asking.** The code is computed from the
-certificate each side saw, so a machine in the middle shows a different one. **Allow…** opens a
-confirmation showing the code again; confirm there. The device can then collect its login, and it starts
+To accept, type the 8-digit code shown on the device asking. The PC does not show it: the code is
+computed from the certificate each side saw, so a machine in the middle gives a different one. **Allow…**
+opens a dialog ("Type the 8-digit code that device shows") with a field for the code; type it and press **Accept**. A wrong code approves nothing, and
+five wrong codes close the request. The device can then collect its login, and it starts
 with browse access only. **Refuse** answers at once. Either way the row leaves the list and the window
 says what it did. A red dot on **Devices** in the rail counts the requests that are waiting.
 
@@ -198,7 +199,7 @@ updates** and the welcome tour.
 - **Approve new devices here** decides whether this app asks you when a new device wants to join. Off, the
   request is not shown here; it still waits on the computer until someone answers it there. The app never
   approves a device by itself.
-- **Pairing code lifetime** (2, 5 or 10 minutes) is how long a code made on **Devices** works. A code
+- **Pairing code lifetime** (2 or 5 minutes) is how long a code made on **Devices** works. A code
   also works only once.
 - **Sign out all phones** revokes every device of the connected computer that signed in with a code or
   was approved (not owner logins and not this app), after you confirm.
@@ -411,6 +412,7 @@ account server's accounts sign in to the computer with full owner access, so onl
 | This agent has no account server support. | The agent is too old for it. Update the agent. |
 | That computer sent something that is not an account-server key | The reply to the key look-up was not a 32-byte Ed25519 public key. Nothing was changed; check the address. |
 | The key no longer matches the fingerprint you confirmed | The key changed between the look-up and the trust press. Nothing was trusted. Look the key up again and compare the fingerprint again. |
+| Change this on that computer itself; this app cannot change another computer's account-server settings. | You pressed a change (turn the account server on or off, **Trust this account server**, **Stop trusting**) while another computer was selected. The agent accepts these changes only from the person at its own PC, through its local socket, which this app reaches for this computer alone. Nothing was sent. Make the change on that computer (its own Settings, Security, Account server, or `rfe accounts` there); reading the settings still works from here. |
 | Enter the address of the computer you want to trust | Look-up needs `host:port`, for example `192.168.1.20:8765`. Choose a computer you know to fill it in. |
 | Revoked, Removed, Saved the access of | The action worked. "This computer is signed out; sign in again to continue." follows when it was this computer's own row. |
 | The list could not be refreshed | The action worked, but loading the list again failed (the text after the colon says why). Press Refresh. |
@@ -422,6 +424,7 @@ Find the message the window shows. Messages from the agent:
 | The window says | Code | What to do |
 |---|---|---|
 | Wrong username or password. | `INVALID_CREDENTIALS` | Check the username and password (the password is case-sensitive). Accounts are made on the PC with `rfe adduser`. |
+| Signing in, registering and account keys over the network are turned off on this computer. | `ACCOUNTS_DISABLED` | The agent answered 403: the owner has not turned on the account option, so it refuses sign-in, registration and account-key requests that arrive over the network. Turn the option on at that computer itself (its own Settings, or the local owner), then try again. |
 | That pairing code is wrong, expired or already used. Generate a new one on the PC. | `INVALID_CODE` | Pairing codes work once and expire. Run `rfe pair` on the PC for a new one. |
 | PAIR_REPLACES: this computer already has a device with this id and a different key, so a pairing code cannot replace it — ask for approval on the computer instead, or remove the old device there first (rfe remove <id>) | `PAIR_REPLACES` | The agent already knows a device with this id under a different key (for example after a reinstall), and a pairing code cannot replace it. The code is not used up. Ask the agent to approve this computer on the PC instead (the sign-in without a code), or run `rfe devices` and `rfe remove <id>` on the PC to forget the old device, then pair again. |
 | The agent no longer accepts this sign-in attempt (it expired or was already used). Try again. | `INVALID_NONCE` | Press the button again. Each attempt asks the agent for a fresh challenge. |
@@ -446,6 +449,10 @@ Messages from this app:
 | Could not sign out of | Settings for a computer: signing out failed, and the text after the colon says why. You are still signed in on this computer; try again. |
 | the RFE agent did not answer within 10 seconds and was stopped; try again | Pairing a phone with no computer added, or an action on the Devices page of this PC: the agent program on this PC did not finish in time (it may be busy or stuck), so the app stopped it. Nothing was changed by the call that timed out; try again. If it keeps happening, run `rfe status` in a terminal, or restart the agent. |
 | Pairing requests could not be refreshed | The Devices page could not ask a computer for the phones waiting to pair (the text after the colon says why). The list below the message is the last one that was read, so it may be out of date; a request may have expired or been answered elsewhere. Press Try again, or check the connection to that computer. |
+| The agent on this PC could not be read | The Devices page shows this PC's phones by running the agent program on this PC, and the last look failed (the text after the colon says why). The page keeps the last list it read and shows this notice until a look works again; one failed look does not hide the list, two in a row do. Press Try again, or run `rfe status` in a terminal. |
+| Could not refresh the (devices, history, folder, transfers or tools) | The page you have open re-reads its data every few seconds, and the last read failed (the text after the colon says why). The message appears once for each run of failures and the page keeps trying. |
+| Live updates are off | The window could not set up the listener that tells it at once when a computer changes, so it falls back to reading every few seconds. The page still works, a little later. Restarting the app usually fixes it. |
+| releases but none is a desktop release for the | Check for updates: GitHub answered with a list of releases, but none of them is a desktop release this app may take on the chosen channel (other products' releases, drafts, and, on Stable, pre-releases are skipped). Choose Beta to include pre-releases, or look at the release page. |
 | cannot reach the agent securely | Nothing answered, or the connection failed. Check that the agent is running, the address and port are right, and no firewall is in the way. The text after the colon is the reason. |
 | This agent's certificate is not the one you trusted | The agent presented a different certificate than the one you pinned. Do not sign in. If you did replace or reinstall the agent, open Devices and choose Forget computer on its card, then add it again and compare the new fingerprint. If you did not, something else is answering at that address. |
 | the agent presented no certificate | The address answers but not with TLS. It is not an RFE agent. |
@@ -479,10 +486,24 @@ Messages from this app:
 | Signed out on this computer. Sign in to continue. | You switched to a computer that has no saved login (you signed out of it, or only trusted it). Sign in; the account name is filled in. |
 | Type the new computer's address. Your current login stays saved. | Shown when you press **Add a computer**. Nothing was changed on the computer you were using. |
 | This login cannot create pairing codes. Only a session signed in with the account can; a computer paired with a code or approved on the PC cannot. | The agent refused (`FORBIDDEN`) because this computer is not an account session. Sign out and sign in with the account, or run `rfe pair` on the PC. |
-| This pairing code has expired. Generate a new one. | The code's lifetime (2, 5 or 10 minutes, set in Settings) is up and it was removed from the window. Press **New code**. |
+| This pairing code has expired. Generate a new one. | The code's lifetime (2 or 5 minutes, set in Settings) is up and it was removed from the window. Press **New code**. |
 | unexpected response: the agent sent no pairing code | The agent answered without a code. Update the agent and the app; if both are current, report it. |
 | This login cannot answer pairing requests. | This computer was paired with a code or approved on the PC, and the agent lets only an account answer. Sign out and sign in with the account, or use `rfe pair accept` or `reject` on the PC. |
 | This agent is too old to list pairing requests | Answering from the window needs `agent-v1.0.0` or newer. Update the agent, or answer on the PC. |
+| The RFE agent on this PC is too old for this app (it does not offer the local-api feature). Update the agent on this PC. | Pairing codes, answering pairing requests and the app allowlist go to the agent on this PC over its local socket, and this agent does not offer that yet. Update the agent (the app and the agent need not be the same version), then try again. |
+| This desktop app is too old for the RFE agent on this PC. Update the desktop app. | The agent on this PC refused the app's version (`CLIENT_TOO_OLD`). Update the desktop app. |
+| The RFE agent on this PC is not running (it has no local socket). Start it, or update it if it is an old version. | The app looks for the agent's local socket in its data folder (`$RFE_DATA_DIR`, else `.rfe` in your home folder) and found none. Start the agent (`systemctl --user start rfe.service`, or the agent's own start-up on Windows), or update it if it is older than the local socket. A pairing code can still be made on this PC through the agent's command line. |
+| the RFE agent on this PC did not answer within | The agent's local socket exists but nothing answered in time (1 second for the version check, 30 seconds for the operation itself). The agent may be stuck or starting; wait a moment and try again, or restart it. |
+| the RFE agent on this PC could not be reached | The local socket exists but the connection failed (an agent that stopped without removing it, or another user's agent). Start the agent as the same user that runs this app. |
+| the RFE agent on this PC did not finish its answer | The agent closed the connection while it was answering. Try again; if it repeats, look in the agent's log. |
+| The RFE agent on this PC is not running (it has no local socket). Start it, or update it if it is an old version. | The app found no socket or pipe for the agent on this PC: the agent is stopped, or it is older than this app. Start it from the tray or from a terminal (rfe); update it if it is an old version. |
+| The RFE agent on this PC is busy and did not answer in time. Wait a moment and try again. | The agent's socket is there, but it did not answer within a few seconds (for example while it is busy with a large listing). Wait and try again; the app does not treat this as a stopped agent. |
+| The RFE agent's local pipe on this PC is served by a different user, or by a process that could not be identified, so this app sent nothing to it. Stop that process, or start the agent as the same user that runs this app. | On Windows the app sends a request to the agent's pipe only when the process serving it is the same user that runs the app. Another user or an unidentified process is refused. Stop that process, or start the agent as the same user. |
+| that is not an account option | The window asked to switch an account option the app does not have. Report it. |
+| the Windows local pipe is not built yet | On Windows this app cannot yet reach the agent's local channel for pairing codes, pairing requests and the app allowlist; use `rfe` in a terminal on the PC for those until a later version. |
+| cannot find this PC's home folder | The app could not work out where the agent keeps its data. Set `RFE_DATA_DIR` to the agent's data folder and start the app again. |
+| bad local request | An internal error building the request to the agent on this PC. Report it. |
+| This can only be approved or changed on that computer itself: the agent serves it only to the person at its own PC. Approve or change this on that computer. | Approving a pairing request, making a pairing code and changing the app allowlist are done only by the person at the PC that runs the agent, so this window refuses them for any other computer in your list. Sit at that computer (or use its own RFE app) to do it. |
 | The agent holds at most 3 waiting requests. | Shown when three are waiting: a fourth is refused (the device asking sees that the PC is busy) until you answer one or one expires. |
 | Accepted ..., Refused ... | Your answer reached the agent. An accepted device collects its login on its own. |
 | That request already expired or was answered on the PC. | The request ran out of time, or someone answered it (at the PC, or from another window) a moment before you did. Nothing was changed by your press. Ask the device to try again if it was a good one. |
@@ -609,6 +630,15 @@ What it takes:
 
 Success means the PC's launcher accepted the request, not that the app finished starting.
 
+**Allowed apps** (the button at the top right of Tools → Apps) is where the PC's owner chooses which apps
+other devices, phones and other computers alike, may see and run on this PC. The switch at the top says
+whether devices can run every app or only the ones ticked below; tick cards to allow them, use **Allow all** or
+**Allow none**, then press **Save**. Nothing changes until you save, and **Discard** puts the list back. A new
+install starts limited with nothing allowed, so a phone sees no apps until you tick some; an upgraded install
+stays unlimited until you switch it on. Only this window, on the PC itself, can change the list: a phone
+signed in as owner cannot. Apps that are not allowed are hidden from other devices and refused if asked for
+by id. This window is never limited. **Open apps** goes back to the launch list.
+
 Messages from the agent for these two screens:
 
 | The window says | Code | What to do |
@@ -618,12 +648,13 @@ Messages from the agent for these two screens:
 | This computer is not allowed to use the PC's apps. On the PC's agent, turn on app viewing and launching for this computer. | `CAPABILITY_DENIED` | A newer agent answers this one code when this computer lacks the right to see or to start the PC's apps. Turn on "view apps" and "launch apps" for this computer's device on the agent (an account session can change it), then press Refresh. |
 | That app is no longer in the PC's catalog. It may have been uninstalled. Refresh the list. | `APP_NOT_FOUND` | The app was removed from the PC after the list was loaded. Press Refresh. |
 | The PC has no way to start that app. It is listed but cannot be launched from here. | `APP_NOT_LAUNCHABLE` | The PC knows the app but has no way to start it (for example its desktop entry has no command, or the program it names is missing). Nothing can be done from here. |
+| The owner of this computer has not allowed that app to be used from other devices. Allow it under Allowed apps on the PC. | `APP_NOT_ALLOWED` | The PC's owner limits which apps other devices may use, and this one is not on the list. On the PC, open Tools, then Apps, then Allowed apps, and tick it. |
 | The PC is already starting another app. Wait a moment, then try again. | `APP_LAUNCH_BUSY` | The agent starts one app at a time. Wait a few seconds and press Launch again. |
 | Nobody is signed in to a graphical desktop on the host, so there is nowhere to open the app. Sign in at the PC, then try again. | `NO_INTERACTIVE_SESSION` | The agent only opens apps on a screen someone is signed in to. Sign in to the PC's desktop, then try again. |
 | The PC's app launcher is not available (on Linux it needs the gio tool). Install it on the PC, then try again. | `APP_LAUNCH_UNAVAILABLE` | The agent's launcher is missing. On Linux the PC needs `gio` (the `glib2` or `libglib2.0-bin` package) on the agent's PATH. |
 | The PC tried to start the app and could not. Check that it still works on the PC. | `APP_LAUNCH_FAILED` | The launcher accepted the request but could not start the program. Try it on the PC itself. |
-| Too many requests for the app list. Wait a minute, then refresh. | `APP_CATALOG_RATE_LIMITED` | The agent allows 60 list requests a minute per computer. Wait a minute. |
-| Too many app launches. The agent allows only a few per minute. Wait a minute, then try again. | `APP_LAUNCH_RATE_LIMITED` | The agent allows 5 launches a minute per computer. Wait a minute. |
+| Too many requests for the app list. Wait a minute, then refresh. | `APP_CATALOG_RATE_LIMITED` | The agent allows 120 list requests a minute per computer. Wait a minute. |
+| Too many app launches. The agent allows only a few per minute. Wait a minute, then try again. | `APP_LAUNCH_RATE_LIMITED` | The agent allows 15 launches a minute per computer. Wait a minute. |
 | The PC's operating system does not support the app catalog yet. | `APP_CATALOG_UNSUPPORTED` | The agent runs on a system with no app catalog. Nothing can be done. |
 | The agent refused the app id as malformed. This is a bug in the app. | `BAD_APP_ID` | The app sent an id the agent does not accept. This is a bug in the app. Report it with the log level set to Detailed. |
 

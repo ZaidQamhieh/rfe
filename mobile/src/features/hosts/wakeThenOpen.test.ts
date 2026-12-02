@@ -16,6 +16,8 @@ function deps(over: Partial<Parameters<typeof wakeThenOpen>[0]> = {}) {
     now: () => t,
     timeoutMs: 10_000,
     intervalMs: 2_000,
+    isCancelled: () => false,
+    onWaking: () => {},
   };
   return { d: { ...base, ...over }, calls };
 }

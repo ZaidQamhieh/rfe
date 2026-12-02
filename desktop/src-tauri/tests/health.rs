@@ -50,6 +50,9 @@ fn now_ms() -> i64 {
 #[tokio::test]
 async fn an_admin_session_gets_every_field_the_screen_shows() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let (dir, store, fp) = admin_session(&a).await;
 
     let s = health::agent_health(dir.path(), &store).await.unwrap();
@@ -113,6 +116,9 @@ async fn an_admin_session_gets_every_field_the_screen_shows() {
 #[tokio::test]
 async fn a_pairing_code_session_gets_the_forbidden_state_and_still_sees_the_health() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let (dir, store) = code_session(&a).await;
 
     let s = health::agent_health(dir.path(), &store)
@@ -141,6 +147,9 @@ async fn a_pairing_code_session_gets_the_forbidden_state_and_still_sees_the_heal
 #[tokio::test]
 async fn an_agent_that_is_down_is_reported_at_once_with_what_to_check() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let (dir, store, _fp) = admin_session(&a).await;
     drop(a); // kills the agent; its port now refuses connections
 
@@ -208,6 +217,9 @@ async fn an_agent_that_answers_nothing_times_out_with_a_clear_message() {
 #[tokio::test]
 async fn a_revoked_login_is_reported_and_its_dead_token_is_dropped() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let (dir, store, _fp) = admin_session(&a).await;
     let device = flows::load_saved(dir.path(), &store).unwrap().device_id;
     a.revoke_cli(&device);
@@ -244,6 +256,9 @@ async fn without_a_login_nothing_is_sent() {
 #[tokio::test]
 async fn a_forgotten_pin_ends_the_session_instead_of_trusting_the_old_certificate() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let (dir, store, _fp) = admin_session(&a).await;
     // Forget the trust while a login for that address is still saved (a leftover state).
     let state = dir.path().join("state.json");
@@ -294,6 +309,9 @@ fn missing_optional_fields_and_unknown_ones_are_tolerated() {
 #[tokio::test]
 async fn the_bare_answer_a_stranger_gets_from_the_real_agent_parses() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let raw = Raw::new(&a.host);
     let h: Health = raw
         .http

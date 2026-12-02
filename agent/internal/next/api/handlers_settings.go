@@ -25,7 +25,7 @@ const (
 
 // MiscServices are the optional services behind search, thumbnails, share links,
 // settings and the audit trail. A nil service leaves its routes answering
-// 501 NOT_IMPLEMENTED, so a build without it still starts.
+// 501 NOT_IMPLEMENTED.
 type MiscServices struct {
 	Search    SearchService
 	Thumbs    ThumbService
@@ -36,23 +36,24 @@ type MiscServices struct {
 	ShareBaseURL func() string
 	Settings     SettingsService
 	Audit        AuditLog
+	// AccountServer is the optional account-server role; nil leaves its routes answering 501.
+	AccountServer AccountServerService
 }
 
-// SettingsService reads and changes the host settings. *settings.Service
-// satisfies it.
+// SettingsService reads and changes the host settings.
 type SettingsService interface {
 	Get() settings.Settings
 	Update(u settings.Update) (settings.Settings, error)
 }
 
-// AuditLog records and lists audit events. *audit.Log satisfies it.
+// AuditLog records and lists audit events.
 type AuditLog interface {
 	Try(ev audit.Event)
 	List(limit int, before int64) (audit.Page, error)
 }
 
-// registerMiscHandlers adds the handlers of search, thumbnails, share links,
-// settings and the audit trail to the registry of s.
+// registerMiscHandlers adds the search, thumbnail, share, settings and audit
+// routes to the registry of s.
 func registerMiscHandlers(s *Server, m map[string]handlerFunc) {
 	m[routeKey(get, "/search")] = s.search
 	m[routeKey(get, "/thumb")] = s.thumb
@@ -64,11 +65,12 @@ func registerMiscHandlers(s *Server, m map[string]handlerFunc) {
 	m[routeKey(patch, "/settings")] = s.settingsPatch
 	m[routeKey(get, "/settings/bandwidth")] = s.bandwidthGet
 	m[routeKey(put, "/settings/bandwidth")] = s.bandwidthPut
+	m[routeKey(get, "/apps/policy")] = s.appsPolicyGet
+	m[routeKey(put, "/apps/policy")] = s.appsPolicyPut
 	m[routeKey(get, "/audit")] = s.auditList
 }
 
-// FileCapsJSON is what the calling device may do with files (openapi
-// AgentSettings.fileCapabilities).
+// FileCapsJSON lists what the calling device may do with files.
 type FileCapsJSON struct {
 	Browse   bool `json:"browse"`
 	Download bool `json:"download"`
@@ -76,9 +78,10 @@ type FileCapsJSON struct {
 	Modify   bool `json:"modify"`
 	Delete   bool `json:"delete"`
 	Share    bool `json:"share"`
+	Wake     bool `json:"wake"`
 }
 
-// AgentSettingsJSON is the settings answer (openapi AgentSettings).
+// AgentSettingsJSON is the settings answer.
 type AgentSettingsJSON struct {
 	IsAdmin               bool         `json:"isAdmin"`
 	EffectiveScope        string       `json:"effectiveScope"`
@@ -91,25 +94,31 @@ type AgentSettingsJSON struct {
 	PhotoBackupAvailable  bool         `json:"photoBackupAvailable"`
 	PhotoBackupRoot       *string      `json:"photoBackupRoot,omitempty"`
 	FileCapabilities      FileCapsJSON `json:"fileCapabilities"`
+	// AddCentral and HostCentral are the owner's account options; only an admin sees them.
+	AddCentral  *bool `json:"addCentral,omitempty"`
+	HostCentral *bool `json:"hostCentral,omitempty"`
 }
 
-// settingsPatchBody is the JSON of PATCH /settings; a missing or null field is
-// left as it is.
+// settingsPatchBody is the JSON body of a settings update; a missing or null
+// field is left as it is.
 type settingsPatchBody struct {
 	ReadOnly        *bool     `json:"readOnly"`
 	Roots           *[]string `json:"roots"`
 	AgentName       *string   `json:"agentName"`
 	AllowSharing    *bool     `json:"allowSharing"`
 	PhotoBackupRoot *string   `json:"photoBackupRoot"`
+	// AddCentral and HostCentral switch the account options; only the local owner may send them.
+	AddCentral  *bool `json:"addCentral"`
+	HostCentral *bool `json:"hostCentral"`
 }
 
-// BandwidthJSON is the body of the bandwidth routes (openapi BandwidthSettings).
+// BandwidthJSON is the bandwidth settings body.
 type BandwidthJSON struct {
 	MaxUploadBytesPerSec   int64 `json:"maxUploadBytesPerSec"`
 	MaxDownloadBytesPerSec int64 `json:"maxDownloadBytesPerSec"`
 }
 
-// bandwidthPutBody is the JSON of PUT /settings/bandwidth; a missing field keeps
+// bandwidthPutBody is the JSON body of a bandwidth update; a missing field keeps
 // its current limit.
 type bandwidthPutBody struct {
 	MaxUploadBytesPerSec   *int64 `json:"maxUploadBytesPerSec"`
@@ -141,10 +150,9 @@ func hasParentPrefix(rel string) bool {
 	return len(rel) > len(parentDir) && rel[:len(parentDir)] == parentDir && rel[len(parentDir)] == filepath.Separator
 }
 
-// effectiveView is the policy one device meets: read-only when the host or the
+// effectiveView returns the policy a device meets: read-only when the host or the
 // device is, and its folders narrowed by its jail. denied is true when the jail
-// lies outside every host folder, which means no access at all (an empty roots
-// list would otherwise mean unrestricted).
+// lies outside every host folder, which means no access at all.
 func effectiveView(set settings.Settings, p authz.Principal) (roots []string, readOnly, denied bool) {
 	readOnly = set.ReadOnly || p.ReadOnly
 	roots = append([]string{}, set.Roots...)
@@ -161,15 +169,15 @@ func effectiveView(set settings.Settings, p authz.Principal) (roots []string, re
 // fileCapsOf lists what the caller may do with files; an admin device may do all.
 func fileCapsOf(p authz.Principal) FileCapsJSON {
 	if p.Admin {
-		return FileCapsJSON{true, true, true, true, true, true}
+		return FileCapsJSON{true, true, true, true, true, true, p.CanWake}
 	}
 	g := p.Grants
-	return FileCapsJSON{g.Browse, g.Download, g.Upload, g.Modify, g.Delete, g.Share}
+	return FileCapsJSON{g.Browse, g.Download, g.Upload, g.Modify, g.Delete, g.Share, p.CanWake}
 }
 
 // withSharingPolicy clears the share capability while sharing is switched off on
-// the host, so an app never offers a link the agent would refuse. The grant is
-// kept in the store and applies again when sharing is switched back on.
+// the host. The stored grant is kept and applies again when sharing is switched
+// back on.
 func withSharingPolicy(c FileCapsJSON, allowSharing bool) FileCapsJSON {
 	if !allowSharing {
 		c.Share = false
@@ -203,6 +211,8 @@ func settingsView(set settings.Settings, p authz.Principal) AgentSettingsJSON {
 		out.Roots = append([]string{}, set.Roots...)
 		root := set.PhotoBackupRoot
 		out.PhotoBackupRoot = &root
+		addCentral, hostCentral := set.AddCentral, set.HostCentral
+		out.AddCentral, out.HostCentral = &addCentral, &hostCentral
 	} else if available {
 		root := set.PhotoBackupRoot
 		out.PhotoBackupRoot = &root
@@ -211,7 +221,7 @@ func settingsView(set settings.Settings, p authz.Principal) AgentSettingsJSON {
 }
 
 // settingsError turns a refused setting into a BAD_REQUEST that names only the
-// field: the validator's reason may contain a host path.
+// field.
 func settingsError(err error) error {
 	var invalid *settings.InvalidError
 	if errors.As(err, &invalid) {
@@ -239,8 +249,8 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// settingsPatch applies the given host settings (admin only, by the route table)
-// and answers with the new settings. A refused value changes nothing.
+// settingsPatch applies the given host settings (admin only) and answers with
+// the new settings. A refused value changes nothing.
 func (s *Server) settingsPatch(w http.ResponseWriter, r *http.Request) error {
 	svc := s.cfg.Misc.Settings
 	if svc == nil {
@@ -254,13 +264,20 @@ func (s *Server) settingsPatch(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(r, &body); err != nil {
 		return err
 	}
+	// The account options are switched only at this computer: a remote admin device
+	// is refused as a whole, before anything is changed.
+	if (body.AddCentral != nil || body.HostCentral != nil) && !c.principal.LocalOwner {
+		return &apiError{kind: ErrForbidden, msg: msgLocalOnly}
+	}
 	updated, err := svc.Update(settings.Update{
 		ReadOnly: body.ReadOnly, Roots: body.Roots, AgentName: body.AgentName,
 		AllowSharing: body.AllowSharing, PhotoBackupRoot: body.PhotoBackupRoot,
+		AddCentral: body.AddCentral, HostCentral: body.HostCentral,
 	})
 	if err != nil {
 		return settingsError(err)
 	}
+	s.auditSettingsChanged(c, body)
 	writeJSON(w, http.StatusOK, settingsView(updated, c.principal))
 	return nil
 }
@@ -282,6 +299,10 @@ func (s *Server) bandwidthPut(w http.ResponseWriter, r *http.Request) error {
 	if svc == nil {
 		return notYet
 	}
+	c, err := callOf(r)
+	if err != nil {
+		return err
+	}
 	var body bandwidthPutBody
 	if err := decodeJSON(r, &body); err != nil {
 		return err
@@ -292,6 +313,7 @@ func (s *Server) bandwidthPut(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return settingsError(err)
 	}
+	s.auditAdmin(c, audit.ActionSettingsChanged, "bandwidth", bandwidthChanged(body))
 	writeJSON(w, http.StatusOK, BandwidthJSON{updated.MaxUploadBytesPerSec, updated.MaxDownloadBytesPerSec})
 	return nil
 }

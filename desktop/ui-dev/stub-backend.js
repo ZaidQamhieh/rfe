@@ -110,7 +110,7 @@
     local_rename({ path, newName }) { const dir = path.slice(0, path.lastIndexOf('/')) || '/'; try { Sim.fs.rename('local', dir, path.slice(path.lastIndexOf('/') + 1), newName); } catch (e) { return err(e.message); } return delay(entry(node('local', J(dir, newName)), J(dir, newName)), 3); },
     local_delete({ path }) { const dir = path.slice(0, path.lastIndexOf('/')) || '/'; try { Sim.fs.remove('local', dir, [path.slice(path.lastIndexOf('/') + 1)]); } catch (e) { return err(e.message); } return delay(null, 3); },
     rename_host() { return null; }, remove_host() { return { wasActive: false }; }, switch_host() { return {}; }, sign_out() { return {}; },
-    generate_pairing_code() { return delay({ status: 'ok', code: '482913', expiresInSeconds: 600, qr: JSON.stringify({ address: '192.168.1.20:7443', certFingerprint: 'AB', code: '482913' }) }, 20); },
+    generate_pairing_code() { return delay({ status: 'ok', code: '482913', expiresInSeconds: 300, qr: JSON.stringify({ address: '192.168.1.20:7443', certFingerprint: 'AB', code: '482913' }) }, 20); },
     local_agent_admin({ args }) {
       const now = Math.floor(Date.now() / 1000);
       if (args[0] === 'devices') return delay(JSON.stringify([{ id: 'e13a4291', label: 'Mobile App', created: now - 86400 * 3, revoked: false, readOnly: false, lastSeen: now - 60, lastAddress: '192.168.1.109', jailRoot: '', canBrowse: true, canDownload: true, canUpload: false, canModify: false, canDelete: false, canShare: false, viewApps: false, launchApps: false }, { id: 'b77c02aa', label: 'Pixel 8', created: now - 86400 * 20, revoked: false, readOnly: true, lastSeen: now - 86400, lastAddress: '192.168.1.55', jailRoot: '/home/zaid/Photos', canBrowse: true, canDownload: true, canUpload: true, canModify: false, canDelete: false, canShare: false, viewApps: true, launchApps: false }]), 20);
@@ -118,7 +118,8 @@
       if (args[0] === 'audit') return delay(JSON.stringify([{ id: 2, at: iso(Date.now() - 3600e3), action: 'device_paired', actor: 'Mobile App', target: 'e13a4291', detail: '' }, { id: 1, at: iso(Date.now() - 7200e3), action: 'login', actor: 'zaid', target: '', detail: 'password' }]), 20);
       return delay('', 20);
     },
-    generate_local_pairing_code() { return delay({ status: 'ok', code: 'DB5QZMHJ', expiresInSeconds: 600, qr: JSON.stringify({ address: '192.168.1.100:8765', certFingerprint: 'AB', pairingCode: 'DB5QZMHJ' }) }, 20); },
+    close_pairing_qr() { return delay(null, 5); },
+    generate_local_pairing_code() { return delay({ status: 'ok', code: 'DB5QZMHJ', expiresInSeconds: 300, qr: JSON.stringify({ address: '192.168.1.100:8765', certFingerprint: 'AB', pairingCode: 'DB5QZMHJ' }) }, 20); },
     list_devices() { return delay([], 5); }, list_pair_requests() { return delay({ requests: [] }, 5); },
     list_host_apps() { return delay({ apps: [] }, 5); },
     discover_agents() { return delay([], 400); },
@@ -127,6 +128,7 @@
     set_device_access() { return delay(null, 5); }, revoke_device() { return delay({ signedOut: false }, 5); }, remove_device() { return delay(null, 5); },
     audit_page() { return delay({ forbidden: false, entries: [{ at: iso(Date.now() - 3600e3), action: 'login', target: 'zaid', detail: 'password', actor: '' }, { at: iso(Date.now() - 7200e3), action: 'device pair', target: 'Pixel 8', detail: '', actor: '' }] }, 10); },
     launch_host_app() { return delay(null, 5); },
+    get_apps_policy() { return delay({ restricted: false, allowed: [] }, 5); }, set_apps_policy(a) { return delay({ restricted: !!a.restricted, allowed: a.allowed || [] }, 5); },
     request_pairing() { return delay(null, 5); }, poll_pairing() { return delay({ status: 'pending', saved: null }, 5); }, cancel_pairing() { return null; },
     diagnostics() { return 'RFE Desktop diagnostics\napp version: dev (stub)'; },
     choose_download_folder() { return delay('/home/zaid/Downloads/Chosen', 5); }, reset_download_folder() { return '/home/zaid/Downloads/RFE Desktop'; },
@@ -145,7 +147,9 @@
     account_server_enable({ enabled }) { state.acct.enabled = !!enabled; return delay({ enabled: state.acct.enabled, name: state.acct.name, keyFingerprint: state.acct.enabled ? 'EF56 7890 AB12 CD34' : null, trustedServer: state.acct.trusted, offered: null }, 5); },
     account_server_trust({ name, publicKey, keyFingerprint }) { state.acct.trusted = { name, publicKey, keyFingerprint }; return delay({ enabled: state.acct.enabled, name: state.acct.name, keyFingerprint: state.acct.enabled ? 'EF56 7890 AB12 CD34' : null, trustedServer: state.acct.trusted, offered: null }, 5); },
     account_server_untrust() { state.acct.trusted = null; return delay({ enabled: state.acct.enabled, name: state.acct.name, keyFingerprint: state.acct.enabled ? 'EF56 7890 AB12 CD34' : null, trustedServer: null, offered: null }, 5); },
-    app_settings() { return { logLevel: 'info', version: '1.0.0' }; }
+    app_settings() { return { logLevel: 'info', version: '1.0.0' }; },
+    account_options() { return { addCentral: false, hostCentral: false }; },
+    account_option_set({ name, on }) { return { addCentral: name === 'addCentral' ? !!on : false, hostCentral: name === 'hostCentral' ? !!on : false }; }
   };
   function startX(host, dir, path, other, isDir) {
     const sim = simHost(host); const name = path.slice(path.lastIndexOf('/') + 1);

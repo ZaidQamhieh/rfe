@@ -9,11 +9,29 @@ info:
     embedded browser companion can instead use its same-origin HttpOnly session cookie;
     it requests that mode with `X-RFE-Web-Session: 1`, and the agent omits `deviceToken`
     from the authentication response. Native clients continue to receive bearer tokens.
+    Clients send the integer `X-RFE-Client-Api` header (the apiVersion they implement) on every authenticated
+    request. It is compared with the agent's minimum client apiVersion (Health.minClientApiVersion) and, when the
+    minimum is above 1, a request that sends no value or a lower one is refused with 426 `CLIENT_TOO_OLD`;
+    while the minimum is 1 the header changes nothing. The minimum is the agent's own and never comes from a request.
     Clients may send an optional `X-RFE-Client-Version` header (e.g.
     "1.10.0+18") on every authenticated request; the agent records this plus the
     caller's network address against the device row. Admin devices see those fields
     for all devices via GET /devices (see Device.lastAddress / Device.lastVersion);
     ordinary paired devices receive only their own minimal device record.
+
+    Local socket. The agent also serves this same API, as plain HTTP/1.1 (no TLS, no
+    HTTP/2), on a Unix domain socket at `<data dir>/local/api.sock` (mode 0600 in a 0700
+    folder; Windows has no local transport yet). Only the operating-system user the agent
+    runs as may connect: the agent checks the kernel's peer credentials on every connection
+    and closes any other user's, root included, before reading a request. A request on the
+    socket needs no token and any token sent is ignored; it runs as the "local owner", an
+    admin whose global read-only mode and roots still apply but which has no jail. The
+    routes that need no credential are not served there, except GET /health (the
+    others answer 404 NOT_FOUND). The local owner is audited as actor `local:<uid>`, and a
+    TCP connection from 127.0.0.1 is an ordinary remote caller, never the local owner.
+    Local-owner only (any other caller, even an admin device, gets 403 FORBIDDEN):
+    POST /pairing/generate, GET /pair/requests, POST /pair/requests/{id}/approve,
+    POST /pair/requests/{id}/reject and PUT /apps/policy.
 
     A device's token is "admin" (Device.viaLogin=true) if it was obtained via /login or
     /register (proof of the single account's password) rather than /pair (a one-time
@@ -55,11 +73,14 @@ paths:
     get:
       summary: Liveness probe (unauthenticated)
       description: >
-        Reachable without a token, but only `status` is guaranteed for an
+        Reachable without a token, but only `status` and `accountsOn` (FR-13) are guaranteed for an
         unauthenticated (or invalid-token) caller — name/version/os/readOnly/
         address/tailscaleAddress/macAddress are only included for a caller
         presenting a valid, non-revoked device bearer token or valid same-origin
         browser session, so an unpaired caller can't fingerprint or map the host.
+        A caller on the local socket (see the top-level description) gets the full
+        answer without a token, and its `features` also lists `local-api`; no other
+        caller ever sees that feature.
       security: []
       responses:
         "200":
@@ -104,7 +125,11 @@ paths:
         renamed, changed, deleted or restored (also sent when an upload completes). settings: the
         agent settings changed. devices (admin only): a device or pairing request was added,
         approved, rejected, revoked, removed or had its limits changed. audit (admin only): an
-        audit entry was recorded. Admin-only kinds are not sent to other devices.
+        audit entry was recorded. apps (only to devices with the ViewApps grant): an app was launched or
+        stopped through the agent, or an app process started or ended on the PC; it carries no app or
+        process name, and the client refetches GET /apps. The agent checks the PC for such changes
+        every 2 s, and only while at least one stream is open. Admin-only kinds are not sent to other
+        devices.
       security: [{ deviceToken: [] }]
       responses:
         '200':
@@ -113,7 +138,7 @@ paths:
             text/event-stream:
               schema:
                 type: string
-                enum: [hello, transfers, files, settings, devices, audit]
+                enum: [hello, transfers, files, settings, devices, audit, apps]
               example: |
                 id: 7
                 event: files
@@ -241,6 +266,51 @@ paths:
               schema: { type: array, items: { $ref: '#/components/schemas/UserSummary' } }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Add a login account (rfe adduser over the daemon)
+      description: >
+        On the local socket (the agent's own operating-system user) this always works and needs no token or password
+        re-entry. Over HTTPS it is refused with 403 FORBIDDEN unless the owner turned on an account option
+        (`addCentral` or `hostCentral` in PATCH /settings, both off by default), the caller is an owner device (signed in with
+        the account password), and the body carries that owner's own password as `currentPassword` (a missing one is
+        400, a wrong one 401 INVALID_CREDENTIALS). Each source address gets 5 tries a minute over HTTPS (429
+        RATE_LIMITED). The password re-entry is one more guess at the owner's account password: it is counted
+        with the logins of POST /login, per account and per source (see there), so wrong re-entries lock that
+        source out of the account and the one-check-per-2-seconds gate applies. Every call leaves one audit row (`user_added` or `user_add_failed`) that never holds a
+        password. A session an account server vouched for is refused with 403 FORBIDDEN.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserCreate' }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserSummary' }
+        '400':
+          description: >
+            Username empty, over 128 bytes, with control characters or surrounding spaces; password under 8
+            characters or over 72 bytes; or `currentPassword` missing over HTTPS. code=BAD_REQUEST.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409':
+          description: That username is already registered. code=USERNAME_TAKEN.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        '429':
+          description: >
+            More than 5 tries a minute from this source over HTTPS, this source is locked out of the owner's account
+            after 30 wrong passwords in 15 minutes, or another password check on that account ran less than 2
+            seconds ago. code=RATE_LIMITED, with Retry-After.
+          headers:
+            Retry-After:
+              description: Seconds until the check may be tried again.
+              schema: { type: integer, minimum: 1 }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        '501': { $ref: '#/components/responses/Error' }
 
   /users/{username}:
     delete:
@@ -301,7 +371,12 @@ paths:
         failed attempts), device revoke/remove/limit changes, share-link
         mint/revoke, and agent restart. File operations are deliberately not
         recorded: they arrive at transfer volume and would bury everything
-        else. The log keeps the most recent 5000 entries.
+        else. The log keeps the most recent 5000 entries of each of three kinds, chosen by who
+        caused the row: rows nobody signed in for (`login_failed`, `pair.locked`, `pair.code_mismatch`,
+        `pair.lock_overflow`), rows of a paired or signed-in device (`pair`, `register`, `login`, wake and app
+        launch, `pair.lock_reset`, `pair.qr_spent`) and rows of the owner (everything else: approvals, revokes,
+        accounts added, settings). A flood of the first kind therefore never pushes out the other two. The warning
+        `pair.lock_overflow` is written at most once a minute.
 
         Admin only: it spans every device, so a code-paired caller gets 403.
       security: [{ deviceToken: [] }]
@@ -332,8 +407,10 @@ paths:
 
   /system/backups:
     get:
-      summary: Backup and launcher status — admin-only
+      summary: Backup and launcher status — local owner only
       description: >
+        Local owner only: it is served on the local socket and refused over HTTPS with 403 FORBIDDEN, even to an
+        owner device (the snapshot folder and launcher state belong to the computer's owner).
         What the agent's own backup scheduler last did: the most recent backup, the most recent trial restore of a
         stored archive, the optional encrypted off-device copy, and the scheduler itself. When the agent runs under the
         launcher (RFE_BUNDLE_ROOT) the launcher's version pointers are included. Nothing here names a path outside the
@@ -349,6 +426,100 @@ paths:
               schema: { $ref: "#/components/schemas/BackupStatus" }
         "401": { $ref: '#/components/responses/Error' }
         "403": { $ref: '#/components/responses/Error' }
+    post:
+      summary: Take a backup now — local owner only
+      description: >
+        Writes one verified snapshot labelled `manual` to the agent's own backup folder (`<data dir>/backups`) with
+        owner-only permissions (0600), records it in the status above and prunes by the default retention. The body is
+        ignored: no label, folder or passphrase can be sent, and no off-device copy is made here. Refused over HTTPS
+        with 403 FORBIDDEN, even to an owner device. 409 CONFLICT while another backup runs or one was taken in the
+        same second. One audit row per call (`backup_created` or `backup_failed`) naming the archive file only.
+      security: [{ deviceToken: [] }]
+      responses:
+        "201":
+          description: Backup written and verified
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackupCreated" }
+        "401": { $ref: '#/components/responses/Error' }
+        "403": { $ref: '#/components/responses/Error' }
+        "409":
+          description: A backup is running or was just taken. code=CONFLICT.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: '#/components/responses/Error' }
+
+  /system/update/check:
+    post:
+      summary: Look for a newer signed host release — local socket only
+      description: >
+        Local socket only: over HTTPS this path does not exist and answers 404 NOT_FOUND to everyone, before any
+        credential is read. Reads the signed manifest at the address compiled into the agent (a request cannot name
+        one) and reports the newest release for this platform. One `system_update` audit row per call (target
+        `check`).
+      security: [{ deviceToken: [] }]
+      responses:
+        "200":
+          description: The newest release for this platform
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateInfo" }
+        "404": { $ref: '#/components/responses/Error' }
+        "409": { $ref: '#/components/responses/Error' }
+        "500": { $ref: '#/components/responses/Error' }
+        "501": { $ref: '#/components/responses/Error' }
+
+  /system/update/stage:
+    post:
+      summary: Download, verify and stage a host release — local socket only
+      description: >
+        Local socket only (404 NOT_FOUND over HTTPS, see /system/update/check). Downloads the release, checks its
+        signature, size and hashes, unpacks it under the launcher's install root (`RFE_BUNDLE_ROOT`, never from the
+        request), runs the trial migration on a snapshot copy of the data and, when the release asks for a higher
+        minimum client apiVersion, raises that floor. It does not switch versions. 501 NOT_IMPLEMENTED when the
+        agent was not started by the launcher. One `system_update` audit row per call (target `stage`).
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateStageRequest' }
+      responses:
+        "200":
+          description: Release staged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateStaged" }
+        "400": { $ref: '#/components/responses/Error' }
+        "404": { $ref: '#/components/responses/Error' }
+        "409": { $ref: '#/components/responses/Error' }
+        "500": { $ref: '#/components/responses/Error' }
+        "501": { $ref: '#/components/responses/Error' }
+
+  /system/update/apply:
+    post:
+      summary: Record a staged host release as pending — local socket only
+      description: >
+        Local socket only (404 NOT_FOUND over HTTPS, see /system/update/check). Takes the premigration snapshot and
+        records the staged version as pending; the launcher starts it when the owner restarts the agent. The version
+        must be staged and newer than the installed one (400 BAD_REQUEST otherwise). Refused with 409 CONFLICT
+        while transfers run, unless `force` is true. One `system_update` audit row per call (target `apply`).
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateApplyRequest' }
+      responses:
+        "200":
+          description: Version recorded as pending
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateApplied" }
+        "400": { $ref: '#/components/responses/Error' }
+        "404": { $ref: '#/components/responses/Error' }
+        "409": { $ref: '#/components/responses/Error' }
+        "500": { $ref: '#/components/responses/Error' }
+        "501": { $ref: '#/components/responses/Error' }
 
   /agent/restart:
     post:
@@ -455,6 +626,12 @@ paths:
             Invalid pairing code (code=INVALID_CODE), nonce missing/expired/reused
             (code=INVALID_NONCE), or signature doesn't verify (code=INVALID_SIGNATURE).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: >
+            The code is an owner code (code=OWNER_CODE_NEEDS_ACCOUNT): it creates the
+            account through POST /register and is not spent here, so a scan can hand it
+            to the register form.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: >
             The device id is already paired with a different public key
@@ -465,18 +642,24 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429":
           description: >
-            Too many pairing attempts (code=RATE_LIMITED). The pairing code is short
-            and brute-forceable, so there are three limits: 10 requests/min per source
-            address; a global budget of 60 failed code lookups/min across all addresses
-            (correct codes are not counted; once spent, every request is refused until the
-            minute ends); and when more than 200 lookups fail within 10 minutes, every
-            request is refused for a 10-minute cooldown and one `pair.locked` audit entry
-            is recorded. A refused request does not consume the pairing code. The
-            `Retry-After` header gives the seconds to wait (set for the global budget and
-            the cooldown).
+            Refused (code=RATE_LIMITED), and the pairing code is not consumed. Wrong
+            guesses are counted per source (an IPv4 address, or an IPv6 /64) across
+            /pair, /register and the QR secret together. The 5th wrong guess locks that
+            source for 30 minutes; each later wrong guess after a lock has ended
+            locks it again for twice as long as the lock before, up to 168 hours (a
+            correct code ends the history). While a source is locked every request from
+            it gets this answer, even with a correct code, and is not counted. The
+            order of checks is: source lock, live QR secret (constant time), a global
+            budget of 40 wrong guesses/min across all sources (spent: every code
+            except the live QR secret is refused until the minute ends), then the
+            code lookup. The lock table holds 100000 sources and never drops an
+            active lock; sources it cannot hold share one overflow bucket with the
+            same 5-then-lock rule and one `pair.lock_overflow` audit entry a minute. A
+            new lock writes one `pair.locked` audit entry. The local owner can end locks
+            with DELETE /pair/locks.
           headers:
             Retry-After:
-              description: Seconds until pairing may be attempted again.
+              description: Seconds until pairing may be attempted again (set for the global budget).
               schema: { type: integer, minimum: 1 }
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
@@ -501,7 +684,7 @@ paths:
         as big-endian uint64 mod 10^8, formatted "1234 5678". It is keyed by the
         certificate each side saw, so a machine relaying the connection yields a
         different code. The certificate fingerprint itself is never shown or
-        typed. Requests expire after 2 minutes; at most 3 wait at once.
+        typed. Requests expire after 2 minutes; at most 64 wait at once, one per source.
         Approved devices start browse-only, like code-paired devices.
       security: []
       requestBody:
@@ -535,7 +718,7 @@ paths:
           description: Nonce missing/expired/reused (INVALID_NONCE) or bad signature (INVALID_SIGNATURE).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429":
-          description: Rate limited (6/min per address, code=RATE_LIMITED) or 3 requests already waiting (code=PAIR_BUSY).
+          description: Rate limited (6/min per address, code=RATE_LIMITED), this source already has a request waiting, or 64 requests are waiting and none is old enough to give way (code=PAIR_BUSY). A request younger than 60 seconds is never evicted; a full queue closes the oldest request of the source with the most waiting ones, and its phone sees it as rejected.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /pair/request/{id}/reveal:
@@ -572,8 +755,11 @@ paths:
         "404":
           description: Unknown or expired request, wrong nonce for the commitment, or already revealed. code=NOT_FOUND.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The owner's pairing dialog is not open on the computer (code=PAIRING_CLOSED); open it there and ask again.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429":
-          description: Rate limited (code=RATE_LIMITED) or 3 requests are already waiting for the owner (code=PAIR_BUSY; retry shortly, the request stays valid until it expires).
+          description: Rate limited (code=RATE_LIMITED) or 64 requests are already waiting for the owner (code=PAIR_BUSY; retry shortly, the request stays valid until it expires).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /pair/request/{id}:
@@ -624,7 +810,7 @@ paths:
 
   /pair/requests:
     get:
-      summary: List pairing requests waiting for the owner — admin-only
+      summary: List pairing requests waiting for the owner — local owner only
       description: A session an account server vouched for (a federated login, see POST /login with an assertion) is refused with 403 FORBIDDEN here, even though it counts as an admin session elsewhere.
       security: [{ deviceToken: [] }]
       responses:
@@ -654,7 +840,7 @@ paths:
 
   /pair/requests/{id}/approve:
     post:
-      summary: Approve a waiting pairing request — admin-only
+      summary: Approve a waiting pairing request — local owner only
       description: A session an account server vouched for (a federated login, see POST /login with an assertion) is refused with 403 FORBIDDEN here, even though it counts as an admin session elsewhere.
       security: [{ deviceToken: [] }]
       parameters:
@@ -663,10 +849,11 @@ paths:
         "204": { description: Approved }
         "403": { description: "Not an admin session. code=FORBIDDEN.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "404": { description: "Unknown, expired or already answered. code=NOT_FOUND.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "Another waiting request shows the same match code, so an approval could land on the wrong phone. Reject one of them first. code=CONFLICT.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /pair/requests/{id}/reject:
     post:
-      summary: Reject a waiting pairing request — admin-only
+      summary: Reject a waiting pairing request — local owner only
       description: A session an account server vouched for (a federated login, see POST /login with an assertion) is refused with 403 FORBIDDEN here, even though it counts as an admin session elsewhere.
       security: [{ deviceToken: [] }]
       parameters:
@@ -675,6 +862,87 @@ paths:
         "204": { description: Rejected }
         "403": { description: "Not an admin session. code=FORBIDDEN.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "404": { description: "Unknown, expired or already answered. code=NOT_FOUND.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /pair/requests/approve-code:
+    post:
+      summary: Approve the waiting request whose match code was typed — local owner only
+      description: >
+        The owner at the computer types the 8-digit match code a phone shows. The
+        code picks the request (or, with `id`, confirms that one). A code that fits
+        no request and names none (no `id`) counts one miss for the computer; the
+        5th miss locks typed approval for 60 seconds (every call answers 429
+        RATE_LIMITED until then). A code that does not fit the request named by
+        `id` counts one mismatch on that request only, and the 5th mismatch
+        closes it (its phone sees it rejected). Each miss and mismatch writes a
+        `pair.code_mismatch` audit entry, the lock one more. Two waiting requests with the same
+        match code refuse the approval. A typed code never touches a QR secret or a
+        source's lock. Any caller but the local owner gets 403 FORBIDDEN.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: "The 8 digits, spaces and dashes ignored." }
+                id: { type: string, description: "Optional request id the code is meant for." }
+      responses:
+        "200":
+          description: Approved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, description: "The approved request." }
+        "400": { description: "Not 8 digits (code=BAD_REQUEST), or the code fits no waiting request (code=INVALID_CODE).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "Not the local owner. code=FORBIDDEN.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "The named request is not waiting. code=NOT_FOUND.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "Two waiting requests show this code. code=CONFLICT.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /pair/locks:
+    delete:
+      summary: End pairing lockouts — local owner only
+      description: >
+        Ends the lock and the doubling history of one source, or of every source
+        (and the overflow bucket) when no source is named, and writes one
+        `pair.lock_cleared` audit entry. Any caller but the local owner gets 403
+        FORBIDDEN.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                source: { type: string, description: "An IP address or a prefix such as 2001:db8:1:2::/64; empty or absent means every source." }
+      responses:
+        "200":
+          description: Cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cleared: { type: integer, description: "Active locks that were ended." }
+        "400": { description: "Not an address or prefix. code=BAD_REQUEST.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "Not the local owner. code=FORBIDDEN.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /pairing/qr:
+    delete:
+      summary: Close the live QR secret — local owner only
+      description: >
+        The QR secret minted by POST /pairing/generate lives at most 5 minutes, is
+        spent by its first use and is one at a time. The dialog or command that
+        minted it calls this when it closes or exits, so the secret dies with it.
+        It answers 204 whether or not a QR was live.
+      security: [{ deviceToken: [] }]
+      responses:
+        "204": { description: Closed }
+        "403": { description: "Not the local owner. code=FORBIDDEN.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /register:
     post:
@@ -687,7 +955,7 @@ paths:
         owner does. Enforces one account per agent: fails once any account
         already exists (code=ACCOUNT_ALREADY_EXISTS), regardless of pairing
         code validity — log in instead. Response shape is identical to
-        PairResponse.
+        PairResponse. While neither account option (`addCentral`, `hostCentral`, see PATCH /settings) is on, which is the default, it is refused over HTTPS with 403 ACCOUNTS_DISABLED; the local socket is not gated.
       security: []
       requestBody:
         required: true
@@ -723,8 +991,8 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429":
           description: >
-            Too many registration attempts (rate-limited at 10/min per agent).
-            code=RATE_LIMITED.
+            Refused by the pairing lockout (code=RATE_LIMITED); the counter is the one
+            of POST /pair, see there.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /login:
@@ -733,7 +1001,7 @@ paths:
         Log in with the account created via POST /register or `rfe
         adduser`, or with an account-server assertion (unauthenticated). An additional way to obtain a device
         token alongside POST /pair — not a replacement for it. Response
-        shape is identical to PairResponse.
+        shape is identical to PairResponse. While neither account option (`addCentral`, `hostCentral`, see PATCH /settings) is on, which is the default, it is refused over HTTPS with 403 ACCOUNTS_DISABLED; the local socket is not gated.
       security: []
       requestBody:
         required: true
@@ -777,8 +1045,15 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429":
           description: >
-            Too many login attempts (rate-limited at 10/min per agent).
-            code=RATE_LIMITED.
+            Refused with code=RATE_LIMITED, and Retry-After, when this source has made more than 10 attempts a minute,
+            when it is locked out of this account (30 wrong passwords in 15 minutes from one source, an IPv4
+            address or an IPv6 /64; other sources can still log in to the account), or when another password check on
+            this account ran less than 2 seconds ago (one check per account every 2 seconds across all sources,
+            at most 1800 an hour; nothing waits, and the sources waiting are served in turn).
+          headers:
+            Retry-After:
+              description: Seconds until the check may be tried again.
+              schema: { type: integer, minimum: 1 }
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /accounts/key:
@@ -786,15 +1061,16 @@ paths:
       summary: This agent's account-server public key (unauthenticated)
       description: >
         Public by design: an owner on another machine reads it (`rfe accounts trust host:port`) and
-        compares the fingerprint on both screens before pinning it. 403 ACCOUNT_SERVER_DISABLED while the
-        account-server role is off (the default).
+        compares the fingerprint on both screens before pinning it. 403 ACCOUNTS_DISABLED while neither account
+        option (`addCentral`, `hostCentral`) is on (the default); then 403 ACCOUNT_SERVER_DISABLED while the
+        account-server role is off.
       security: []
       responses:
         "200":
           description: The signing key's public half
           content: { application/json: { schema: { $ref: "#/components/schemas/AccountKey" } } }
         "403":
-          description: The account-server role is off (code=ACCOUNT_SERVER_DISABLED).
+          description: No account option is on (code=ACCOUNTS_DISABLED), or the account-server role is off (code=ACCOUNT_SERVER_DISABLED).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /accounts/assertion:
@@ -806,7 +1082,8 @@ paths:
         devicePublicKey is not the public key the calling device pinned when it logged in (a device with no pinned
         key can get none). The assertion names the
         account, the member agent (audience), the device key and the member's challenge nonce, and expires
-        in about 2 minutes. 403 ACCOUNT_SERVER_DISABLED while the role is off. Rate limited per device.
+        in about 2 minutes. 403 ACCOUNTS_DISABLED while neither account option (`addCentral`, `hostCentral`) is on (the
+        default); 403 ACCOUNT_SERVER_DISABLED while the role is off. Rate limited per device.
       security: [{ deviceToken: [] }]
       requestBody:
         required: true
@@ -836,15 +1113,12 @@ paths:
     put:
       summary: Turn the account-server role on or off, rename it, or pin a trusted server
       description: >
-        Admin only. Pinning a different key (or removing the pin) ends every session the previous server
-        vouched for. A session an account server vouched for may not change the pin or the role (403 FORBIDDEN).
-        Each change is written to the audit log. Setting or replacing the pin (`trustedServer`) also needs the
-        owner's account password again in `password`, so a stolen session token alone cannot pin a key: without
-        it the call is 403 CAPABILITY_DENIED and nothing changes (the request is refused as a whole); a wrong
-        password is 401 INVALID_CREDENTIALS and counts toward the same per-account failed-login budget as
-        POST /login (spent: 429 RATE_LIMITED). A successful pin writes an `account_server.pin_changed` audit
-        entry whose detail names the old and the new key fingerprint. The host owner on the PC pins with
-        `rfe accounts trust` instead. Enabling, disabling and renaming need no password.
+        Local owner only: it is served on the local socket (the agent's own operating-system user) and refused over
+        HTTPS with 403 FORBIDDEN, even to an admin device, and nothing changes. Pinning a different key (or removing
+        the pin) ends every session the previous server vouched for. Each change is written to the audit log as
+        `local:<uid>`. The local owner pins, enables, disables and renames without an account password: that caller
+        is the operating-system owner of this computer and has no account to check. A successful pin writes an
+        `account_server.pin_changed` audit entry whose detail names the old and the new key fingerprint.
       security: [{ deviceToken: [] }]
       requestBody:
         required: true
@@ -862,8 +1136,9 @@ paths:
     delete:
       summary: Stop trusting the pinned account server
       description: >
-        Admin only. Ends every session that server vouched for and deletes the share links they made. Succeeds
-        when nothing was pinned. A session an account server vouched for gets 403 FORBIDDEN.
+        Local owner only: refused over HTTPS with 403 FORBIDDEN, even to an admin device, and nothing changes. Ends
+        every session that server vouched for and deletes the share links they made. Succeeds when nothing was
+        pinned. No password is asked.
       security: [{ deviceToken: [] }]
       responses:
         '204': { description: No longer trusted }
@@ -953,8 +1228,15 @@ paths:
       summary: Fetch a shared file (UNAUTHENTICATED, single-use)
       description: >
         The only unauthenticated route in the entire agent besides /health
-        and /pair. token is single-use: the first successful (or attempted)
-        fetch deletes it. Requests are limited to 10/min per source IP; the
+        and /pair. token is single-use: the first full fetch that reaches the
+        file deletes it. A conditional request ignores its conditional headers
+        and is answered 200 with the whole file. A Range request is served as
+        206 and does not delete the token until the bytes served to ranged
+        requests add up to the file size (a probe such as bytes=0-0 does not
+        spend it). A request refused before the file is served (rate limit,
+        expired or revoked link, sharing off, the minting device no longer
+        allowed, a file that cannot be opened or is over the size limit) and a
+        non-GET method (405) leave it valid. Requests are limited to 10/min per source IP; the
         agent keeps at most 4096 IP buckets and rejects new IPs while the
         table is full. The opened file must still be regular and at most
         500 MiB. Returns 404 for both "expired" and "never existed" — the
@@ -966,7 +1248,7 @@ paths:
         "200": { description: File bytes, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         "404": { $ref: "#/components/responses/Error" }
         "413":
-          description: The file exceeds the 500 MiB share limit. The single-use token is consumed. code=PAYLOAD_TOO_LARGE.
+          description: The file exceeds the 500 MiB share limit. The token is not consumed. code=PAYLOAD_TOO_LARGE.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429":
           description: Too many share requests from this source IP, or the bounded rate-limit table is full. code=RATE_LIMITED.
@@ -1696,7 +1978,7 @@ paths:
                   minimum: 0
                   maximum: 68719476736
                   description: Maximum 64 GiB per upload.
-                sha256: { type: string, description: "Hex SHA-256 of the whole file; case-insensitive." }
+                sha256: { type: string, description: "Hex SHA-256 of the whole file (64 hex characters, case-insensitive); anything else is 400. Not a schema pattern: tightening a request schema would break the compat gate." }
                 chunkSize:
                   type: integer
                   minimum: 1
@@ -1726,7 +2008,8 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/UploadSession" } } }
         "400":
           description: >
-            Invalid request — missing path/sha256/chunkSize, negative size,
+            Invalid request — missing path/sha256/chunkSize, a sha256 that is
+            not 64 hex characters, negative size,
             chunkSize over the 32MiB cap, or a malformed Idempotency-Key.
             code=BAD_REQUEST.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -1841,7 +2124,11 @@ paths:
         content: { application/octet-stream: { schema: { type: string, format: binary } } }
       responses:
         "204": { description: Chunk stored }
-        "400": { $ref: "#/components/responses/Error" }
+        "400":
+          description: >
+            Malformed request: missing or invalid X-Chunk-Sha256, or a body that cannot be read
+            (client abort or malformed framing). code=BAD_REQUEST. A read deadline hit by the agent itself answers 500 INTERNAL, which is retryable.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "401": { $ref: "#/components/responses/Error" }
         "403":
           description: >
@@ -1941,7 +2228,7 @@ paths:
       summary: Server-rendered thumbnail / preview
       parameters:
         - { in: query, name: path, required: true, schema: { type: string } }
-        - { in: query, name: size, schema: { type: integer, default: 256, maximum: 1024 }, description: "Requested edge in pixels. The agent renders and caches the smallest bucket (64, 128, 256, 512 or 1024) that is not smaller than the request."  }
+        - { in: query, name: size, schema: { type: integer, default: 256 }, description: "Requested edge in pixels. The agent renders and caches the smallest bucket (64, 128, 256, 512 or 1024) that is not smaller than the request. A larger request is clamped to 1024."  }
       responses:
         "200": { description: Thumbnail, content: { image/jpeg: { schema: { type: string, format: binary } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -2188,6 +2475,9 @@ paths:
       summary: Update host-wide agent settings (admin-only, partial)
       description: >
         Requires an admin device authenticated through /login or /register. A session an account server vouched for (a federated login, see POST /login with an assertion) is refused with 403 FORBIDDEN here, even though it counts as an admin session elsewhere.
+
+        `addCentral` and `hostCentral` (FR-13) are the owner's account options: the first lets this PC's accounts sign in to a central server, the second lets this PC host accounts for others.
+        Both are off by default and stay off after an upgrade with existing accounts. Only the local owner may set them (the local socket); any other caller who sends either gets 403 FORBIDDEN and nothing changes. The change is audited as `local:<uid>`. Switching one off revokes no device and no session.
       security: [{ deviceToken: [] }]
       requestBody:
         content:
@@ -2206,6 +2496,48 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /apps/policy:
+    get:
+      summary: Get the app allowlist (admin-only)
+      description: >
+        Which host apps other devices may see, run and stop. Admin devices only.
+        A new agent starts with `restricted` true and nothing allowed; an agent
+        upgraded from an earlier version keeps it off until the owner turns it on.
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: Current allowlist
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppsPolicy' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    put:
+      summary: Set the app allowlist (local owner only)
+      description: >
+        Only the local owner may change it (the desktop app or command line on
+        the computer the agent runs on, over the local socket). Any other
+        caller gets 403: a phone signed in as owner, and also an admin device
+        connecting over TCP from 127.0.0.1. The change is audited. While `restricted` is true, GET
+        /apps lists only the allowed apps and launching, stopping or fetching
+        the icon of any other app fails with `APP_NOT_ALLOWED`. A missing field
+        keeps its current value. The local owner itself is never limited.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppsPolicy' }
+      responses:
+        '200':
+          description: The allowlist as stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppsPolicy' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
 
   /settings/bandwidth:
     get:
@@ -2392,14 +2724,17 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /pairing/generate:
     post:
-      summary: Mint a new one-time pairing code from an authenticated session — admin-only
+      summary: Mint a new one-time pairing code — local owner only
       description: >
         Lets a new device be paired without a trip to the PC terminal
-        (`rfe pair`). Requires the caller to be an admin device
-        (Device.viaLogin=true — see the top-level description); an ordinary
-        (non-admin) device is rejected, since minting fresh codes for
-        arbitrary new devices is a materially bigger privilege than the
-        read-only web-companion endpoints. A session an account server vouched for (a federated login, see POST /login with an assertion) is refused with 403 FORBIDDEN here, even though it counts as an admin session elsewhere.
+        (`rfe pair`). Only the local owner (the local socket, see the top-level
+        description) may call it: every remote caller, even an admin device,
+        gets 403 FORBIDDEN, since minting codes for new devices is decided at
+        the computer. A session an account server vouched for (a federated login, see POST /login with an assertion) is refused with 403 FORBIDDEN here, even though it counts as an admin session elsewhere.
+        The code is a QR secret of 128 random bits (32 hex characters). Only one
+        is live at a time (a new one ends the old one), it is spent by its first
+        use and lives at most 5 minutes. The dialog that showed it ends it with
+        DELETE /pairing/qr when it closes.
       security: [{ deviceToken: [] }]
       requestBody:
         required: false
@@ -2410,7 +2745,7 @@ paths:
               properties:
                 ttlSeconds:
                   type: integer
-                  description: How long the code stays valid. Defaults to 3600 (1 hour) if omitted or <= 0.
+                  description: How long the code stays valid, at most 300 (5 minutes). Defaults to 300 if omitted or <= 0; a longer value is lowered to 300.
                 guest:
                   type: boolean
                   description: >
@@ -2491,6 +2826,37 @@ paths:
           description: App inventory provider is unavailable
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
+  /apps/{id}/icon:
+    get:
+      summary: Icon image of a host app catalog entry
+      description: >
+        Returns the icon the host has for the app named by the opaque catalog
+        ID: a PNG when the host's icon theme has one (about 128 px), otherwise
+        an SVG. The icon is chosen by the host from the entry's theme icon name;
+        the caller supplies no name or path. Requires ViewApps=true. Clients
+        may cache the image (Cache-Control private, one day) and show a generic
+        icon on 404. Hosts that cannot resolve icons answer 404 for every app.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^app_[0-9a-f]{64}$' }
+          description: Opaque stable ID returned by GET /apps.
+      responses:
+        '200':
+          description: The app icon
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/svg+xml: { schema: { type: string, format: binary } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404':
+          description: Unknown app (code=APP_NOT_FOUND) or no icon available (code=NOT_AVAILABLE).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/Error' }
+
   /apps/{id}/launch:
     post:
       summary: Launch a host app catalog entry
@@ -2540,6 +2906,120 @@ paths:
         '502': { $ref: '#/components/responses/Error' }
         '503':
           description: No interactive desktop session, or native launcher unavailable
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /apps/{id}/kill:
+    post:
+      summary: Stop every running process of a host app (Linux)
+      description: >
+        Like the single-process kill, for all processes that the latest GET /apps listed under this
+        app, in one request that counts once against the per-device kill limit. SIGTERM, or SIGKILL
+        when the body says force. Same grants and read-only refusals as the single kill. count is
+        how many processes were signalled; processes that already exited are skipped, and when
+        none was left the answer is 404 NOT_AVAILABLE.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^app_[0-9a-f]{64}$' }
+          description: Opaque stable ID returned by GET /apps.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+                  description: Send SIGKILL instead of SIGTERM (default false).
+      responses:
+        '202':
+          description: The signals were delivered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, count]
+                properties:
+                  status: { type: string, enum: [terminating, killed] }
+                  count: { type: integer, minimum: 1 }
+        '400':
+          description: Malformed app id (code=BAD_APP_ID) or an invalid body.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403':
+          description: Caller lacks ViewApps or LaunchApps, or is read-only. code=CAPABILITY_DENIED or READ_ONLY.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '404':
+          description: No listed process of this app is left (code=NOT_AVAILABLE).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/Error' }
+        '502':
+          description: No signal could be sent (code=APP_KILL_FAILED).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /apps/{id}/processes/{processId}/kill:
+    post:
+      summary: Stop one running process of a host app (Linux)
+      description: >
+        Sends SIGTERM, or SIGKILL when the body says force, to one process that GET /apps listed
+        under this app. The caller needs both ViewApps and LaunchApps and is refused (403) under
+        global or per-device read-only, like Wake-on-LAN. The process id is opaque and comes from
+        the latest GET /apps; a PID is never accepted. The agent re-checks, right before it signals,
+        that the process still belongs to the same user, start time and app, and signals through a
+        pidfd, so a recycled PID is never hit; if it cannot, or the process is gone, or the id
+        belongs to another app, the answer is 404 NOT_AVAILABLE and nothing is sent. The agent
+        itself, its ancestors, pid 1 and systemd are never listed or signalled. A 202 means the
+        signal was delivered, not that the process has exited. Each attempt is audited with the
+        actor, the app id and an outcome label only. Kills have their own per-device limit
+        (429 APP_KILL_RATE_LIMITED).
+      security: [{ deviceToken: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^app_[0-9a-f]{64}$' }
+          description: Opaque stable ID returned by GET /apps.
+        - name: processId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^proc_[0-9a-f]{32}$' }
+          description: Opaque process ID from the processes of that app in GET /apps.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+                  description: Send SIGKILL instead of SIGTERM (default false).
+      responses:
+        '202':
+          description: The signal was delivered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [terminating, killed] }
+        '400':
+          description: Malformed app id (code=BAD_APP_ID) or process id (code=BAD_PROCESS_ID), or an invalid body.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403':
+          description: Caller lacks ViewApps or LaunchApps, or is read-only. code=CAPABILITY_DENIED or READ_ONLY.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '404':
+          description: The process is gone, is not the scanned one, or does not belong to this app (code=NOT_AVAILABLE).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/Error' }
+        '502':
+          description: The signal could not be sent (code=APP_KILL_FAILED).
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   /app/latest:
@@ -2605,8 +3085,26 @@ components:
           items: { $ref: '#/components/schemas/HostApp' }
     HostApp:
       type: object
-      required: [id, name, launchable]
+      required: [id, name, launchable, running]
       properties:
+        running:
+          type: boolean
+          description: >
+            True when at least one process of this app is running on the host (Linux, started
+            through GIO so it carries the launch tag). Fresh on every request, not from the
+            catalog cache. Always false where process tracking is unavailable.
+        processes:
+          type: array
+          description: >
+            The running processes of this app, at most 64 per app and 256 in all, oldest first.
+            Present only for callers that also hold LaunchApps; omitted for view-only callers.
+            Never holds a PID, command line, environment or path.
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string, pattern: '^proc_[0-9a-f]{32}$', description: Opaque ID for the kill route; valid only until the next listing replaces it. }
+              name: { type: string, description: "The kernel's short process name: printable characters only, at most 32 bytes." }
         id:
           type: string
           pattern: '^app_[0-9a-f]{64}$'
@@ -2643,6 +3141,18 @@ components:
           type: array
           items: { type: string }
         agentName: { type: string }
+        addCentral:
+          type: boolean
+          description: >
+            Admin only. Owner switch (default false): this PC's accounts may sign in to a central server. While
+            both this and hostCentral are false, POST /login, POST /register, GET /accounts/key,
+            POST /accounts/assertion and POST /users over HTTPS are refused with 403 (ACCOUNTS_DISABLED, or
+            FORBIDDEN for POST /users). Only the local owner may change it.
+        hostCentral:
+          type: boolean
+          description: >
+            Admin only. Owner switch (default false): this PC hosts accounts for other PCs. Same gate and same
+            local-owner-only rule as addCentral.
         allowSharing:
           type: boolean
           description: >
@@ -2692,6 +3202,16 @@ components:
         tokenHash: { type: string }
         path: { type: string }
         expiresAt: { type: integer, format: int64, description: "Unix seconds." }
+    AppsPolicy:
+      type: object
+      properties:
+        restricted:
+          type: boolean
+          description: When true only the listed apps are available to other devices; none listed means none.
+        allowed:
+          type: array
+          items: { type: string, pattern: '^app_[0-9a-f]{64}$' }
+          description: Opaque ids of the allowed apps, as listed by GET /apps.
     BandwidthSettings:
       type: object
       properties:
@@ -2803,6 +3323,11 @@ components:
       type: object
       properties:
         status: { type: string, example: ok }
+        accountsOn:
+          type: boolean
+          description: >
+            True while either account option (addCentral or hostCentral, set in desktop Settings) is on. Published to
+            every caller by FR-13 so the phone can hide login and register while it is false (SR-16).
         name: { type: string, description: Agent display name }
         version: { type: string }
         apiVersion:
@@ -2821,6 +3346,17 @@ components:
           description: >
             Sorted ids of optional capabilities (e.g. "pairRequest"; "hlsTranscode" appears only while ffmpeg and ffprobe are installed on the PC). Absent on
             older agents; clients read absent as none. Gate UI on these.
+            "local-api" is listed only to a caller on the local socket or pipe.
+        minClientApiVersion:
+          type: integer
+          minimum: 1
+          description: >
+            The lowest client apiVersion this agent still serves (docs/requirements-one-core.md FR-12). It is the
+            largest of a constant built into the agent, the floor stored in the agent's data directory and the one
+            in a verified signed release manifest; it never goes down and is never set by a request. A client whose
+            own apiVersion is below it must stop and tell the user to update itself. Absent on agents that predate it;
+            clients read absent as 1 (nothing refused). Like `apiVersion`, it is part of the detail only an
+            authenticated or local caller sees.
         os: { type: string, enum: [windows, linux] }
         readOnly: { type: boolean }
         address:
@@ -3170,6 +3706,7 @@ components:
             publishTempFoundInDest: { type: integer, format: int64, description: "stale publish temps removed from destination folders by the sweep" }
             enospcWriteChunk: { type: integer, format: int64, description: "disk-full errors while writing a chunk" }
             enospcPublish: { type: integer, format: int64, description: "disk-full errors while publishing a completed upload" }
+            recordFailedAfterPublish: { type: integer, format: int64, description: "uploads published whose completion could not be recorded (the client still received success)" }
             openSessions: { type: integer, description: "open upload sessions now" }
             oldestOpenSessionAgeSeconds: { type: integer, format: int64, description: "idle seconds of the least recently active open session; 0 when none" }
 
@@ -3192,6 +3729,67 @@ components:
         username: { type: string }
         created: { type: integer, format: int64, description: "unix seconds" }
 
+    UserCreate:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 128, description: "no control characters, no surrounding spaces" }
+        password: { type: string, minLength: 8, maxLength: 72, description: "8 or more characters, at most 72 bytes" }
+        currentPassword:
+          type: string
+          description: The calling owner's own password. Required over HTTPS, ignored on the local socket.
+
+    BackupCreated:
+      type: object
+      description: Body of POST /system/backups. The file name only, never a path.
+      required: [name, size, created]
+      properties:
+        name: { type: string, example: rfe-backup-manual-20260101T000000Z.tar.gz }
+        size: { type: integer, format: int64, description: bytes }
+        created: { type: integer, format: int64, description: unix seconds }
+
+    UpdateInfo:
+      type: object
+      description: Body of POST /system/update/check.
+      required: [installed, available, version, released, size]
+      properties:
+        installed: { type: string }
+        available: { type: boolean, description: "true when the release is newer than the installed version" }
+        version: { type: string }
+        released: { type: integer, format: int64, description: unix seconds }
+        size: { type: integer, format: int64, description: "bundle bytes for this platform" }
+
+    UpdateStageRequest:
+      type: object
+      properties:
+        force: { type: boolean, description: "allow a release equal to the installed version (never a lower one)" }
+
+    UpdateStaged:
+      type: object
+      description: Body of POST /system/update/stage.
+      required: [version, alreadyStaged, trialRan, minClientApi]
+      properties:
+        version: { type: string }
+        alreadyStaged: { type: boolean }
+        trialRan: { type: boolean }
+        minClientApi: { type: integer, description: "the client floor the release asks for; already raised when above 0" }
+
+    UpdateApplyRequest:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string }
+        force: { type: boolean, description: "switch even while transfers run" }
+
+    UpdateApplied:
+      type: object
+      description: Body of POST /system/update/apply.
+      required: [version, pending, restartRequired]
+      properties:
+        version: { type: string }
+        pending: { type: boolean }
+        restartRequired: { type: boolean }
+
     LogLine:
       type: object
       properties:
@@ -3208,12 +3806,19 @@ components:
           type: string
           enum: [pair, register, login, login_failed, device_revoked, device_removed,
                  device_updated, share_created, share_revoked, agent_restart, app_launch, wake_on_lan, account_server,
-                 account_server.pin_changed, pair.locked]
+                 account_server.pin_changed, pair.locked, pair.lock_cleared, pair.lock_reset,
+                 pair.code_mismatch, pair.lock_overflow, pair.qr_spent, pair.qr_closed, apps_policy_changed, settings_changed,
+                 user_removed, pairing_code_minted, pair_request_approved, pair_request_rejected,
+                 user_added, user_add_failed, backup_created, backup_failed, system_update]
         actor:
           type: string
           description: >
             Device label or username responsible, copied in at write time so an
             entry stays readable after the device or account it names is gone.
+            A call on the local socket is `local:<uid>` (the operating-system user id); no device name can
+            start with `local:`, and a device stored before that rule with such a name is shown as
+            `device:<name>`. `pairing_code_minted`, `pair_request_approved` and `pair_request_rejected` name
+            who minted or answered and never hold the code or the match code.
         target: { type: string, description: "Device id, path, or label the action applied to" }
         detail: { type: string, description: "Free-form context, e.g. the requesting IP" }
 
@@ -3292,6 +3897,7 @@ components:
             - THUMB_BUSY
             - RECENT_BUSY
             - USAGE_BUSY
+            - CLIENT_TOO_OLD
             - INVALID_CODE
             - PAIR_REPLACES
             - INVALID_NONCE
@@ -3329,12 +3935,19 @@ components:
             - APP_NOT_LAUNCHABLE
             - APP_LAUNCH_BUSY
             - ACCOUNT_SERVER_DISABLED
+            - ACCOUNTS_DISABLED
             - PAIR_BUSY
+            - PAIRING_CLOSED
+            - OWNER_CODE_NEEDS_ACCOUNT
             - APP_CATALOG_RATE_LIMITED
             - APP_LAUNCH_RATE_LIMITED
             - APP_CATALOG_UNSUPPORTED
             - APP_LAUNCH_FAILED
             - APP_LAUNCH_UNAVAILABLE
+            - BAD_PROCESS_ID
+            - APP_KILL_RATE_LIMITED
+            - APP_NOT_ALLOWED
+            - APP_KILL_FAILED
             - NO_INTERACTIVE_SESSION
             - LAST_USER
           description: >
@@ -3360,6 +3973,7 @@ components:
             - `THUMB_BUSY` (429): thumbnail request or renderer capacity is full; retry after the `Retry-After` interval.
             - `RECENT_BUSY` (429): two recursive recent-file scans are already active; retry after the `Retry-After` interval.
             - `USAGE_BUSY` (429): two storage-usage scans are already active; retry after the `Retry-After` interval.
+            - `CLIENT_TOO_OLD` (426): the agent's minimum client apiVersion (Health.minClientApiVersion) is above the `X-RFE-Client-Api` the request sent, or the request sent none; the app must be updated. Never sent for GET /health, the public routes, DELETE /devices/{id} (so a device can always be revoked or remove itself) or the local socket, and never while the minimum is 1.
             - `INVALID_CODE` (401): pairing code invalid or expired.
             - `PAIR_REPLACES` (409): POST /pair or POST /register for a device id already paired with a different key, or POST /login with an account-server assertion for a device the owner revoked; use POST /pair/request.
             - `INVALID_NONCE` (401): the device-identity nonce from
@@ -3367,7 +3981,7 @@ components:
               (/pair, /register, /login, /pair/request).
             - `DELETE_FAILED`: per-item batch-delete failure (returned inside a
               BatchResult entry, not as a top-level HTTP error).
-            - `RATE_LIMITED` (429): too many /pair attempts (10/min per address) or /pair/request attempts (6/min per address).
+            - `RATE_LIMITED` (429): the source is locked after wrong pairing codes (see POST /pair), the global wrong-guess budget is spent, or too many /pair/request attempts (6/min per address).
             - `RESOURCE_LIMIT` (429): upload admission reached the per-device
               (4 sessions / 64 GiB) or host-wide (16 sessions / 128 GiB)
               session or reserved-byte quota. Retry after completing or
@@ -3419,14 +4033,20 @@ components:
             - `ACCOUNT_ALREADY_EXISTS` (409): an owner account already exists.
             - `USERNAME_TAKEN` (409): username already in use.
             - `APP_NOT_LAUNCHABLE` (409): the app cannot be launched.
-            - `APP_LAUNCH_BUSY` (409): another launch is running.
+            - `APP_LAUNCH_BUSY` (409): another launch is running; `Retry-After` gives the seconds to wait.
             - `ACCOUNT_SERVER_DISABLED` (403): this agent's account-server role is off.
-            - `PAIR_BUSY` (429): too many pairing attempts.
-            - `APP_CATALOG_RATE_LIMITED` (429): app list requested too often.
-            - `APP_LAUNCH_RATE_LIMITED` (429): too many launches.
+            - `ACCOUNTS_DISABLED` (403): neither account option (`addCentral`, `hostCentral`) is on, so signing in, registering and account keys over HTTPS are refused; the local socket is not gated.
+            - `PAIR_BUSY` (429): the pairing queue refuses a request (one per source, 64 in all).
+            - `PAIRING_CLOSED` (409): the owner's pairing dialog is not open on the computer, so a pair request is refused until it is (S1); open the dialog there and ask again.
+            - `APP_CATALOG_RATE_LIMITED` (429): app list requested too often; `Retry-After` gives the seconds until the device's budget resets.
+            - `APP_LAUNCH_RATE_LIMITED` (429): too many launches; `Retry-After` gives the seconds until the device's budget resets.
             - `APP_CATALOG_UNSUPPORTED` (501): app listing is not supported on this host.
             - `APP_LAUNCH_FAILED` (502): the launch failed.
             - `APP_LAUNCH_UNAVAILABLE` (503): launching is unavailable.
+            - `BAD_PROCESS_ID` (400): the process id is not an opaque id from GET /apps.
+            - `APP_KILL_RATE_LIMITED` (429): too many process kills; `Retry-After` gives the seconds until the device's budget resets.
+            - `APP_NOT_ALLOWED` (403): the computer's admin has not allowed this app for other devices.
+            - `APP_KILL_FAILED` (502): the stop signal could not be sent.
             - `NO_INTERACTIVE_SESSION` (503): no signed-in desktop session.
             - `LAST_USER` (400): DELETE /users/{username} named the only remaining login account.
         message: { type: string }

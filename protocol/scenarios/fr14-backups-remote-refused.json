@@ -1,0 +1,17 @@
+{
+  "id": "fr14-backups-remote-refused",
+  "title": "A remote admin cannot list the backups; the owner's local socket can (FR-14)",
+  "requirement": "FR-14",
+  "steps": [
+    {
+      "do": "call",
+      "method": "GET",
+      "path": "/system/backups",
+      "as": "admin",
+      "expect": {
+        "status": 403,
+        "code": "FORBIDDEN"
+      }
+    }
+  ]
+}

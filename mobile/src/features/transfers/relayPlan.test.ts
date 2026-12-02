@@ -21,8 +21,11 @@ describe('planRelay', () => {
 describe('parseJobs', () => {
   it('survives garbage and keeps only well-formed jobs', () => {
     expect(parseJobs(null)).toEqual([]);
-    expect(parseJobs('{')).toEqual([]);
+    expect(() => parseJobs('{')).toThrow(SyntaxError);
     expect(parseJobs('{"a":1}')).toEqual([]);
     expect(parseJobs(JSON.stringify([job('x'), { downloadId: 1 }, null]))).toEqual([job('x')]);
+  });
+  it('a truncated saved list throws, so it is not read as empty', () => {
+    expect(() => parseJobs(JSON.stringify([job('x')]).slice(0, -3))).toThrow(SyntaxError);
   });
 });

@@ -1,5 +1,5 @@
 import * as Battery from 'expo-battery';
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library';
 
 import { AgentApiError, HTTP_UNAUTHORIZED } from '../../core/api/agentClient';
@@ -7,8 +7,9 @@ import { ignoreError } from '../../core/log';
 import { deviceIdNative, networkTransports, transfers, type TransferRecord } from '../../core/native';
 import { t } from '../../i18n';
 import { clientForHost, hostStore, keyValue } from '../../services';
+import { createUploadStagingDir, enqueueUploadTransfer } from '../transfers/enqueueUploads';
 import { transferErrorMessage } from '../transfers/transferLogic';
-import { albumsToScan, assetIdFromTransferId, assetKey, backupRemotePath, backupTransferId, classifyPrior, isAlreadyOnHost, isFileStable, isInScope, isRefused, PhotoBackupStore, safeExtension, sanitizeSegment, singleFlight, stagingBudget, type DoneScope } from './photoBackupLogic';
+import { albumsToScan, assetIdFromTransferId, assetKey, backupRemotePath, backupTransferId, classifyPrior, fromFileUri, isBackedUp, isBackupUpload, isFileStable, isInScope, isRefused, PhotoBackupStore, safeExtension, sanitizeSegment, singleFlight, stagingBudget, toFileUri, type DoneScope } from './photoBackupLogic';
 
 export const photoBackupStore = new PhotoBackupStore(keyValue);
 
@@ -47,26 +48,27 @@ export async function listAlbums(): Promise<AlbumInfo[]> {
       // Files at the storage root sit in a bucket with no name, which getTitle rejects.
       const title = await album.getTitle().catch(() => t('albumUnnamed'));
       out.push({ id: album.id, title, count });
-    } catch {
-      // An album that vanished while listing is left out.
+    } catch (e) {
+      // An album that is gone from the device is left out; an error reading an album that is still there is raised.
+      const stillThere = (await MediaLibrary.Album.getAll()).some((a) => a.id === album.id);
+      if (stillThere) throw e;
     }
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
 
-const toPath = (uri: string) => decodeURIComponent(uri.replace('file://', ''));
-
 /** Runs one backup and records whether it was allowed to ask for photo access, so a caller that joins it can tell. */
-const runPhotoBackupShared = singleFlight(async (o: { interactive?: boolean } = {}) => ({ result: await runPhotoBackupOnce(o), interactive: o.interactive ?? true }));
+const runPhotoBackupShared = singleFlight(async (o: { interactive: boolean }) => ({ result: await runPhotoBackupOnce(o), interactive: o.interactive }));
 
 /**
  * A caller that joins a run already in flight gets that run's result. If that run was a background one that could
  * not ask for photo access and this caller can, it asks now instead of reporting the background run's refusal.
  */
 export async function runPhotoBackup(o: { interactive?: boolean } = {}): Promise<BackupResult> {
-  const { result, interactive: ranInteractive } = await runPhotoBackupShared(o);
+  const interactive = o.interactive ?? true;
+  const { result, interactive: ranInteractive } = await runPhotoBackupShared({ interactive });
   // Retry only a background run's refusal: an interactive run's denial is the owner's answer to the dialog just shown.
-  if (result.kind === 'permissionDenied' && !ranInteractive && (o.interactive ?? true)) return (await runPhotoBackupShared(o)).result;
+  if (result.kind === 'permissionDenied' && !ranInteractive && interactive) return (await runPhotoBackupShared({ interactive })).result;
   return result;
 }
 
@@ -82,8 +84,6 @@ async function unmetConstraint(prefs: { wifiOnly: boolean; chargingOnly: boolean
   }
   return null;
 }
-
-const isBackupUpload = (r: TransferRecord) => r.direction === 'UPLOAD' && assetIdFromTransferId(r.id) !== null;
 
 /**
  * Backups the app paused because a constraint stopped holding, so the next run that finds it holding again lets them
@@ -114,14 +114,14 @@ const CONSTRAINT_RECHECK_MS = 15_000;
  * Each photo is copied into app storage and queued as a durable native upload named `pb-<asset id>`; the asset is
  * recorded as done only when that upload finishes (see [watchPhotoBackup]), so a failed upload is retried next run.
  */
-async function runPhotoBackupOnce(o: { interactive?: boolean } = {}): Promise<BackupResult> {
+async function runPhotoBackupOnce(o: { interactive: boolean }): Promise<BackupResult> {
   const prefs = await photoBackupStore.load();
   if (!prefs.enabled) return { kind: 'disabled' };
   if (!prefs.hostId) return { kind: 'notConfigured' };
   const unmet = await unmetConstraint(prefs);
   if (unmet) return { kind: 'skipped', reason: unmet };
   const resumed = await resumeHeldBackups();
-  if (!((o.interactive ?? true) ? await requestPhotoAccess() : await hasPhotoAccess())) return { kind: 'permissionDenied' };
+  if (!(o.interactive ? await requestPhotoAccess() : await hasPhotoAccess())) return { kind: 'permissionDenied' };
 
   const host = (await hostStore.listHosts()).find((h) => h.id === prefs.hostId);
   if (!host) return { kind: 'notConfigured' };
@@ -188,7 +188,7 @@ async function runPhotoBackupOnce(o: { interactive?: boolean } = {}): Promise<Ba
       // A failed or paused upload (the app was closed mid-way) keeps its session on the computer and its staged copy
       // here, so it picks up where it stopped. Starting a new session instead would leave the old one open, and the
       // computer allows only four per device.
-      const action = classifyPrior(prior, { hostId: host.id, address, root }, () => new File(`file://${prior?.destPath}`).exists);
+      const action = classifyPrior(prior, { hostId: host.id, address, root }, () => new File(toFileUri(prior?.destPath ?? '')).exists);
       if (action === 'done') {
         await photoBackupStore.markDone(scope, [assetKey(asset.id)]);
         continue;
@@ -231,12 +231,12 @@ async function runPhotoBackupOnce(o: { interactive?: boolean } = {}): Promise<Ba
       const filename = await asset.getFilename();
       const name = `${assetKey(asset.id)}${safeExtension(filename)}`;
       const created = new Date((await asset.getCreationTime()) ?? Date.now());
-      const dir = new Directory(Paths.document, 'uploads', id);
+      const dir = createUploadStagingDir(id);
       dir.create({ idempotent: true, intermediates: true });
       stagedDir = dir;
       const staged = new File(dir, name);
       await src.copy(staged);
-      await transfers.enqueueUpload(id, host.id, address, toPath(staged.uri), backupRemotePath(root, created, name, segment), false, true);
+      await enqueueUploadTransfer({ id, hostId: host.id, address, localPath: fromFileUri(staged.uri), remotePath: backupRemotePath(root, created, name, segment), overwrite: false });
       copyBudget--;
       count++;
     } catch {
@@ -269,7 +269,7 @@ export function watchPhotoBackup(): () => void {
     const scope = await photoBackupStore.activeScope();
     if (scope === null) return;
     const ids = records
-      .filter((r) => (r.state === 'DONE' || isAlreadyOnHost(r)) && r.direction === 'UPLOAD' && isInScope(r, scope))
+      .filter((r) => isBackedUp(r) && isBackupUpload(r) && isInScope(r, scope))
       .map((r) => assetIdFromTransferId(r.id))
       .filter((x): x is string => x !== null);
     await photoBackupStore.markDone(scope, ids);
@@ -346,8 +346,8 @@ export function watchPhotoBackup(): () => void {
 export async function resetPhotoBackupRecord(): Promise<void> {
   const records = await transfers.list();
   for (const r of records) {
-    if (r.direction !== 'UPLOAD' || assetIdFromTransferId(r.id) === null) continue;
-    if (r.state === 'DONE' || isAlreadyOnHost(r) || isRefused(r)) await transfers.remove(r.id);
+    if (!isBackupUpload(r)) continue;
+    if (isBackedUp(r) || isRefused(r)) await transfers.remove(r.id);
   }
   await photoBackupStore.clearDone();
 }

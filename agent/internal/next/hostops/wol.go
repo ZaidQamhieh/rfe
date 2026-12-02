@@ -6,6 +6,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/ZaidQamhieh/rfe/agent/internal/next/ratelimit"
 )
 
 // Wake-on-LAN constants. A magic packet is six 0xFF bytes followed by the MAC
@@ -19,7 +21,7 @@ const (
 	DefaultWakeBudget = 10 // packets per device per window
 	DefaultWakeWindow = time.Minute
 	wakeMaxDevices    = 1024 // bound on devices tracked by the limiter
-	unknownDeviceKey  = "<unknown>"
+	unknownDeviceKey  = ratelimit.UnknownKey
 )
 
 // Errors of Waker.Wake.

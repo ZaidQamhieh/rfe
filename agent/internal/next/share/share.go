@@ -66,6 +66,7 @@ const (
 	msgNotFound     = "share link not found or expired"
 	msgNoSuchShare  = "no such share"
 	msgNeedDevice   = "device required"
+	msgLocalOwner   = "share links are minted from a paired phone, not from the computer's own socket"
 	msgPathRequired = "path required"
 	msgTokenHash    = "tokenHash required"
 )
@@ -203,6 +204,10 @@ func (s *Service) enabled() bool { return s.sharing == nil || s.sharing() }
 func (s *Service) Mint(c Caller, req MintRequest) (*Minted, error) {
 	if !s.enabled() {
 		return nil, ErrDisabled
+	}
+	if c.LocalOwner {
+		// The fetch re-checks the minting device, and the local owner has no device row: the link would always answer 404.
+		return nil, &authz.Denial{Kind: authz.ErrForbidden, Msg: msgLocalOwner}
 	}
 	if req.Path == "" {
 		return nil, &kindError{kind: api.ErrBadRequest, msg: msgPathRequired}

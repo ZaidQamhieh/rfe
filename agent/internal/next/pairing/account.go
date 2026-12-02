@@ -30,20 +30,26 @@ func (in PairInput) proof() Proof {
 // device row, which then starts again from browse-only.
 const replacedNote = "; replaced an existing device (access reset to browse-only)"
 
-// PairWithCode pairs a device with a one-time code. The code is spent, the
-// device written and its guest limits applied in one transaction, and only
-// after the device proof checked out; a failure at any step leaves the code
-// usable. The new device is browse-only. The token in the result is the only
-// copy.
+// PairWithCode pairs a device with a one-time code, spending the code and writing the device and its limits in one transaction.
+// The new device is browse-only.
 func (s *Service) PairWithCode(in PairInput) (PairResult, error) {
-	if !s.pairLim.Allow(in.RemoteIP) {
-		return PairResult{}, ErrRateLimited
+	if err := s.refuseLocked(in.RemoteIP); err != nil {
+		return PairResult{}, err
 	}
 	if err := s.verifyProof(in.proof(), rePinOnKeyChange); err != nil {
 		return PairResult{}, err
 	}
 	if in.Code == "" || len(in.Code) > maxCodeInputBytes {
 		return PairResult{}, ErrInvalidCode
+	}
+	tk, err := s.beginGuess(in.RemoteIP, in.Code)
+	if err != nil {
+		return PairResult{}, err
+	}
+	defer tk.release()
+	// Refuses an owner code here.
+	if peek, perr := s.o.Store.PeekPairingCode(hashCode(in.Code), s.unixNow()); perr == nil && peek.CanRegister {
+		return PairResult{}, ErrOwnerCodeNeedsAccount
 	}
 	id, token, err := s.newCredentials()
 	if err != nil {
@@ -55,16 +61,18 @@ func (s *Service) PairWithCode(in PairInput) (PairResult, error) {
 		PublicKey: in.PublicKey, Origin: store.OriginCode, Now: s.unixNow(),
 	})
 	if errors.Is(err, store.ErrCodeInvalid) {
+		tk.wrong()
 		return PairResult{}, ErrInvalidCode
 	}
 	if err != nil {
 		return PairResult{}, err
 	}
+	tk.right(in.Code)
 	detail := "from " + in.RemoteIP
 	if saved.Replaced {
 		detail += replacedNote
 	}
-	s.audit(audit.ActionPair, label, saved.ID, detail)
+	s.auditAs(audit.ClassDevice, audit.ActionPair, label, saved.ID, detail)
 	return s.result(saved.ID, token), nil
 }
 
@@ -82,14 +90,11 @@ type RegisterInput struct {
 	RemoteIP  string
 }
 
-// Register creates the computer's single account and the registering device
-// with an owner code. Cheap checks and the device proof come first and an
-// ordinary code is refused before anything is spent; the account, device and
-// code spend then happen in one transaction, so no failure burns the code. The
-// device is an account device: it bypasses the file grants.
+// Register creates the account and the registering device with an owner code, in one transaction.
+// Cheap checks run first, and an ordinary code is refused before it is spent. The device bypasses the file grants.
 func (s *Service) Register(in RegisterInput) (PairResult, error) {
-	if !s.registerLim.Allow(in.RemoteIP) {
-		return PairResult{}, ErrRateLimited
+	if err := s.refuseLocked(in.RemoteIP); err != nil {
+		return PairResult{}, err
 	}
 	if in.Username == "" || len(in.Username) > maxUsernameBytes ||
 		utf8.RuneCountInString(in.Password) < MinPasswordRunes || len(in.Password) > s.o.Passwords.MaxBytes {
@@ -108,11 +113,16 @@ func (s *Service) Register(in RegisterInput) (PairResult, error) {
 	if in.Code == "" || len(in.Code) > maxCodeInputBytes {
 		return PairResult{}, ErrInvalidCode
 	}
+	tk, err := s.beginGuess(in.RemoteIP, in.Code)
+	if err != nil {
+		return PairResult{}, err
+	}
+	defer tk.release()
 	codeHash := hashCode(in.Code)
-	// Peek first: an ordinary code must not be spent by an attempt it can never
-	// satisfy, and the costly password hash waits for a code that can.
+	// Peeks at the code before any password hash.
 	peek, err := s.o.Store.PeekPairingCode(codeHash, s.unixNow())
 	if errors.Is(err, store.ErrCodeInvalid) {
+		tk.wrong()
 		return PairResult{}, ErrInvalidCode
 	}
 	if err != nil {
@@ -136,6 +146,7 @@ func (s *Service) Register(in RegisterInput) (PairResult, error) {
 	}, store.User{Username: in.Username, PasswordHash: hash})
 	switch {
 	case errors.Is(err, store.ErrCodeInvalid):
+		tk.wrong()
 		return PairResult{}, ErrInvalidCode
 	case errors.Is(err, store.ErrCodeCannotRegister):
 		return PairResult{}, ErrCodeCannotRegister
@@ -146,7 +157,8 @@ func (s *Service) Register(in RegisterInput) (PairResult, error) {
 	case err != nil:
 		return PairResult{}, err
 	}
-	s.audit(audit.ActionRegister, in.Username, label, "from "+in.RemoteIP)
+	tk.right(in.Code)
+	s.auditAs(audit.ClassDevice, audit.ActionRegister, in.Username, label, "from "+in.RemoteIP)
 	return s.result(saved.ID, token), nil
 }
 
@@ -162,21 +174,22 @@ type LoginInput struct {
 	RemoteIP  string
 }
 
-// Login signs in with the account password and returns a device token for an
-// account device (file grants bypassed). Per source and per account (counting
-// failures from any address) it is rate limited; a missing account and a wrong
-// password look the same and cost the same. A changed key under a known device
-// id is refused (re-pair instead).
+// Login signs in with the account password and returns a device token for an account device. It is rate limited per source and per account, and a missing account and a wrong password take the same time and give the same answer. A changed key under a known device id is refused.
 func (s *Service) Login(in LoginInput) (PairResult, error) {
 	if !s.loginLim.Allow(sourceKey(in.RemoteIP)) {
 		return PairResult{}, ErrRateLimited
 	}
 	if in.Username == "" || in.Password == "" || len(in.Username) > maxUsernameBytes {
+		if in.Username != "" {
+			// Records the attempt as a failed sign-in.
+			s.auditAs(audit.ClassAnonymous, audit.ActionLoginFailed, in.Username, "", "from "+in.RemoteIP)
+		}
 		return PairResult{}, badRequest("username and password required")
 	}
 	account := strings.ToLower(in.Username)
-	if s.accountFails.Exhausted(account) {
-		return PairResult{}, ErrRateLimited
+	failKey, err := s.beginPasswordCheck(account, in.RemoteIP)
+	if err != nil {
+		return PairResult{}, err
 	}
 	user, err := s.o.Store.UserByUsername(in.Username)
 	if err != nil {
@@ -190,8 +203,8 @@ func (s *Service) Login(in LoginInput) (PairResult, error) {
 		ok = s.o.Passwords.Verify(user.PasswordHash, in.Password)
 	}
 	if !ok {
-		s.accountFails.Allow(account)
-		s.audit(audit.ActionLoginFailed, in.Username, "", "from "+in.RemoteIP)
+		s.accountFails.Allow(failKey)
+		s.auditAs(audit.ClassAnonymous, audit.ActionLoginFailed, in.Username, "", "from "+in.RemoteIP)
 		return PairResult{}, ErrInvalidCredentials
 	}
 	if err := s.verifyProof(Proof{DeviceID: in.DeviceID, PublicKey: in.PublicKey, Nonce: in.Nonce, Signature: in.Signature}, rejectOnKeyChange); err != nil {
@@ -207,12 +220,12 @@ func (s *Service) Login(in LoginInput) (PairResult, error) {
 		PublicKey: in.PublicKey, Origin: store.OriginLogin, Username: user.Username, Now: s.unixNow(),
 	}, user.PasswordHash)
 	if errors.Is(err, store.ErrLoginAccountChanged) {
-		s.audit(audit.ActionLoginFailed, in.Username, label, "account changed during login")
+		s.auditAs(audit.ClassAnonymous, audit.ActionLoginFailed, in.Username, label, "account changed during login")
 		return PairResult{}, ErrInvalidCredentials
 	}
 	if err != nil {
 		return PairResult{}, err
 	}
-	s.audit(audit.ActionLogin, in.Username, label, "from "+in.RemoteIP)
+	s.auditAs(audit.ClassDevice, audit.ActionLogin, in.Username, label, "from "+in.RemoteIP)
 	return s.result(saved.ID, token), nil
 }

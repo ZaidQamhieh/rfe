@@ -26,11 +26,8 @@ export function planRelay(jobs: RelayJob[], records: TransferRecord[]): RelaySte
   return step;
 }
 
+/** Reads the saved job list. Corrupt JSON throws, so the caller can keep the saved list instead of overwriting it. */
 export const parseJobs = (raw: string | null): RelayJob[] => {
-  try {
-    const v: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(v) ? v.filter((j): j is RelayJob => !!j && typeof j.downloadId === 'string' && typeof j.destHostId === 'string' && typeof j.destDir === 'string' && typeof j.name === 'string') : [];
-  } catch {
-    return [];
-  }
+  const v: unknown = raw ? JSON.parse(raw) : [];
+  return Array.isArray(v) ? v.filter((j): j is RelayJob => !!j && typeof j.downloadId === 'string' && typeof j.destHostId === 'string' && typeof j.destDir === 'string' && typeof j.name === 'string') : [];
 };

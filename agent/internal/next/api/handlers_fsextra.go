@@ -26,8 +26,6 @@ const (
 	recentTimeBudget = 15 * time.Second
 	// recentCacheTTL is how long a complete answer is reused.
 	recentCacheTTL = 5 * time.Second
-	// recentRetryAfterSeconds is the Retry-After of a 429 RECENT_BUSY.
-	recentRetryAfterSeconds = "1"
 	// cacheKeySeparator joins the parts of a cache key; NUL cannot be in a path.
 	cacheKeySeparator = "\x00"
 
@@ -244,7 +242,7 @@ func (c *recentScanner) serve(w http.ResponseWriter, r *http.Request) error {
 	case c.scans <- struct{}{}:
 		defer func() { <-c.scans }()
 	default:
-		w.Header().Set(headerRetryAfter, recentRetryAfterSeconds)
+		setRetryAfter(w, time.Second)
 		return &apiError{kind: ErrRecentBusy, msg: msgRecentBusy}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), recentTimeBudget)

@@ -17,7 +17,7 @@ export const addExtension = (p: VisibilityPrefs, raw: string): VisibilityPrefs =
   return ext === '' ? p : { ...p, hiddenExtensions: withSet(p.hiddenExtensions, (s) => s.add(ext)) };
 };
 
-export const removeExtension = (p: VisibilityPrefs, ext: string): VisibilityPrefs => ({ ...p, hiddenExtensions: withSet(p.hiddenExtensions, (s) => s.delete(ext.toLowerCase())) });
+export const removeExtension = (p: VisibilityPrefs, ext: string): VisibilityPrefs => ({ ...p, hiddenExtensions: withSet(p.hiddenExtensions, (s) => s.delete(normalizeExtension(ext))) });
 
 /** Exact names match case-insensitively, so adding replaces any differently cased copy. */
 export const addName = (p: VisibilityPrefs, name: string): VisibilityPrefs => {
@@ -27,9 +27,11 @@ export const addName = (p: VisibilityPrefs, name: string): VisibilityPrefs => {
 
 export const removeName = (p: VisibilityPrefs, name: string): VisibilityPrefs => ({ ...p, hiddenNames: withSet(p.hiddenNames, (s) => removeCased(s, name)) });
 
+/** Case-insensitive match for exact names: `Thumbs.db` and `thumbs.DB` are the same name. */
+export const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 function removeCased(s: Set<string>, name: string) {
-  const lower = name.toLowerCase();
-  for (const n of [...s]) if (n.toLowerCase() === lower) s.delete(n);
+  for (const n of [...s]) if (sameName(n, name)) s.delete(n);
 }
 
 /** Hidden extensions no preset category accounts for: the ones typed by hand. */

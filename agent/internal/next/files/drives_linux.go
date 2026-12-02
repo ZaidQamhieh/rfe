@@ -24,6 +24,19 @@ var virtualFS = map[string]bool{
 	"cgroup": true, "cgroup2": true, "pstore": true, "bpf": true, "tracefs": true,
 	"securityfs": true, "debugfs": true, "mqueue": true, "hugetlbfs": true,
 	"fusectl": true, "efivarfs": true, "overlay": true, "squashfs": true,
+	"nsfs": true, "autofs": true, "configfs": true, "binfmt_misc": true, "ramfs": true,
+	"rpc_pipefs": true, "selinuxfs": true,
+}
+
+// readOnly reports whether a mount's option list (rw,noatime,... or ro,...) makes it read-only. Such a volume
+// (an AppImage, a disc, a snap) cannot be filled, so it is neither a drive to browse nor a low-space warning.
+func readOnly(options string) bool {
+	for _, o := range strings.Split(options, ",") {
+		if o == "ro" {
+			return true
+		}
+	}
+	return false
 }
 
 // mountEscapes decodes the octal escapes the kernel writes in mount points
@@ -59,7 +72,7 @@ func realMountPoints(r io.Reader) []string {
 			continue
 		}
 		point := mountEscapes.Replace(fields[1])
-		if seen[point] || virtualFS[fields[2]] {
+		if seen[point] || virtualFS[fields[2]] || strings.HasPrefix(fields[2], "fuse.") || (len(fields) > 3 && readOnly(fields[3])) {
 			continue
 		}
 		seen[point] = true

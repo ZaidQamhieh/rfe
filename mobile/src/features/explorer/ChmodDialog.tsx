@@ -18,7 +18,7 @@ const ROWS = [t('chmodRowOwner'), t('chmodRowGroup'), t('chmodRowOther')];
 const COLS = [t('chmodColRead'), t('chmodColWrite'), t('chmodColExecute')];
 
 /** 3x3 rwx grid for POSIX permissions; Apply sends the octal mode and hands back the updated entry. */
-export function ChmodDialog({ visible, entry, client, onClose, onApplied }: { visible: boolean; entry: Entry; client: AgentClient; onClose: () => void; onApplied: (e: Entry) => void }) {
+export function ChmodDialog({ visible, entry, client, onClose, onApplied, disabledReason }: { /** Why permissions cannot be applied right now. */ disabledReason?: string | null; visible: boolean; entry: Entry; client: AgentClient; onClose: () => void; onApplied: (e: Entry) => void }) {
   const c = useScheme();
   const insets = useSafeAreaInsets();
   const toast = useToast();
@@ -50,6 +50,7 @@ export function ChmodDialog({ visible, entry, client, onClose, onApplied }: { vi
           <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.xs }}>
             <Text variant="headlineSmall" style={{ fontFamily: FontFamily.mono }} accessibilityLabel={t('chmodPermissionsLabel', { symbolic: bitsToSymbolic(bits) })}>{bitsToSymbolic(bits)}</Text>
             <Text variant="bodySmall" muted style={{ fontFamily: FontFamily.mono }}>{bitsToOctal(bits)}</Text>
+            {disabledReason ? <Text variant="bodySmall" color={c.wait}>{disabledReason}</Text> : null}
             <View style={{ marginTop: Spacing.md, gap: Spacing.xs }}>
               {ROWS.map((row, r) => (
                 <View key={row} style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -79,7 +80,7 @@ export function ChmodDialog({ visible, entry, client, onClose, onApplied }: { vi
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm, padding: Spacing.md }}>
             <Button kind="text" label={t('cancelButton')} disabled={applying} onPress={onClose} />
-            <Button kind="filled" label={t('applyButton')} busy={applying} onPress={apply} />
+            <Button kind="filled" label={t('applyButton')} busy={applying} disabled={Boolean(disabledReason)} onPress={apply} />
           </View>
         </RNPressable>
       </RNPressable>

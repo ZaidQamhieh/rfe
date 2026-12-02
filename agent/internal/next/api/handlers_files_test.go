@@ -141,7 +141,7 @@ func newFileRig(t *testing.T, maxBody int64) *fileRig {
 	h, err := api.New(api.Config{
 		Pairing: panicPairing{r.svc}, Devices: r.db, System: sys, Policy: r.set, Logger: r.logs,
 		Apps:  apps.New(apps.Config{Lister: fakeLister{}, Launcher: r.launcher}),
-		Files: prov, MaxBodyBytes: maxBody,
+		Files: prov, MaxBodyBytes: maxBody, Host: api.HostServices{AccountOption: optionOn},
 	})
 	if err != nil {
 		t.Fatal(err)

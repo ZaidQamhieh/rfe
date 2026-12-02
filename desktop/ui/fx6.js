@@ -101,25 +101,22 @@ rfeModule('fx6', ['fx5'], function () {
     actions: [{ label: 'Cancel', kind: 'tx' }, { id: 'go', label: 'Create a new device key', kind: 'ed', icon: 'key', cb: () => { E.call('reset_device_key').then(() => E.loadServers()).then(() => { audit('Device key of this computer reset'); A.snack('A new device key will be created the next time you sign in.'); A.renderAll(); }).catch(fail); } }] });
   const setLevel = (lv) => E.call('set_log_level', { level: lv }).then((r) => { T.level = r; A.pageSettings(); }).catch((e) => { fail(e); A.pageSettings(); });
 
-  const se0 = A.settingsExtra;
-  A.settingsExtra = (k) => {
-    const h = se0(k); const lv = T.level || 'info';
-    const grp = '<div class="sg"><h3>Troubleshooting</h3>' + k.row('Log detail', 'The last 500 events, kept in memory only','<div class="seg">' + [['error', 'Errors'], ['info', 'Normal'], ['debug', 'Detailed']].map((o) => '<button data-sx="loglevel:' + o[0] + '" class="' + (lv === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>') +
-      k.row('Computer log', 'What the computer wrote down lately; support may ask for it', '<button class="btn" data-sx="agentlog">View</button>') +
-      k.row('Backup status', 'When this computer last saved its data, and whether safe updates are on', '<button class="btn" data-sx="backups">View</button>') +
-      k.row('Check secure storage', 'Saves, reads back and removes a test secret', '<button class="btn" data-sx="keystore">Check</button>') +
-      k.row('This computer’s identity', 'Make this computer a new device at the next sign-in', '<button class="btn e" data-sx="devkey">Reset…</button>') + '</div>';
-    return h.replace('<div class="sg"><h3>About</h3>', grp + '<div class="sg"><h3>About</h3>');
-  };
-  const sa0 = A.settingsAction;
-  A.settingsAction = (a) => {
+  A.settingsGroup('Troubleshooting', ({ row }) => {
+    const lv = T.level || 'info';
+    return row('Log detail', 'The last 500 events, kept in memory only','<div class="seg">' + [['error', 'Errors'], ['info', 'Normal'], ['debug', 'Detailed']].map((o) => '<button data-sx="loglevel:' + o[0] + '" class="' + (lv === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>') +
+      row('Computer log', 'What the computer wrote down lately; support may ask for it', '<button class="btn" data-sx="agentlog">View</button>') +
+      row('Backup status', 'When this computer last saved its data, and whether safe updates are on', '<button class="btn" data-sx="backups">View</button>') +
+      row('Check secure storage', 'Saves, reads back and removes a test secret', '<button class="btn" data-sx="keystore">Check</button>') +
+      row('This computer’s identity', 'Make this computer a new device at the next sign-in', '<button class="btn e" data-sx="devkey">Reset…</button>');
+  });
+  A.settingsActions.push((a) => {
     if (a.startsWith('loglevel:')) { setLevel(a.slice(9)); return true; }
     if (a === 'agentlog') { A.agentLogDialog(); return true; }
     if (a === 'backups') { A.backupsDialog(); return true; }
     if (a === 'keystore') { keystore(); return true; }
     if (a === 'devkey') { deviceKey(); return true; }
-    return sa0(a);
-  };
+    return false;
+  });
   A.paletteExtra.push((C) => {
     const m = A.mainPane.host; if (m !== 'local' && E.server(m) && E.server(m).state === 'online') C('clock', 'Recently changed files on ' + A.hostName(m), () => A.recentOnServer(m));
     if (m !== 'local' && E.server(m) && E.server(m).state === 'online') C('info', 'Status of ' + A.hostName(m), () => A.statusDialog(m));
@@ -130,7 +127,7 @@ rfeModule('fx6', ['fx5'], function () {
   /* ================= the desktop around the window: tray, notifications, starting with the session ================= */
   const S = A.S; const D = { tray: null };
   if (S.channel === undefined) S.channel = 'stable';
-  /* A.osNotify treats only an explicit false as off, so the switches of the pairing and update notices must start on, as the notices do. */
+  /* Pairing and update notification switches start on unless saved as off. */
   if (S.nPair === undefined) S.nPair = true; if (S.nUpdate === undefined) S.nUpdate = true;
   /* Desktop notifications start on (the owner's decision); a saved choice, on or off, is kept. */
   if (S.desktopNotif === undefined) S.desktopNotif = true;
@@ -145,7 +142,7 @@ rfeModule('fx6', ['fx5'], function () {
   const OS_KIND = { ok: ['done', 'notifyDone'], error: ['error', 'notifyErrors'], pair: ['pair', 'nPair'], update: ['update', 'nUpdate'] };
   A.osNotify = (kind, text) => {
     const m = OS_KIND[kind]; if (!m || !S.desktopNotif || S[m[1]] === false || document.hasFocus()) return;
-    E.call('desktop_notify', { kind: m[0], title: kind === 'error' ? 'RFE: something failed' : kind === 'pair' ? 'RFE: a device wants to pair' : kind === 'update' ? 'RFE: an update is available' : 'RFE', body: text }).catch((e) => console.warn('The system did not show a notification:', (e && e.message) || e));
+    E.call('desktop_notify', { kind: m[0], title: kind === 'error' ? 'RFE: something failed' : kind === 'pair' ? 'RFE: a device wants to pair' : kind === 'update' ? 'RFE: an update is available' : 'RFE', body: text }).catch((e) => { console.warn('The system did not show a notification:', (e && e.message) || e); A.snack(text, { error: kind === 'error' }); });
   };
   E.on((type, n) => { if (type === 'notify' && n) A.osNotify(n.kind, n.text); });
   A.onSwitch = (key) => {
@@ -156,26 +153,21 @@ rfeModule('fx6', ['fx5'], function () {
         .catch((e) => { S.startLogin = !S.startLogin; A.save(); fail(e); A.pageSettings(); });
     }
   };
-  const sx1 = A.settingsExtra;
-  A.settingsExtra = (k) => {
-    const h = sx1(k); const row = k.row, sw = k.sw;
+  A.settingsGroup('Desktop', ({ row, sw }) => {
     const noTray = D.tray === false;
-    const desktop = '<div class="sg"><h3>Desktop</h3>' +
-      row('Close to the system tray', noTray ? 'This system shows no tray icon, so closing the window closes the app' : 'Closing the window keeps transfers running in the tray', noTray ? '<button class="sw" disabled role="switch" aria-checked="false" aria-label="closeToTray"></button>' : sw('closeToTray')) +
+    return row('Close to the system tray', noTray ? 'This system shows no tray icon, so closing the window closes the app' : 'Closing the window keeps transfers running in the tray', noTray ? '<button class="sw" disabled role="switch" aria-checked="false" aria-label="closeToTray"></button>' : sw('closeToTray')) +
       row('Start RFE when I sign in', '', sw('startLogin')) +
       row('Desktop notifications', '', sw('desktopNotif')) +
       (S.desktopNotif ? row('Notify when a transfer finishes', '', sw('notifyDone')) + row('Notify about errors', '', sw('notifyErrors')) + row('New device requests', '', sw('nPair')) + row('Updates', '', sw('nUpdate')) : '') +
-      row('Test notification', '', '<button class="btn" data-sx="notif" aria-label="Test notification">' + ic('bell') + 'Send</button>') + '</div>';
-    return h.replace('<div class="sg"><h3>Files</h3>', desktop + '<div class="sg"><h3>Files</h3>');
-  };
-  const sa1 = A.settingsAction;
-  A.settingsAction = (a) => {
+      row('Test notification', '', '<button class="btn" data-sx="notif" aria-label="Test notification">' + ic('bell') + 'Send</button>');
+  });
+  A.settingsActions.push((a) => {
     if (a === 'notif') { E.call('desktop_notify', { kind: 'test', title: 'RFE test notification', body: 'Notifications work. Finished transfers and new device requests appear like this.' }).then((shown) => { if (!shown) A.snack('The notification was not shown'); }).catch(fail); return true; }
     if (a === 'update') { A.updateDialog(); return true; }
-    return sa1(a);
-  };
+    return false;
+  });
   if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
-    window.__TAURI__.event.listen('tray-action', (ev) => { if (ev && ev.payload === 'pair' && A.pairDialog) A.pairDialog(); }).catch(A.noop);
+    window.__TAURI__.event.listen('tray-action', (ev) => { if (ev && ev.payload === 'pair' && A.pairDialog) A.pairDialog(); }).catch((e) => console.warn('rfe: could not listen for the tray menu', e));
   }
 
   /* ================= looking for a newer version (nothing installs by itself) ================= */
@@ -189,7 +181,7 @@ rfeModule('fx6', ['fx5'], function () {
     else if (r) {
       main = '<div class="kv2"><div><b>' + A.APP_NAME + '</b><small>Installed ' + esc(r.current) + ' · channel ' + esc(S.channel) + '</small></div>' + (r.available ? '<span class="tag pri">' + esc(r.latest) + ' available</span>' : '<span class="tag ok">Up to date</span>') + '</div>' +
         (r.available ? '<h3 class="dsh">What’s new in ' + esc(r.latest) + '</h3>' + (r.notes.length ? '<ul class="notes">' + r.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '<div class="fxsub">No notes were published.</div>') +
-          (r.package ? '<div class="fxsub">' + esc(r.package.name) + ' · ' + U.fmtBytes(r.package.size) + ' · checked against the release’s SHA-256 list before it is kept</div>' : '<div class="fxsub">This release has no package for this system.</div>') : '') +
+          (r.package ? '<div class="fxsub">' + esc(r.package.name) + ' · ' + U.fmtBytes(r.package.size) + ' · checked against the release’s SHA-256 list before it is kept</div>' : '<div class="fxsub">This release has no package for this system.' + (r.page ? ' Get it from the release page: <span class="mono" data-nolocal>' + esc(r.page) + '</span>' : '') + '</div>') : '') +
         (UP.dl ? '<div class="fxsub" role="status">Downloading and checking the package…</div>' : '') +
         (UP.saved ? '<div class="fxsub" role="status">Saved and checked: <span data-nolocal>' + esc(UP.saved) + '</span>. Install it with your package manager (for a .deb: <span class="mono">sudo apt install ./the-file.deb</span>; for an .rpm: <span class="mono">sudo dnf install ./the-file.rpm</span>) or run the AppImage. RFE never installs it for you.</div>' : '');
     } else main = '';
@@ -199,6 +191,7 @@ rfeModule('fx6', ['fx5'], function () {
     const go = $('[data-id="go"]', c.el); if (go) { go.hidden = !(r && r.available && r.package && !UP.saved); go.disabled = UP.dl; }
     const again = $('[data-id="again"]', c.el); if (again) again.disabled = UP.busy || UP.dl;
     const show = $('[data-id="show"]', c.el); if (show) show.hidden = !UP.saved;
+    const pg = $('[data-id="page"]', c.el); if (pg) pg.hidden = !(r && r.available && !r.package && r.page && !UP.err && !UP.busy);
   };
   const checkNow = async (c) => {
     UP.busy = true; UP.err = ''; UP.saved = ''; if (c) drawUpdate(c);
@@ -207,6 +200,7 @@ rfeModule('fx6', ['fx5'], function () {
   };
   A.updateDialog = () => A.dialog({ icon: 'download', title: 'Check for updates', width: 520, noFocus: true, body: '<div class="db"></div>',
     actions: [{ label: 'Close', kind: 'tx' }, { id: 'show', label: 'Show in folder', kind: 'tx', icon: 'folder-open', cb: () => { if (UP.saved) E.call('local_open', { path: UP.saved.slice(0, UP.saved.lastIndexOf('/')) || '/' }).catch(fail); return false; } },
+      { id: 'page', label: 'Copy link', kind: 'tx', icon: 'copy', cb: () => { if (UP.res && UP.res.page) A.copy(UP.res.page, 'Release page link copied'); return false; } },
       { id: 'again', label: 'Check again', kind: 'tx', icon: 'refresh', cb: (c) => { checkNow(c); return false; } },
       { id: 'go', label: 'Download', kind: 'f', icon: 'download', cb: (c) => {
         const r = UP.res; if (!r || !r.package) return false; UP.dl = true; drawUpdate(c);
@@ -225,9 +219,9 @@ rfeModule('fx6', ['fx5'], function () {
     if (autoBusy || !S.autoUpdate || Date.now() - (S.lastUpdateCheck || 0) < A.T.day) return;
     autoBusy = true;
     try {
-      const r = await E.call('update_check', { channel: S.channel }); S.lastUpdateCheck = Date.now(); A.save(); UP.res = r;
+      const r = await E.call('update_check', { channel: S.channel }); S.lastUpdateCheck = Date.now(); A.save(); UP.res = r; UP.err = '';
       if (r.available && S.notifiedUpdate !== r.latest) { S.notifiedUpdate = r.latest; A.save(); A.snack(A.APP_NAME + ' ' + r.latest + ' is available', { action: 'View', onAction: A.updateDialog }); A.osNotify('update', A.APP_NAME + ' ' + r.latest + ' is available'); }
-    } catch (e) { /* a failed look is tried again at the next tick */ } finally { autoBusy = false; }
+    } catch (e) { UP.err = (e && e.message) || String(e); /* tried again at the next tick; the Check for updates window shows why */ } finally { autoBusy = false; }
   };
   A.paletteExtra.push((C) => { C('download', 'Check for updates', A.updateDialog); });
   pushDesktop(); loadDesktop(); setTimeout(autoCheck, A.T.autoCheck); setInterval(autoCheck, A.T.hour);
@@ -275,8 +269,7 @@ rfeModule('fx6-tooltips', ['ui'], function () {
     const inDlg = !!t.closest('.dlg');
     if (inDlg && t.hasAttribute('title')) {
       const ti = t.getAttribute('title'); t.removeAttribute('title');
-      if (ti && !t.hasAttribute('data-tip')) t.setAttribute('data-tip', ti);
-      if (ti && !t.hasAttribute('aria-label') && !t.textContent.trim()) t.setAttribute('aria-label', ti);
+      if (ti && !t.hasAttribute('data-tip')) t.setAttribute('data-tip', ti);      if (ti && !t.hasAttribute('aria-label') && !t.textContent.trim()) t.setAttribute('aria-label', ti);
     }
     const text = t.getAttribute('data-tip') || iconName(t); if (!text) return;
     const p = el(); p.textContent = text; p.classList.remove('on', 'up', 'down');

@@ -31,4 +31,9 @@ describe('emojiNameFor', () => {
     expect(emojiNameFor(f('Makefile'))).toBe('page_facing_up');
     expect(emojiNameFor(f('.bashrc'))).toBe('page_facing_up');
   });
+
+  it('draws every plain-text document type and logs as a memo', () => {
+    for (const name of ['a.txt', 'a.md', 'a.rtf', 'a.log']) expect(emojiNameFor(f(name))).toBe('memo');
+    expect(emojiNameFor(f('data.csv'))).toBe('page_facing_up');
+  });
 });

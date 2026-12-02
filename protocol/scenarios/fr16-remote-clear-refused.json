@@ -1,0 +1,20 @@
+{
+  "id": "fr16-remote-clear-refused",
+  "title": "A remote admin cannot clear the pairing locks (FR-16)",
+  "requirement": "FR-16",
+  "steps": [
+    {
+      "do": "call",
+      "method": "DELETE",
+      "path": "/pair/locks",
+      "as": "admin",
+      "body": {
+        "source": "192.0.2.7"
+      },
+      "expect": {
+        "status": 403,
+        "code": "FORBIDDEN"
+      }
+    }
+  ]
+}

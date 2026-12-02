@@ -20,9 +20,12 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
+const OWNER_PW: &str = "pw-for-fileops-test";
+
 struct FileAgent {
     child: Child,
-    data: TempDir,
+    /// Holds the agent's data for the life of the agent.
+    _data: TempDir,
     /// The one folder the agent allows. Empty string in `roots` means "no folder limit".
     root: TempDir,
     /// Holds the agent's trash for the life of the agent.
@@ -42,6 +45,16 @@ impl FileAgent {
             TempDir::new().unwrap(),
         );
         let host = format!("127.0.0.1:{}", free_port());
+        // `rfe adduser` takes the data-directory lock, which a running agent holds (it exits 76), so
+        // the owner account is made before the agent starts.
+        cli(&[
+            "adduser",
+            "-password",
+            OWNER_PW,
+            "-data",
+            data.path().to_str().unwrap(),
+            "owner",
+        ]);
         let mut cmd = Command::new(agent_bin());
         cmd.args(["-addr", &host, "-name", "rfe-fileops-test"])
             .args(["-data", data.path().to_str().unwrap()])
@@ -65,6 +78,7 @@ impl FileAgent {
             .stderr(Stdio::null())
             .spawn()
             .expect("start rfe");
+        common::open_account_option(data.path());
         let deadline = Instant::now() + Duration::from_secs(20);
         while TcpStream::connect(&host).is_err() {
             assert!(Instant::now() < deadline, "agent did not start on {host}");
@@ -72,7 +86,7 @@ impl FileAgent {
         }
         FileAgent {
             child,
-            data,
+            _data: data,
             root,
             _xdg: xdg,
             host,
@@ -87,10 +101,6 @@ impl FileAgent {
         format!("{}/{rel}", self.root())
     }
 
-    fn data_dir(&self) -> &str {
-        self.data.path().to_str().unwrap()
-    }
-
     /// Signs in as the owner (an account: every file permission). Returns the app's state folder.
     async fn owner(&self, store: &Offloaded) -> TempDir {
         self.owner_saved(store).await.0
@@ -98,14 +108,6 @@ impl FileAgent {
 
     /// Like `owner`, and the login the agent gave: its token is an admin's.
     async fn owner_saved(&self, store: &Offloaded) -> (TempDir, flows::Saved) {
-        cli(&[
-            "adduser",
-            "-password",
-            "pw-for-fileops-test",
-            "-data",
-            self.data_dir(),
-            "owner",
-        ]);
         let fp = capture_fingerprint(&self.host).await.unwrap();
         let dir = TempDir::new().unwrap();
         let saved = flows::login(
@@ -113,7 +115,7 @@ impl FileAgent {
             &self.host,
             &fp,
             "owner",
-            "pw-for-fileops-test",
+            OWNER_PW,
             "Fileops test",
             store,
         )

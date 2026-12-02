@@ -13,7 +13,7 @@ import (
 // Limits, path pieces and fixed texts of the share routes.
 const (
 	// maxShareTokenBytes bounds the token of the public route. A real token is
-	// 64 hex characters; a longer value cannot name a link.
+	// 64 hex characters.
 	maxShareTokenBytes = 256
 	sharePathSegment   = "/share/"
 	shareURLScheme     = "https://"
@@ -26,8 +26,8 @@ type ShareCaller struct {
 	Label     string // names the device in audit events
 }
 
-// ShareMintRequest is the body of POST /share/mint. A zero lifetime means the
-// share service's default.
+// ShareMintRequest is the body of a mint request. A zero lifetime means the
+// service's default.
 type ShareMintRequest struct {
 	Path             string
 	ExpiresInSeconds int64
@@ -48,8 +48,8 @@ type ShareSummary struct {
 	ExpiresAt int64 // Unix seconds
 }
 
-// ShareDownload is a file ready to be sent for a public link. The handler calls
-// Close once it is done, also when sending fails.
+// ShareDownload is a file ready to be sent for a public link. Close is called
+// once sending ends, also when it fails.
 type ShareDownload struct {
 	Content io.ReadSeeker
 	Name    string
@@ -57,13 +57,12 @@ type ShareDownload struct {
 	// Header carries the headers that stop a browser from running the file.
 	Header http.Header
 	// RecordErr is set when the serve could not be written to the history; the
-	// file is still delivered and the handler logs it.
+	// file is still delivered.
 	RecordErr error
 	Close     func() error
 }
 
-// ShareService mints, lists, revokes and serves share links. The implementation
-// wraps the share package's Service (which this package cannot import).
+// ShareService mints, lists, revokes and serves share links.
 type ShareService interface {
 	Mint(c ShareCaller, req ShareMintRequest) (ShareMinted, error)
 	List(c ShareCaller) ([]ShareSummary, error)
@@ -73,7 +72,7 @@ type ShareService interface {
 	Resolve(token, ip string) (*ShareDownload, error)
 }
 
-// ShareLinkJSON is the answer of POST /share/mint (openapi ShareLink).
+// ShareLinkJSON is the answer to a mint request.
 type ShareLinkJSON struct {
 	Token     string `json:"token"`
 	TokenHash string `json:"tokenHash"`
@@ -81,14 +80,14 @@ type ShareLinkJSON struct {
 	URL       string `json:"url"`
 }
 
-// ShareSummaryJSON is one row of GET /share (openapi ShareLinkSummary).
+// ShareSummaryJSON is one row of the share list.
 type ShareSummaryJSON struct {
 	TokenHash string `json:"tokenHash"`
 	Path      string `json:"path"`
 	ExpiresAt int64  `json:"expiresAt"`
 }
 
-// shareMintBody is the JSON of POST /share/mint.
+// shareMintBody is the JSON body of a mint request.
 type shareMintBody struct {
 	Path             string `json:"path"`
 	ExpiresInSeconds int64  `json:"expiresInSeconds"`
@@ -107,8 +106,8 @@ func shareCaller(r *http.Request) (ShareCaller, error) {
 	return ShareCaller{Principal: c.principal, Label: label}, nil
 }
 
-// recordAudit writes the events a share call returned. A failure to write the
-// trail does not undo the call, so the audit log's own error handling decides.
+// recordAudit writes the events a share call returned. A failure to write them
+// does not undo the call.
 func (s *Server) recordAudit(events []audit.Event) {
 	if s.cfg.Misc.Audit == nil {
 		return
@@ -131,6 +130,9 @@ func (s *Server) shareURL(r *http.Request, token string) string {
 	return base + PathPrefix + sharePathSegment + token
 }
 
+// errShareDisabled is the refusal while sharing is turned off.
+var errShareDisabled error = &authz.Denial{Kind: authz.ErrForbidden, Msg: "share links are disabled on this agent"}
+
 // shareMint answers POST /share/mint with a new single-use link. The token is
 // in this answer only; the path is not echoed back.
 func (s *Server) shareMint(w http.ResponseWriter, r *http.Request) error {
@@ -139,7 +141,7 @@ func (s *Server) shareMint(w http.ResponseWriter, r *http.Request) error {
 		return notYet
 	}
 	if !s.cfg.Policy.Get().AllowSharing { // sharing is off by default (old share_handlers.go:73)
-		return ErrForbidden
+		return errShareDisabled
 	}
 	caller, err := shareCaller(r)
 	if err != nil {
@@ -206,7 +208,7 @@ func (s *Server) shareRevoke(w http.ResponseWriter, r *http.Request) error {
 
 // shareFetch answers the public GET /share/{token}: it sends the file once, with
 // Range support, and never names a host path. The first request that passes the
-// share service's checks uses the link up, so a ranged resume needs a new link.
+// checks uses the link up, so a ranged resume needs a new link.
 func (s *Server) shareFetch(w http.ResponseWriter, r *http.Request) error {
 	svc := s.cfg.Misc.Shares
 	if svc == nil {

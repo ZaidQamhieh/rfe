@@ -1,18 +1,19 @@
 import { useRouter } from 'expo-router';
 import { Pause, Play } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { View } from 'react-native';
 
 import { formatSize } from '../../core/format';
 import { humanizeError } from '../../core/humanizeError';
+import { hostDisplayName } from '../../core/models/host';
 import { isUserCancel } from '../../core/userCancel';
 import { transfers, type TransferRecord } from '../../core/native';
 import { DuoIcon, Pressable, Text, useToast } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
-import { hostStore } from '../../services';
 import { stripModel } from './transferStrip';
+import { useHosts } from './useHosts';
 import { Spacing } from '../../design/tokens';
 
 /**
@@ -24,17 +25,8 @@ export function TransferStrip({ records }: { records: TransferRecord[] | null })
   const c = useScheme();
   const router = useRouter();
   const toast = useToast();
-  const [hostNames, setHostNames] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let live = true;
-    hostStore.listHosts().then(
-      (hs) => live && setHostNames(Object.fromEntries(hs.map((h) => [h.id, h.label || h.address]))),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
+  const hosts = useHosts();
+  const hostNames = useMemo(() => Object.fromEntries((hosts ?? []).map((h) => [h.id, hostDisplayName(h)])), [hosts]);
   const model = useMemo(() => stripModel(records ?? [], hostNames, formatSize), [records, hostNames]);
   if (!model) return null;
 

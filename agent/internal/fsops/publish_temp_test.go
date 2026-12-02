@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -170,6 +171,11 @@ func TestPublishReaderWithDeterministicTempSurvivesKillAndRetryReusesIt(t *testi
 		{"unjailed-new", false, false}, {"unjailed-overwrite", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && !tc.jailed {
+				// The simulated kill keeps this process's handle on the temp, and Windows cannot remove an open
+				// file, so the retry and the cleanup fail there. A real kill releases the handle. POSIX covers it.
+				t.Skip("simulated kill keeps the temp open in-process; Windows cannot remove it (POSIX covers this case)")
+			}
 			root := t.TempDir()
 			realRoot, err := filepath.EvalSymlinks(root)
 			if err != nil {

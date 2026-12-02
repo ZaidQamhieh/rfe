@@ -8,7 +8,7 @@ import { useScheme } from '../../../design/theme';
 import { FontFamily, Radii, Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
 import { parseMarkdown, type Block, type Inline } from '../markdown';
-import { PAGER_CHIP_CLEARANCE } from '../previewFile';
+import { PAGER_CHIP_CLEARANCE } from '../pagerChip';
 import { EmptyFileNotice, MONO, textStateView, usePreviewText } from './TextViewer';
 
 const HEADING_SIZE = [0, 26, 22, 19, 17, 15.5, 14.5];

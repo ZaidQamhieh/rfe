@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 import { BottomNav, type NavDestination } from '../../design/components/BottomNav';
 import { useScheme } from '../../design/theme';
-import { activeTransferCount } from '../../features/hosts/transferStrip';
+import { activeTransferCount } from '../../features/transfers/transferLogic';
 import { useTransfers } from '../../features/hosts/useTransfers';
 import { isOnboarded } from '../../features/onboarding/onboardingState';
 import { t } from '../../i18n';

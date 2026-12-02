@@ -1,0 +1,17 @@
+{
+  "id": "fr13-update-not-routed",
+  "title": "The update routes are not served over HTTPS (FR-13)",
+  "requirement": "FR-13",
+  "steps": [
+    {
+      "do": "call",
+      "method": "POST",
+      "path": "/system/update/check",
+      "as": "admin",
+      "expect": {
+        "status": 404,
+        "code": "NOT_FOUND"
+      }
+    }
+  ]
+}

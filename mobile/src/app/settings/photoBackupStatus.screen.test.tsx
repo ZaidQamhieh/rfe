@@ -12,6 +12,7 @@ const mockPrefs = { enabled: true, hostId: 'h1' as string | null };
 const mockRun = jest.fn();
 const mockAccess = jest.fn();
 let mockBackedUp = 0;
+let mockReached = true;
 const mockToast = { info: jest.fn(), error: jest.fn(), success: jest.fn() };
 
 // Boundaries only: icons, navigation, native modules, the backup service, and the design/settings building blocks.
@@ -20,6 +21,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('../../core/native', () => ({ transfers: { subscribe: () => () => undefined } }));
 jest.mock('../../features/hosts/useHosts', () => ({ useHosts: () => [{ id: 'h1', label: 'Desk' }] }));
 jest.mock('../../features/photoBackup/useBackupHostStates', () => ({ useBackupHostStates: () => null }));
+jest.mock('../../features/photoBackup/useComputerReached', () => ({ useComputerReached: () => mockReached }));
 jest.mock('../../features/photoBackup/AlbumPickerSheet', () => ({ AlbumPickerSheet: () => null }));
 jest.mock('../../features/photoBackup/photoBackupService', () => ({
   listAlbums: jest.fn(),
@@ -74,6 +76,7 @@ beforeEach(() => {
   mockPrefs.enabled = true;
   mockPrefs.hostId = 'h1';
   mockBackedUp = 0;
+  mockReached = true;
   mockRun.mockReset();
   mockAccess.mockReset();
   Object.values(mockToast).forEach((f) => f.mockReset());
@@ -92,6 +95,13 @@ describe('photo backup: the persistent status row', () => {
     const r = await mount();
     const row = byLabel(r, 'InfoRow', t('backupStatusOn'))[0];
     expect(row.props.subtitle).toBe(t('backupStatusOnDetail', { computer: 'Desk' }));
+  });
+
+  it('on but the computer has not been reached: says it waits for the computer, not On', async () => {
+    mockReached = false;
+    const r = await mount();
+    expect(byLabel(r, 'InfoRow', t('backupStatusOn'))).toHaveLength(0);
+    expect(byLabel(r, 'InfoRow', t('backupWaitingComputer'))).toHaveLength(1);
   });
 
   it('running: stays on screen after the run starts, with the count and the leave-this-screen detail', async () => {

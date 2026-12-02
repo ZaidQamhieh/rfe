@@ -83,7 +83,7 @@ func sha256hex(data []byte) string {
 func TestOpenTransferHandler_ChunkSizeOverCapIs400(t *testing.T) {
 	tm, ops := newTestTransferManager(t)
 
-	body := `{"path":"file.bin","size":100,"sha256":"deadbeef","chunkSize":33554433}`
+	body := `{"path":"file.bin","size":100,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","chunkSize":33554433}`
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/transfers", strings.NewReader(body))
 	openTransferHandler(tm, ops)(rr, req)
@@ -106,7 +106,7 @@ func TestOpenTransferHandler_ChunkSizeOverCapIs400(t *testing.T) {
 func TestOpenTransferHandler_NegativeSizeIs400(t *testing.T) {
 	tm, ops := newTestTransferManager(t)
 
-	body := `{"path":"file.bin","size":-1,"sha256":"deadbeef","chunkSize":1024}`
+	body := `{"path":"file.bin","size":-1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","chunkSize":1024}`
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/transfers", strings.NewReader(body))
 	openTransferHandler(tm, ops)(rr, req)
@@ -241,7 +241,7 @@ func TestOpenTransferHandler_ChunkSizeAtCapIsAllowed(t *testing.T) {
 	tm, ops := newTestTransferManager(t)
 
 	target := filepath.Join(t.TempDir(), "file.bin")
-	body := `{"path":"` + target + `","size":100,"sha256":"deadbeef","chunkSize":33554432}`
+	body := `{"path":"` + target + `","size":100,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","chunkSize":33554432}`
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/transfers", strings.NewReader(body))
 	openTransferHandler(tm, ops)(rr, req)

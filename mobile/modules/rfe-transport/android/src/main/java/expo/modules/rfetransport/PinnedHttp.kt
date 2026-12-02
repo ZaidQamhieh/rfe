@@ -8,7 +8,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -45,8 +44,7 @@ object PinnedHttp {
     return if (fpRegex.matches(n)) n else null
   }
 
-  fun sha256Hex(der: ByteArray): String =
-    MessageDigest.getInstance("SHA-256").digest(der).joinToString("") { "%02x".format(it) }
+  fun sha256Hex(der: ByteArray): String = expo.modules.rfetransport.sha256Hex(der)
 
   private class PinTrustManager(private val pinned: String?) : X509TrustManager {
     @Volatile var seen: String? = null

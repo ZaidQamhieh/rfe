@@ -1,27 +1,20 @@
-// Package hostupdate fetches, authenticates and stages a new version of the host agent. It never switches
-// versions: it only leaves a verified bundle in <root>/versions/<version>, ready for the launcher's state machine
-// (internal/launcher) to try later. It uses the standard library and golang.org/x/sys only: no cgo.
+// Package hostupdate fetches, verifies and stages a new host agent version under <root>/versions/<version>.
+// It never switches versions and uses only the standard library and golang.org/x/sys.
 //
-// Trust chain. A release is described by a small JSON manifest (version, release time, bundles per OS and CPU with
-// URL, size and SHA-256) and a detached Ed25519 signature over the exact manifest bytes (a separate ".sig" file,
-// base64). The signature must verify against one of two public keys compiled into the binary: a primary and a
-// spare (so the primary can be rotated out without bricking installs). The bundle archive is then checked against the
-// size and SHA-256 in the signed manifest, extracted with every unsafe entry refused, and the extracted tree is
-// checked once more against the bundle's own manifest.json (internal/bundle).
+// A release manifest is trusted only when its detached Ed25519 signature verifies against the primary or the
+// spare key; with no keys, verification always fails. The bundle's size and SHA-256 must match the signed manifest,
+// its archive is extracted with unsafe entries refused, and the extracted tree is checked against the bundle's own
+// manifest.json.
 //
-// Signing keys. This repository holds NO production key. With empty keys, verification always fails closed
-// (ErrNoTrustedKeys). Before the first release that ships this updater the owner must generate two Ed25519 key
-// pairs OFFLINE, keep the private halves off every build machine, and inject the public halves (base64 of the
-// 32-byte keys) at release build time:
+// Release builds inject the public keys (base64 of the 32-byte Ed25519 keys) at build time:
 //
 //	go build -ldflags "-X github.com/ZaidQamhieh/rfe/agent/internal/hostupdate.PrimaryPublicKey=<base64> \
 //	                   -X github.com/ZaidQamhieh/rfe/agent/internal/hostupdate.SparePublicKey=<base64>"
 //
-// The manifest URL can be injected the same way (ManifestURL). Tests inject their own keys through Config.Keys.
+// The manifest URL is injected the same way (ManifestURL).
 //
-// Native architecture. The bundle matches the running binary (runtime.GOOS and GOARCH). The one exception is an
-// x64 binary emulated on a Windows ARM64 machine (detected with IsWow64Process2 in platform_windows.go): there the
-// arm64 bundle is preferred when the manifest has one, otherwise the amd64 bundle is used.
+// The bundle matches runtime.GOOS and GOARCH. An x64 binary emulated on Windows ARM64 (detected with
+// IsWow64Process2) prefers the arm64 bundle when the manifest has one, otherwise the amd64 bundle.
 package hostupdate
 
 import (
@@ -33,7 +26,7 @@ import (
 	"time"
 )
 
-// Release-build injection points, set with -ldflags -X (see the package doc). Empty means "none".
+// Values injected at release build time with -ldflags -X; empty means none.
 var (
 	// PrimaryPublicKey is the base64 of the primary Ed25519 public key (32 bytes).
 	PrimaryPublicKey string
@@ -43,7 +36,7 @@ var (
 	ManifestURL string
 )
 
-// Errors a caller can test with errors.Is. Every failure of Check and Stage is also wrapped in *Error.
+// Sentinel errors for errors.Is; every failure is also wrapped in *Error.
 var (
 	ErrNoTrustedKeys     = errors.New("no trusted update signing key is configured")
 	ErrBadSignature      = errors.New("release manifest signature does not verify")
@@ -69,9 +62,8 @@ var (
 	ErrConfig            = errors.New("invalid update configuration")
 )
 
-// Error is the typed error of Check and Stage: Op names the step that failed (manifest, signature, version,
-// platform, disk, download, extract, verify, trial, install, config) and Err is the cause, a sentinel above or
-// something wrapping one.
+// Error is a typed failure: Op names the failed step (manifest, signature, version, platform, disk, download,
+// extract, verify, trial, install, config) and Err is its cause.
 type Error struct {
 	Op  string
 	Err error
@@ -98,8 +90,8 @@ type Keys struct {
 	Spare   ed25519.PublicKey
 }
 
-// CompiledKeys decodes PrimaryPublicKey and SparePublicKey. A key that is empty, not base64 or not 32 bytes is
-// left nil, so a bad injection can only make verification fail, never pass.
+// CompiledKeys decodes the injected public keys. A key that is empty, not base64 or not 32 bytes is left nil,
+// so verification fails for it.
 func CompiledKeys() Keys {
 	return Keys{Primary: decodeKey(PrimaryPublicKey), Spare: decodeKey(SparePublicKey)}
 }
@@ -143,25 +135,28 @@ const (
 	manifestTimeout       = 2 * time.Minute
 )
 
-// Config is the input of Check and Stage. Only ManifestURL and Installed are needed by Check; Stage also needs
-// Root. Every func field is a test seam with a production default.
+// Config is the input of a check or a stage run. ManifestURL and Installed are always needed; Root is also
+// needed to stage. Func fields are test seams with production defaults.
 type Config struct {
-	// Root is the launcher install root: Stage writes only under Root/staging and Root/versions.
+	// Root is the install root: staging writes only under Root/staging and Root/versions.
 	Root string
 	// ManifestURL is the https URL of the manifest JSON; SigURL defaults to ManifestURL + ".sig".
 	ManifestURL string
 	SigURL      string
+	// DataDir is the agent data dir whose min-client.json a release's min_client_api raises. A release that asks
+	// for a floor fails when DataDir is empty or the floor cannot be written.
+	DataDir string
 	// Installed is the version that is running now (semantic version).
 	Installed string
 	// Force allows a release equal to the installed version (never a lower one).
 	Force bool
-	// Keys overrides CompiledKeys (tests).
+	// Keys replaces the compiled-in public keys.
 	Keys *Keys
-	// HTTPClient, when set, replaces the default client and also allows plain http to a loopback IP (tests).
+	// HTTPClient, when set, replaces the default client and also allows plain http to a loopback IP.
 	HTTPClient *http.Client
-	// Platform overrides NativePlatform.
+	// Platform overrides the detected platform.
 	Platform *Platform
-	// DatabaseBytes is the size of the agent database; Stage needs 2x bundle + 3x this much free space.
+	// DatabaseBytes is the size of the agent database; staging needs twice the bundle size plus three times this much free space.
 	DatabaseBytes int64
 	// FreeSpace reports the free bytes available to the caller under dir (default: the platform call).
 	FreeSpace func(dir string) (uint64, error)
@@ -176,13 +171,13 @@ type Config struct {
 	RenameAttempts  int
 	RenameBackoff   time.Duration
 	Limits          Limits
-	// Timeout bounds the whole of Stage (default two hours).
+	// Timeout bounds the whole stage run (default two hours).
 	Timeout time.Duration
 	// Logf receives progress lines (default: none).
 	Logf func(format string, args ...any)
 }
 
-// Plan is what Check learned: a verified release and the bundle chosen for this platform.
+// Plan is a verified release and the bundle chosen for this platform.
 type Plan struct {
 	Release Release
 	Bundle  Bundle
@@ -190,7 +185,7 @@ type Plan struct {
 	Newer bool
 }
 
-// Result describes a successful Stage.
+// Result describes a successful stage run.
 type Result struct {
 	Version string
 	// Dir is <root>/versions/<version>.
@@ -198,7 +193,7 @@ type Result struct {
 	Plan Plan
 	// AlreadyStaged is true when Dir already held a valid bundle of that version and nothing was downloaded.
 	AlreadyStaged bool
-	// TrialRan is true when Config.Trial was set and passed.
+	// TrialRan is true when the trial hook was set and passed.
 	TrialRan bool
 }
 

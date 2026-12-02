@@ -53,7 +53,7 @@ rfeModule('fx5', ['fx4'], function () {
     ['Approve new devices here', 'Neue Geräte hier genehmigen', 'Aprobar dispositivos nuevos aquí', 'الموافقة على الأجهزة الجديدة هنا'], ['Sign out all phones', 'Alle Telefone abmelden', 'Cerrar sesión en todos los teléfonos', 'تسجيل خروج جميع الهواتف'], ['Sign out', 'Abmelden', 'Cerrar sesión', 'تسجيل الخروج'],
     ['Close to the system tray', 'In den Infobereich schließen', 'Cerrar a la bandeja del sistema', 'الإغلاق إلى منطقة الإشعارات'], ['Start RFE when I sign in', 'RFE beim Anmelden starten', 'Iniciar RFE al iniciar sesión', 'تشغيل RFE عند تسجيل الدخول'], ['Desktop notifications', 'Desktop-Benachrichtigungen', 'Notificaciones de escritorio', 'إشعارات سطح المكتب'], ['Test notification', 'Testbenachrichtigung', 'Notificación de prueba', 'إشعار تجريبي'], ['Tray menu', 'Tray-Menü', 'Menú de la bandeja', 'قائمة منطقة الإشعارات'],
     ['Back up settings', 'Einstellungen sichern', 'Copia de seguridad de ajustes', 'نسخ الإعدادات احتياطيًا'], ['Restore settings', 'Einstellungen wiederherstellen', 'Restaurar ajustes', 'استعادة الإعدادات'], ['Ask where to save downloads', 'Beim Download nach Speicherort fragen', 'Preguntar dónde guardar las descargas', 'السؤال عن مكان حفظ التنزيلات'],
-    /* Devices > Recent security events: the readable line of an app launch or a device access change (fx4.js auditFriendly) */
+    /* Devices > Recent security events: the readable line of an app launch or a device access change. */
     ['Device access changed', 'Gerätezugriff geändert', 'Zugriff del dispositivo modificado', 'تم تغيير وصول الجهاز'], ['Every folder', 'Jeder Ordner', 'Todas las carpetas', 'كل المجلدات'], ['Limited to a folder', 'Auf einen Ordner beschränkt', 'Limitado a una carpeta', 'مقيّد بمجلد'], ['Read-only', 'Schreibgeschützt', 'Solo lectura', 'للقراءة فقط'], ['Some actions turned off', 'Einige Aktionen ausgeschaltet', 'Algunas acciones desactivadas', 'بعض الإجراءات متوقفة'],
     ['Started', 'Gestartet', 'Iniciada', 'بدأ'], ['Not allowed for this device', 'Für dieses Gerät nicht erlaubt', 'No permitido para este dispositivo', 'غير مسموح لهذا الجهاز'], ['Invalid app', 'Ungültige App', 'Aplicación no válida', 'تطبيق غير صالح'], ['Too many attempts', 'Zu viele Versuche', 'Demasiados intentos', 'محاولات كثيرة جدًا'], ['This PC cannot launch apps', 'Dieser PC kann keine Apps starten', 'Este PC no puede iniciar aplicaciones', 'لا يستطيع هذا الكمبيوتر تشغيل التطبيقات'], ['Launcher unavailable', 'Starter nicht verfügbar', 'Iniciador no disponible', 'المشغّل غير متاح'], ['App list unavailable', 'App-Liste nicht verfügbar', 'Lista de aplicaciones no disponible', 'قائمة التطبيقات غير متاحة'], ['App not found', 'App nicht gefunden', 'Aplicación no encontrada', 'لم يُعثر على التطبيق'], ['App cannot be launched', 'App kann nicht gestartet werden', 'La aplicación no se puede iniciar', 'لا يمكن تشغيل التطبيق'], ['Another launch is in progress', 'Ein anderer Start läuft bereits', 'Ya hay otro inicio en curso', 'هناك عملية تشغيل أخرى قيد التنفيذ'], ['No desktop session', 'Keine Desktop-Sitzung', 'Sin sesión de escritorio', 'لا توجد جلسة سطح مكتب'], ['Could not start', 'Konnte nicht gestartet werden', 'No se pudo iniciar', 'تعذّر البدء'], ['Launch of an app', 'Start einer App', 'Inicio de una aplicación', 'تشغيل تطبيق'],
     ['Move deleted items to Trash', 'Gelöschtes in den Papierkorb verschieben', 'Mover lo eliminado a la papelera', 'نقل المحذوفات إلى سلة المهملات'], ['Check for updates', 'Nach Updates suchen', 'Buscar actualizaciones', 'التحقق من وجود تحديثات'], ['Update available', 'Update verfügbar', 'Actualización disponible', 'يتوفر تحديث'], ['Download and install', 'Herunterladen und installieren', 'Descargar e instalar', 'تنزيل وتثبيت'], ['Restart now', 'Jetzt neu starten', 'Reiniciar ahora', 'إعادة التشغيل الآن'],
@@ -93,7 +93,7 @@ rfeModule('fx5', ['fx4'], function () {
     ['Sign out all phones…', 'Alle Telefone abmelden…', 'Cerrar sesión en todos los teléfonos…', 'تسجيل خروج كل الهواتف…'], ['Show the welcome screen', 'Willkommensseite anzeigen', 'Mostrar la pantalla de bienvenida', 'عرض شاشة الترحيب'], ['New key…', 'Neuer Schlüssel…', 'Nueva clave…', 'مفتاح جديد…'],
     ['Ask where to save each download', 'Bei jedem Download nach dem Speicherort fragen', 'Preguntar dónde guardar cada descarga', 'السؤال عن مكان حفظ كل تنزيل'], ['Asks GitHub’s public list of releases; the app never installs anything', 'Fragt GitHubs öffentliche Liste der Versionen ab; die App installiert nie etwas', 'Consulta la lista pública de versiones de GitHub; la app nunca instala nada', 'يستعلم عن قائمة إصدارات GitHub العامة؛ التطبيق لا يثبّت أي شيء أبدًا'],
     ['Up', 'Hoch', 'Subir', 'للأعلى'], ['Move to Trash', 'In den Papierkorb', 'Mover a la papelera', 'نقل إلى سلة المحذوفات'],
-    /* Overview, computer list and search wording the missing-translation test (ui-tests/i18n-coverage.test.mjs) found without a row */
+    /* Overview, computer list and search wording that had no translation row. */
     ['nothing to move yet', 'noch nichts übertragen', 'aún no hay nada que mover', 'لا شيء للنقل بعد'], ['since RFE started', 'seit dem Start von RFE', 'desde que RFE se inició', 'منذ بدء RFE'],
     ['none asking to pair', 'niemand möchte sich koppeln', 'nadie pide vincularse', 'لا أحد يطلب الاقتران'], ['offline', 'offline', 'sin conexión', 'غير متصل'], ['not connected', 'nicht verbunden', 'no conectado', 'غير متصل'],
     ['away from home', 'unterwegs', 'fuera de casa', 'خارج المنزل'], ['home network', 'Heimnetzwerk', 'red doméstica', 'الشبكة المنزلية'], ['Space', 'Speicherplatz', 'Espacio', 'المساحة'],
@@ -108,7 +108,7 @@ rfeModule('fx5', ['fx4'], function () {
     ['When', 'Wann', 'Cuándo', 'متى'], ['Pictures', 'Bilder', 'Imágenes', 'الصور'], ['Videos', 'Videos', 'Vídeos', 'الفيديو'], ['Documents', 'Dokumente', 'Documentos', 'المستندات'], ['Text', 'Text', 'Texto', 'نص'],
     ['Close (Esc)', 'Schließen (Esc)', 'Cerrar (Esc)', 'إغلاق (Esc)'], ['Download (Ctrl D)', 'Herunterladen (Strg D)', 'Descargar (Ctrl D)', 'تنزيل (Ctrl D)']
   );
-  /* Settings page, its dialogs and messages (nav, hints, backup, log, update, About, shortcuts). Appended to D so the lookup below sees one table. */
+  /* Settings page, its dialogs and messages (nav, hints, backup, log, update, About, shortcuts). */
   D.push(
     ['Troubleshooting', 'Fehlerbehebung', 'Solución de problemas', 'استكشاف الأخطاء وإصلاحها'], ['Help', 'Hilfe', 'Ayuda', 'المساعدة'], ['Settings sections', 'Einstellungsbereiche', 'Secciones de ajustes', 'أقسام الإعدادات'],
     ['Interface size', 'Oberflächengröße', 'Tamaño de la interfaz', 'حجم الواجهة'], ['Open files and folders', 'Dateien und Ordner öffnen', 'Abrir archivos y carpetas', 'فتح الملفات والمجلدات'], ['One click', 'Ein Klick', 'Un clic', 'نقرة واحدة'], ['Two clicks', 'Zwei Klicks', 'Dos clics', 'نقرتان'],
@@ -202,7 +202,7 @@ rfeModule('fx5', ['fx4'], function () {
     ['New folder name', 'Name des neuen Ordners', 'Nombre de la carpeta nueva', 'اسم المجلد الجديد'], ['New name', 'Neuer Name', 'Nombre nuevo', 'الاسم الجديد'], ['This folder is empty', 'Dieser Ordner ist leer', 'Esta carpeta está vacía', 'هذا المجلد فارغ'],
     /* Devices and History */
     ['Actions', 'Aktionen', 'Acciones', 'الإجراءات'], ['All connected computers', 'Alle verbundenen Computer', 'Todos los equipos conectados', 'كل الأجهزة المتصلة'],
-    ['Allow a device only if it shows the same number.', 'Erlaube ein Gerät nur, wenn es dieselbe Nummer zeigt.', 'Permite un dispositivo solo si muestra el mismo número.', 'اسمح لجهاز فقط إذا ظهر الرقم نفسه.'], ['Allowed on', 'Erlaubt auf', 'Permitido en', 'مسموح على'], ['Allow…', 'Erlauben…', 'Permitir…', 'سماح…'], ['Asking to join', 'Möchte beitreten', 'Pide unirse', 'يطلب الانضمام'],
+    ['To allow a device, type the code it shows.', 'Um ein Gerät zu erlauben, gib den Code ein, den es zeigt.', 'Para permitir un dispositivo, escribe el código que muestra.', 'للسماح لجهاز، اكتب الرمز الذي يعرضه.'], ['Allowed on', 'Erlaubt auf', 'Permitido en', 'مسموح على'], ['Allow…', 'Erlauben…', 'Permitir…', 'سماح…'], ['Asking to join', 'Möchte beitreten', 'Pide unirse', 'يطلب الانضمام'],
     ['Clear filters', 'Filter zurücksetzen', 'Borrar filtros', 'مسح عوامل التصفية'], ['Clear history?', 'Verlauf löschen?', '¿Borrar el historial?', 'مسح السجل؟'], ['Clear this app’s history', 'Verlauf dieser App löschen', 'Borrar el historial de esta app', 'مسح سجل هذا التطبيق'],
     ['Connections, transfers, sign-ins and pairing are recorded here as they happen.', 'Verbindungen, Übertragungen, Anmeldungen und Kopplungen werden hier aufgezeichnet, sobald sie passieren.', 'Aquí se registran las conexiones, transferencias, inicios de sesión y vinculaciones a medida que ocurren.', 'تُسجَّل هنا الاتصالات وعمليات النقل وتسجيلات الدخول والاقتران فور حدوثها.'],
     ['Copy details', 'Details kopieren', 'Copiar detalles', 'نسخ التفاصيل'], ['Details copied', 'Details kopiert', 'Detalles copiados', 'تم نسخ التفاصيل'], ['Could not list devices', 'Geräte konnten nicht aufgelistet werden', 'No se pudieron listar los dispositivos', 'تعذّر عرض الأجهزة'],
@@ -220,7 +220,7 @@ rfeModule('fx5', ['fx4'], function () {
     ['The PC holds at most 3 waiting requests. Answer one to let the next device ask.', 'Der PC hält höchstens 3 wartende Anfragen. Beantworte eine, damit das nächste Gerät anfragen kann.', 'El PC guarda como máximo 3 solicitudes en espera. Responde una para que el siguiente dispositivo pueda pedir.', 'يحتفظ الكمبيوتر بثلاثة طلبات انتظار كحد أقصى. أجب عن أحدها ليتمكن الجهاز التالي من الطلب.'],
     ['This login cannot answer pairing requests. Sign in with the account, or answer on the PC.', 'Diese Anmeldung kann Kopplungsanfragen nicht beantworten. Melde dich mit dem Konto an oder antworte am PC.', 'Este inicio de sesión no puede responder a solicitudes de vinculación. Inicia sesión con la cuenta o responde en el PC.', 'لا يمكن لهذا الدخول الرد على طلبات الاقتران. سجّل الدخول بالحساب أو أجب على الكمبيوتر.'],
     ['What happened here and on your PCs', 'Was hier und auf deinen PCs passiert ist', 'Qué pasó aquí y en tus PC', 'ما حدث هنا وعلى أجهزتك'], ['What it may do needs the owner sign-in.', 'Was er darf, erfordert die Anmeldung des Besitzers.', 'Lo que puede hacer requiere el inicio de sesión del propietario.', 'ما يُسمح له بفعله يتطلب دخول المالك.'],
-    ['When a phone or computer scans your code, it shows up here with a number to check.', 'Wenn ein Telefon oder Computer deinen Code scannt, erscheint er hier mit einer Nummer zum Prüfen.', 'Cuando un teléfono o equipo escanea tu código, aparece aquí con un número para comprobar.', 'عندما يمسح هاتف أو كمبيوتر رمزك، يظهر هنا مع رقم للتحقق.'],
+    ['When a phone or computer scans your code, it shows up here; allow it by typing the code it shows.', 'Wenn ein Telefon oder Computer deinen Code scannt, erscheint er hier; erlaube ihn, indem du den Code eingibst, den er zeigt.', 'Cuando un teléfono o equipo escanea tu código, aparece aquí; permítelo escribiendo el código que muestra.', 'عندما يمسح هاتف أو كمبيوتر رمزك، يظهر هنا؛ اسمح له بكتابة الرمز الذي يعرضه.'],
     /* Transfers, Overview and Search */
     ['Action required', 'Aktion erforderlich', 'Acción necesaria', 'مطلوب إجراء'], ['Add a computer to search it', 'Füge einen Computer hinzu, um ihn zu durchsuchen', 'Añade un equipo para buscar en él', 'أضف كمبيوترًا للبحث فيه'], ['Any', 'Beliebig', 'Cualquiera', 'أي'], ['Any time', 'Jederzeit', 'Cualquier momento', 'أي وقت'],
     ['Cancelled', 'Abgebrochen', 'Cancelado', 'أُلغي'], ['Carry on…', 'Fortsetzen…', 'Continuar…', 'متابعة…'], ['Changed', 'Geändert', 'Modificado', 'تم التغيير'], ['Checking', 'Wird geprüft', 'Comprobando', 'جارٍ الفحص'], ['Checking the file', 'Datei wird geprüft', 'Comprobando el archivo', 'جارٍ فحص الملف'],
@@ -288,7 +288,7 @@ rfeModule('fx5', ['fx4'], function () {
     ['Clear the filters to see them all.', 'Setze die Filter zurück, um alle zu sehen.', 'Quita los filtros para verlos todos.', 'امسح المرشحات لعرضها كلها.'],
     ['Reading the list of devices.', 'Die Geräteliste wird gelesen.', 'Leyendo la lista de dispositivos.', 'جارٍ قراءة قائمة الأجهزة.'],
     ['Connect this computer to see the phones paired with it.', 'Verbinde diesen Computer, um die damit gekoppelten Telefone zu sehen.', 'Conecta este equipo para ver los teléfonos vinculados a él.', 'اتصل بهذا الكمبيوتر لرؤية الهواتف المقترنة به.'],
-    /* The Search panel beside the sidebar (v5-transfers.js). */
+    /* The Search panel beside the sidebar. */
     ['Search your computers', 'Deine Computer durchsuchen', 'Buscar en tus equipos', 'ابحث في أجهزتك'], ['Type in the box above', 'Gib oben etwas ein', 'Escribe en el cuadro de arriba', 'اكتب في المربع أعلاه'],
     ['Results are grouped by computer.', 'Die Treffer sind nach Computer gruppiert.', 'Los resultados se agrupan por equipo.', 'تُجمَّع النتائج حسب الجهاز.'], ['No computer is switched on', 'Kein Computer ist eingeschaltet', 'Ningún equipo está encendido', 'لا يوجد جهاز قيد التشغيل'],
     ['Save', 'Speichern', 'Guardar', 'حفظ'], ['Saved', 'Gespeichert', 'Guardada', 'تم الحفظ'], ['open', 'öffnen', 'abrir', 'فتح'], ['download', 'herunterladen', 'descargar', 'تنزيل'],
@@ -301,6 +301,18 @@ rfeModule('fx5', ['fx4'], function () {
   /* Settings > Security > Account server (rfe-7np phase 3) */
   D.push(
     ['Account server', 'Kontoserver', 'Servidor de cuentas', 'خادم الحسابات'],
+    ['Add a central server', 'Einen zentralen Server hinzufügen', 'Añadir un servidor central', 'إضافة خادم مركزي'],
+    ['Let a central server add its accounts to this computer. Off by default; turning it off revokes nobody.', 'Ein zentraler Server darf seine Konten auf diesem Computer hinzufügen. Standardmäßig aus; ausschalten entzieht niemandem etwas.', 'Un servidor central puede añadir sus cuentas a este equipo. Desactivado por defecto; desactivarlo no revoca a nadie.', 'يمكن لخادم مركزي إضافة حساباته إلى هذا الجهاز. مغلق افتراضيًا، وإيقافه لا يلغي صلاحية أحد.'],
+    ['Host a central server', 'Einen zentralen Server hosten', 'Alojar un servidor central', 'استضافة خادم مركزي'],
+    ['Let this computer hold accounts for the computers that connect to it. Off by default; turning it off revokes nobody.', 'Dieser Computer hält Konten für die Computer, die sich mit ihm verbinden. Standardmäßig aus; ausschalten entzieht niemandem etwas.', 'Este equipo guarda cuentas para los equipos que se conectan a él. Desactivado por defecto; desactivarlo no revoca a nadie.', 'يحتفظ هذا الجهاز بحسابات للأجهزة التي تتصل به. مغلق افتراضيًا، وإيقافه لا يلغي صلاحية أحد.'],
+    ['Turn on', 'Einschalten', 'Activar', 'تشغيل'],
+    ['Turn off', 'Ausschalten', 'Desactivar', 'إيقاف'],
+    ['Reading the setting…', 'Einstellung wird gelesen…', 'Leyendo el ajuste…', 'جارٍ قراءة الإعداد…'],
+    ['Not available from this computer right now', 'Gerade auf diesem Computer nicht verfügbar', 'No disponible desde este equipo ahora', 'غير متاح من هذا الجهاز حاليًا'],
+    ['Add a central server is on', 'Einen zentralen Server hinzufügen ist an', 'Añadir un servidor central está activado', 'إضافة خادم مركزي مفعّل'],
+    ['Add a central server is off', 'Einen zentralen Server hinzufügen ist aus', 'Añadir un servidor central está desactivado', 'إضافة خادم مركزي معطّل'],
+    ['Host a central server is on', 'Einen zentralen Server hosten ist an', 'Alojar un servidor central está activado', 'استضافة خادم مركزي مفعّل'],
+    ['Host a central server is off', 'Einen zentralen Server hosten ist aus', 'Alojar un servidor central está desactivado', 'استضافة خادم مركزي معطّل'],
     ['Choose whose accounts can sign in to this computer', 'Legen Sie fest, wessen Konten sich an diesem Computer anmelden dürfen', 'Elige de quién son las cuentas que pueden iniciar sesión en este equipo', 'اختر الحسابات التي يمكنها تسجيل الدخول إلى هذا الجهاز'],
     ['Manage…', 'Verwalten…', 'Administrar…', 'إدارة…'],
     ['Reading the settings…', 'Einstellungen werden gelesen…', 'Leyendo la configuración…', 'جارٍ قراءة الإعدادات…'],
@@ -405,7 +417,7 @@ rfeModule('fx5', ['fx4'], function () {
     if (isOpt && (!p.hasAttribute('value') || autoVal.has(p))) { p.setAttribute('value', en); autoVal.add(p); }
     if (out !== n.nodeValue) n.nodeValue = out; recs.set(n, { en, out });
   }
-  /* Attributes whose text is translated; `data-tip` is the text the custom tooltip layer (fx6.js) shows. */
+  /* Attributes whose text is translated; `data-tip` is the text the tooltip shows. */
   const ATTRS = ['aria-label', 'title', 'placeholder', 'data-tip'];
   function doAttrs(el) {
     if (el.closest && el.closest(SKIP.replace('input,', '').replace('textarea,', '').replace('select,', ''))) return; let m = arecs.get(el);
@@ -437,14 +449,12 @@ rfeModule('fx5', ['fx4'], function () {
   skip.addEventListener('click', (e) => { e.preventDefault(); const t = st.view === 'files' ? $('#paneMain') : $('#stage'); if (t) { t.setAttribute('tabindex', '-1'); t.focus(); } });
   const live = document.createElement('div'); live.id = 'srlive'; live.className = 'srOnly'; live.setAttribute('aria-live', 'polite'); live.setAttribute('role', 'status'); document.body.appendChild(live);
   const NAMES = { files: 'Files', servers: 'Computers', devices: 'Devices', transfers: 'Transfers', search: 'Search', tools: 'Tools', history: 'History', settings: 'Settings' };
-  const go0 = A.go; A.go = function (v) { const r = go0.apply(this, arguments); live.textContent = A.tr(v === 'computers' || (v === 'servers' && A.v5on && A.v5on()) ? 'Devices' : NAMES[v] || v); return r; };
-  /* dialogs: the title names the dialog; ui.js keeps Tab inside and gives focus back */
-  const dlg0 = A.dialog;
-  A.dialog = function (o) {
-    const c = dlg0.call(this, o); const d = c.el; d.tabIndex = -1;
+  A.afterGo.push((v) => { live.textContent = A.tr(v === 'computers' || v === 'servers' ? 'Devices' : NAMES[v] || v); });
+  /* dialogs: the title names the dialog; focus stays inside while open and returns on close. */
+  A.dialogHooks.push((c) => {
+    const d = c.el; d.tabIndex = -1;
     if (!d.contains(document.activeElement)) d.focus({ preventScroll: true });
-    return c;
-  };
+  });
   /* accessible names for icon-only buttons */
   const NAME_OF = { x: 'Close', 'x-circle': 'Remove', more: 'More actions', 'more-v': 'More actions', 'more-h': 'More actions', refresh: 'Refresh', 'arrow-left': 'Back', 'arrow-right': 'Forward', 'arrow-up': 'Up one folder', pause: 'Pause', play: 'Resume', search: 'Search', bell: 'Notifications', sun: 'Theme', moon: 'Theme', qr: 'Pair a phone', command: 'Command palette', grid: 'Grid view', list: 'List view', menu: 'Menu', star: 'Favorite', edit: 'Edit', trash: 'Delete', copy: 'Copy', plus: 'Add', minus: 'Remove', 'chevron-left': 'Previous', 'chevron-right': 'Next', 'chevron-down': 'Expand', 'chevron-up': 'Collapse', check: 'Confirm', link: 'Link', 'dots': 'More actions', eye: 'Show', settings: 'Settings', download: 'Download', upload: 'Upload', swap: 'Transfers' };
   const nameOf = (b) => (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').trim() || (b.querySelector('input,select') && '') || '';
@@ -459,22 +469,15 @@ rfeModule('fx5', ['fx4'], function () {
   const fixSw = () => $$('.sw[role="switch"]').forEach((b) => { const row = b.closest('.sr'); const l = row && $('.l b', row); if (l && (!b.getAttribute('aria-label') || b.getAttribute('aria-label') === b.dataset.sw)) b.setAttribute('aria-label', l.textContent); });
 
   /* ================= settings group ================= */
-  const se2 = A.settingsExtra;
-  A.settingsExtra = (k) => {
-    let h = se2(k); const row = k.row, seg = k.seg, sw = k.sw;
-    const grp = '<div class="sg"><h3>Language and accessibility</h3>' + row('Language', '', '<div class="seg" data-set="lang">' + LANGS.map((l) => '<button data-v="' + l[0] + '" lang="' + l[0] + '" class="' + (S.lang === l[0] ? 'on' : '') + '">' + l[1] + '</button>').join('') + '</div>') +
-      row('Reduce motion', '', sw('reduceMotion')) + row('High contrast', '', sw('highContrast')) + '</div>';
-    h = h.replace('<div class="sg"><h3>Security</h3>', grp + '<div class="sg"><h3>Security</h3>');
-    h = h.replace('<div class="sg"><h3>About</h3>', '<div class="sg"><h3>About</h3>' + row('Welcome tour', '', '<button class="btn" data-sx="welcome">Show again</button>'));
-    return h;
-  };
-  const sa2 = A.settingsAction;
-  A.settingsAction = (a) => { if (a === 'about') { A.aboutDialog(); return true; } if (a === 'welcome') { S.onboarded = false; A.save(); A.onboarding(1); return true; } return sa2(a); };
+  A.settingsGroup('Language and accessibility', ({ row, sw }) => row('Language', '', '<div class="seg" data-set="lang">' + LANGS.map((l) => '<button data-v="' + l[0] + '" lang="' + l[0] + '" class="' + (S.lang === l[0] ? 'on' : '') + '">' + l[1] + '</button>').join('') + '</div>') +
+    row('Reduce motion', '', sw('reduceMotion')) + row('High contrast', '', sw('highContrast')));
+  A.settingsRow('About', 'start', ({ row }) => row('Welcome tour', '', '<button class="btn" data-sx="welcome">Show again</button>'));
+  A.settingsActions.push((a) => { if (a === 'about') { A.aboutDialog(); return true; } if (a === 'welcome') { S.onboarded = false; A.save(); A.onboarding(1); return true; } return false; });
   $('#stage').addEventListener('click', (e) => { if (e.target.closest('[data-set="lang"] button,[data-sw="reduceMotion"],[data-sw="highContrast"]')) A.defer(() => { A.applyLang(); applyA11y(); fixSw(); }); });
 
   /* ================= About and support ================= */
   const uiContext = () => ['UI language: ' + S.lang + ' · theme ' + S.theme + ' · text ' + S.uiSize + '%', 'Computers:'].concat(E.servers.map((s) => '  ' + s.name + ' · ' + s.state + (s.agent ? ' · agent ' + s.agent : '') + (s.latency ? ' · ' + s.latency + ' ms' : ''))).concat(['Unfinished transfers: ' + E.tasks.filter((t) => ['queued', 'running'].includes(t.state)).length, 'Paired devices (last loaded): ' + X.devices.length]).join('\n');
-  /* The core writes the report (versions, OS, saved servers, recent log lines, no secrets); the page adds only what it knows. */
+  /* Support report text: versions, OS, saved servers, recent log lines, no secrets. */
   const diagText = async () => { let core = ''; try { core = await E.call('diagnostics', {}); } catch (e) { core = 'Diagnostics from the core were not available: ' + (e && e.message ? e.message : e); } return core.trimEnd() + '\n\n' + uiContext(); };
   const copy = async (text, msg) => { try { await navigator.clipboard.writeText(text); A.snack(msg || 'Copied'); } catch (e) { A.snack('The clipboard is not available here', { error: true }); } };
   A.aboutDialog = () => {
@@ -489,14 +492,13 @@ rfeModule('fx5', ['fx4'], function () {
   };
 
   /* ================= empty, error and offline states ================= */
-  const apPrev = A.afterPage;
-  A.afterPage = function (v) {
-    if (apPrev) apPrev.apply(this, arguments);
+  /* Once a page is drawn: a notice on Devices when no computer is online, then the switches and the translation. */
+  A.afterPageHooks.push((v) => {
     if (v === 'devices' && E.servers.length && E.servers.every((s) => s.state !== 'online')) {
       const stg = $('#stage'); if (!$('.nopc', stg)) { const b = document.createElement('div'); b.className = 'hint bad nopc'; b.setAttribute('role', 'alert'); b.style.margin = '0 0 .875rem'; b.innerHTML = ic('alert-circle') + '<span><b>No computer is online</b><br>Phones can only pair while a computer is connected. Existing pairings keep working when it comes back.</span><button class="btn sm" style="margin-left:auto" data-go-servers="1">Go to Computers</button>'; $('.ps', stg).after(b); b.querySelector('button').addEventListener('click', () => A.go('servers')); }
     }
     fixSw(); if (S.lang !== 'en') walk($('#stage'));
-  };
+  });
   const tr0 = H['trash.restore'];
   H['trash.restore'] = () => {
     const rows = A.trashRows().filter((r) => X.trashSel.has(r.k)); const off = rows.filter((r) => !E.connected(r.t.host));

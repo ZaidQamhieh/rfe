@@ -1,0 +1,15 @@
+{
+  "id": "s1-closed-refuses",
+  "title": "A pair request is refused while no pairing dialog is open",
+  "requirement": "S1",
+  "steps": [
+    {
+      "do": "pair_request",
+      "dialog": "closed",
+      "expect": {
+        "status": 409,
+        "code": "PAIRING_CLOSED"
+      }
+    }
+  ]
+}

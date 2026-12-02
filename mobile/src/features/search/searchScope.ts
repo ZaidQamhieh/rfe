@@ -1,12 +1,13 @@
 import { t } from '../../i18n';
-import { basenameOf, parentDirOf } from '../explorer/paths';
+import { basenameOf, isFsRoot, parentDirOf } from '../explorer/paths';
 import { SIZE_PRESETS, CATEGORY_LABEL, activeFilterCount, type SearchFilters } from './searchLogic';
 
 /** The words on the scope chips of the search screen. `folder` is null when the search was opened at a computer's top level (no folder to narrow to). */
 export type ScopeLabels = { computer: string; folder: string | null; type: string; size: string };
 
 /** Whether [path] is a top-level place (empty, "/", or a drive such as "C:\") where a "this folder" chip would only repeat the computer chip. */
-export const isTopLevel = (path: string) => path === '' || path === '/' || /^[A-Za-z]:[\\/]?$/.test(path);
+/** Also a drive root written with forward slashes ("C:/"), which is read as "C:\" here. */
+export const isTopLevel = (path: string) => path === '' || isFsRoot(path) || isFsRoot(path.replace(/\//g, '\\'));
 
 /** Chip words for the current filters: the computer's name, the folder's name, "Any type" / the one type / "N types", and the size preset. */
 export function scopeLabels(filters: Pick<SearchFilters, 'categories' | 'size'>, hostLabel: string, folderName: string, currentPath: string): ScopeLabels {
@@ -29,7 +30,7 @@ export function scopePhrase(fromHere: boolean, labels: ScopeLabels): string {
 
 /** What tapping a scope chip does: change the filters, search every computer instead, or open the filter sheet. */
 export type ScopeChipAction = { kind: 'filters'; patch: Partial<SearchFilters> } | { kind: 'allComputers' } | { kind: 'openFilters' };
-export type ScopeChip = { key: 'all' | 'folder' | 'content' | 'type' | 'size' | 'more'; label: string; selected: boolean; dropdown?: boolean; action: ScopeChipAction };
+type ScopeChip = { key: 'all' | 'folder' | 'content' | 'type' | 'size' | 'more'; label: string; selected: boolean; dropdown?: boolean; action: ScopeChipAction };
 
 /**
  * The chips under the search box, in order. They are filters and scopes only: the computer being searched is not one of

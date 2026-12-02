@@ -2,7 +2,7 @@
 export type SwipeDirection = -1 | 0 | 1;
 
 /** A finished drag: distance moved in px since the touch began (dx right, dy down) and the horizontal speed in px/ms. */
-export type SwipeGesture = { dx: number; dy: number; vx: number };
+type SwipeGesture = { dx: number; dy: number; vx: number };
 
 /** A slow drag must travel at least this far (px) to count as a swipe. */
 const SWIPE_MIN_DISTANCE = 48;
@@ -30,9 +30,4 @@ export function neighbourIndex(index: number, count: number, dir: SwipeDirection
   if (dir === 0) return null;
   const next = index + dir;
   return next >= 0 && next < count ? next : null;
-}
-
-/** The page a drag should land on, or null when it is not a swipe or there is nothing further that way. */
-export function swipeTarget(index: number, count: number, g: SwipeGesture): number | null {
-  return neighbourIndex(index, count, swipeDirection(g));
 }

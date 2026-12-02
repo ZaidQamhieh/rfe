@@ -15,14 +15,14 @@ import (
 // (the same for an ordinary and a guest code).
 func TestPairingGenerateReturnsAQRPNGOfThePayload(t *testing.T) {
 	r := newRig(t, rigOptions{validateJail: func(root string) (string, error) { return root, nil }})
-	adminTok, _ := r.registerAdmin(newPhone("admin-1", 1))
+	r.registerAdmin(newPhone("admin-1", 1))
 
 	for name, body := range map[string]any{
 		"ordinary": nil,
 		"guest":    map[string]any{"guest": true, "jailRoot": "/ok"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			res := r.do("POST", "/pairing/generate", adminTok, body)
+			res := r.do("POST", "/pairing/generate", "", body, asLocal(localUser))
 			if res.Code != http.StatusOK {
 				t.Fatalf("generate = %d %s", res.Code, res.Body.String())
 			}

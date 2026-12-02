@@ -54,3 +54,9 @@ test('cellular preload gate and MIME fallback', () => {
   expect(mimeFromExtension('a.unknown')).toBe('application/octet-stream');
   expect(mimeFromExtension('README')).toBe('application/octet-stream');
 });
+
+it('a .md file is markdown even when its type is generic plain text', () => {
+  expect(previewKindOf({ name: 'README.md', mimeType: 'text/plain' })).toBe('markdown');
+  expect(previewKindOf({ name: 'notes.markdown', mimeType: 'text/plain; charset=utf-8' })).toBe('markdown');
+  expect(previewKindOf({ name: 'a.txt', mimeType: 'text/plain' })).toBe('text');
+});

@@ -210,6 +210,13 @@ describe('operations', () => {
     expect(res.results.find((r) => r.path === '/r/e')!.ok).toBe(true);
   });
 
+  it('batchRename fails before moving anything when the folder cannot be listed', async () => {
+    const rename = jest.fn().mockResolvedValue({});
+    const { ex } = setup({ list: jest.fn().mockRejectedValue(new Error('offline')), rename });
+    await expect(ex.batchRename([{ path: '/r/a', newName: 'b' }])).rejects.toThrow('offline');
+    expect(rename).not.toHaveBeenCalled();
+  });
+
   it('batchRename puts a file back under its own name when phase 2 fails', async () => {
     // The agent now answers 409 when a final name is taken by an item that was not selected.
     const rename = jest.fn().mockImplementation(async (from: string, to: string) => {
@@ -360,11 +367,11 @@ describe('operations', () => {
     expect([...ex.getState().selected]).toEqual(['/r/a']);
   });
 
-  it('createFolder can open the new folder with a single listing', async () => {
+  it('createFolder opens the new folder with a single listing', async () => {
     const list = jest.fn().mockResolvedValue({ path: '/r/new', entries: [] });
     const createFolder = jest.fn().mockResolvedValue({});
     const { ex } = setup({ list, createFolder });
-    await ex.createFolder('new', { open: true });
+    await ex.createFolder('new');
     expect(createFolder).toHaveBeenCalledWith('/r/new');
     expect(currentPath(ex.getState())).toBe('/r/new');
     expect(list).toHaveBeenCalledTimes(1);
@@ -458,6 +465,27 @@ describe('a refused token', () => {
     await ex.load();
     expect(ex.getState()).toMatchObject({ offline: false, errorCode: 'UNAUTHORIZED', entries: [] });
     expect(ex.getState().error).not.toBeNull();
+  });
+});
+
+describe('a phone revoked while the folder is open', () => {
+  it('shows the removed-phone message on the next quiet refresh', async () => {
+    const { AgentApiError } = jest.requireActual('../../core/api/agentClient');
+    const list = jest.fn().mockResolvedValueOnce({ path: '/r', entries: [e('a')] }).mockRejectedValueOnce(new AgentApiError(401, 'UNAUTHORIZED', 'invalid or revoked token'));
+    const { ex } = setup({ list });
+    await ex.load();
+    await ex.quietRefresh();
+    expect(ex.getState()).toMatchObject({ errorCode: 'UNAUTHORIZED', entries: [], offline: false });
+    expect(ex.getState().error).not.toBeNull();
+  });
+
+  it('leaves the list alone on any other failure', async () => {
+    const list = jest.fn().mockResolvedValueOnce({ path: '/r', entries: [e('a')] }).mockRejectedValueOnce(new Error('boom'));
+    const { ex } = setup({ list });
+    await ex.load();
+    await ex.quietRefresh();
+    expect(ex.getState().error).toBeNull();
+    expect(ex.getState().entries).toHaveLength(1);
   });
 });
 

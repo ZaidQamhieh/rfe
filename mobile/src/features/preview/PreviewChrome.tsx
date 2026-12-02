@@ -5,9 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Entry } from '../../core/api/models';
 import { formatSize } from '../../core/format';
-import { Button, DuoIcon, Pressable, Text } from '../../design/components';
+import { DuoIcon, Pressable, Text } from '../../design/components';
+import { RetryButton } from '../../design/components/RetryButton';
 import { PREVIEW_BAR_HEIGHT } from './pagerChip';
-import { formatDateTime } from './previewFacts';
+import { formatModified } from './previewFacts';
 import { mix } from '../../design/color';
 import { LumenType } from '../../design/lumen';
 import { ON_DARK } from '../../design/overlayPalette';
@@ -34,7 +35,7 @@ export function PreviewTopBar({ entry, onDark, onBack, onMore, leading }: { entr
   const insets = useSafeAreaInsets();
   const fg = onDark ? ON_DARK.ink : c.onSurface;
   const dim = onDark ? ON_DARK.inkDim : c.onSurfaceVariant;
-  const subtitle = [formatSize(entry.size), entry.modified ? formatDateTime(Date.parse(entry.modified)) : ''].filter(Boolean).join(' · ');
+  const subtitle = [formatSize(entry.size), formatModified(entry.modified)].filter(Boolean).join(' · ');
   return (
     <View style={{ paddingTop: insets.top, minHeight: PREVIEW_BAR_HEIGHT + insets.top, paddingHorizontal: Spacing.xs, flexDirection: 'row', alignItems: 'center', backgroundColor: onDark ? ON_DARK.bar : c.surfaceContainerLowest }}>
       <PreviewIconButton label={t('searchBack')} onPress={onBack}>
@@ -68,7 +69,7 @@ export function PreviewError({ message, onRetry, onDark }: { message: string; on
       <CircleAlert size={48} color={c.error} />
       <Text style={{ textAlign: 'center' }} color={onDark ? ON_DARK.ink : undefined}>{message}</Text>
       {onRetry ? (
-        <Button kind="neutral" label={t('retryButton')} onPress={onRetry} renderIcon={(k) => <RefreshCw size={18} color={k} />} />
+        <RetryButton kind="neutral" label={t('retryButton')} onRetry={onRetry} renderIcon={(k) => <RefreshCw size={18} color={k} />} />
       ) : null}
     </View>
   );

@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/ZaidQamhieh/rfe/agent/internal/svc"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,9 +13,7 @@ import (
 
 const legacyUnitName = "rfe-agent.service"
 
-// retireLegacyService disables and stops rfe-agent.service and removes its user unit file. It
-// returns true when no old daemon can hold the data folder any more: there is no such unit, it was
-// stopped, or this daemon is that unit's process (it then keeps running until `rfe install`).
+// retireLegacyService disables and stops rfe-agent.service and removes its user unit file. It returns true when no old daemon can still hold the data folder: no such unit exists, it was stopped, or this process is that unit's process.
 func retireLegacyService(daemon bool) (bool, error) {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return true, nil
@@ -23,28 +22,27 @@ func retireLegacyService(daemon bool) (bool, error) {
 		return true, nil
 	}
 	userUnit := ""
-	if dir, err := userSystemdUnitDir(); err == nil {
+	if dir, err := svc.UserSystemdUnitDir(); err == nil {
 		userUnit = filepath.Join(dir, legacyUnitName)
 	}
-	active := strings.TrimSpace(runSystemctlOutput("is-active", legacyUnitName))
+	active := strings.TrimSpace(svc.SystemctlOutput("is-active", legacyUnitName))
 	if strings.HasPrefix(active, "unavailable") {
-		// systemd --user did not answer: an old unit may be running, so leave its folder alone.
+		// Leaves the folder alone when systemd --user does not answer.
 		return !legacyUnitFileExists(userUnit), nil
 	}
-	enabled := strings.TrimSpace(runSystemctlOutput("is-enabled", legacyUnitName))
+	enabled := strings.TrimSpace(svc.SystemctlOutput("is-enabled", legacyUnitName))
 	if active == "active" || active == "activating" || active == "reloading" || strings.HasPrefix(enabled, "enabled") || enabled == "linked" {
 		if out, err := exec.Command("systemctl", "--user", "disable", "--now", legacyUnitName).CombinedOutput(); err != nil {
 			return false, fmt.Errorf("systemctl --user disable --now %s: %s: %w", legacyUnitName, strings.TrimSpace(string(out)), err)
 		}
-		if state := strings.TrimSpace(runSystemctlOutput("is-active", legacyUnitName)); state == "active" || state == "deactivating" {
+		if state := strings.TrimSpace(svc.SystemctlOutput("is-active", legacyUnitName)); state == "active" || state == "deactivating" {
 			return false, fmt.Errorf("%s is still %s", legacyUnitName, state)
 		}
 		fmt.Fprintf(os.Stderr, "stopped and disabled the old %s\n", legacyUnitName)
 	}
 	if userUnit != "" {
 		if err := os.Remove(userUnit); err == nil {
-			// The unit file is already gone; a failed reload only leaves systemd
-			// listing it until the next reload, so report it and carry on.
+			// Reports a failed reload and carries on, since the unit file is already gone.
 			if err := exec.Command("systemctl", "--user", "daemon-reload").Run(); err != nil {
 				fmt.Fprintf(os.Stderr, "systemctl --user daemon-reload failed: %v\n", err)
 			}

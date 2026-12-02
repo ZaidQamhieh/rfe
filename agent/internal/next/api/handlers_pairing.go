@@ -8,22 +8,21 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/pairing"
 )
 
-// proofVersion is the device-proof version this agent accepts (openapi
-// /auth/challenge: only the certificate-bound v2 proof).
+// proofVersion is the only device-proof version accepted: the certificate-bound v2 proof.
 const proofVersion = "v2"
 
-// statusPending is what the reveal call answers once the owner has been asked.
+// statusPending is the status reported while the owner has not yet answered.
 const statusPending = "pending"
 
-// ChallengeResponse is the body of POST /auth/challenge.
+// ChallengeResponse is the JSON body of a challenge response.
 type ChallengeResponse struct {
 	Nonce           string `json:"nonce"`
 	Proof           string `json:"proof"`
 	CertFingerprint string `json:"certFingerprint"`
 }
 
-// PairResponse is the body of a successful pair, register or login, and the
-// approved answer of a poll (openapi PairResponse). The token is sent once.
+// PairResponse is the JSON body of a successful pairing, login or approved poll.
+// The token is included only in that answer.
 type PairResponse struct {
 	DeviceToken      string `json:"deviceToken,omitempty"`
 	DeviceID         string `json:"deviceId"`
@@ -33,14 +32,14 @@ type PairResponse struct {
 	TailscaleAddress string `json:"tailscaleAddress,omitempty"`
 }
 
-// PollResponse is the body of GET /pair/request/{id}: the state, plus the
+// PollResponse is the JSON body of a pairing poll: the state, plus the
 // pairing details once approved.
 type PollResponse struct {
 	Status string `json:"status"`
 	*PairResponse
 }
 
-// pairRequestBody is the JSON of POST /pair.
+// pairRequestBody is the JSON body of a pairing request.
 type pairRequestBody struct {
 	PairingCode     string `json:"pairingCode"`
 	DeviceLabel     string `json:"deviceLabel"`
@@ -50,14 +49,14 @@ type pairRequestBody struct {
 	Signature       string `json:"signature"`
 }
 
-// registerBody is the JSON of POST /register.
+// registerBody is the JSON body of an account registration.
 type registerBody struct {
 	pairRequestBody
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
 
-// loginBody is the JSON of POST /login.
+// loginBody is the JSON body of a login.
 type loginBody struct {
 	DeviceLabel     string `json:"deviceLabel"`
 	DeviceID        string `json:"deviceId"`
@@ -68,7 +67,7 @@ type loginBody struct {
 	Password        string `json:"password"`
 }
 
-// pairingRequestBody is the JSON of POST /pair/request.
+// pairingRequestBody is the JSON body of an approve-on-PC pairing request.
 type pairingRequestBody struct {
 	DeviceLabel       string `json:"deviceLabel"`
 	DeviceID          string `json:"deviceId"`
@@ -86,7 +85,7 @@ func pairResponseOf(res pairing.PairResult) PairResponse {
 	}
 }
 
-// challenge mints the single-use nonce a device signs before pairing or login.
+// challenge mints a single-use nonce for the device to sign.
 func (s *Server) challenge(w http.ResponseWriter, r *http.Request) error {
 	ch, err := s.cfg.Pairing.Challenge(remoteHost(r))
 	if err != nil {
@@ -96,9 +95,8 @@ func (s *Server) challenge(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// logout is the browser-session sign-out. Browser sessions are not part of this
-// slice, and the route has no effect on bearer-token clients, so it only answers
-// 204 as the contract says for a caller without a session.
+// logout signs out a browser session. It has no effect on bearer-token clients
+// and answers 204 for a caller without a session.
 func (s *Server) logout(w http.ResponseWriter, _ *http.Request) error {
 	writeNoContent(w)
 	return nil
@@ -193,9 +191,8 @@ func (s *Server) pairReveal(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// pairPoll reports the owner's answer to a request. The nonce proving the poller
-// is the phone that asked comes from the X-RFE-Pair-Nonce header or, for older
-// clients, the nonce query parameter (protocol/compat.md C3).
+// pairPoll reports the owner's answer to a request. The poller's nonce comes from
+// the X-RFE-Pair-Nonce header or, for older clients, the nonce query parameter.
 func (s *Server) pairPoll(w http.ResponseWriter, r *http.Request) error {
 	nonce := pairing.PollNonce(r.Header.Get(pairing.PollNonceHeader), r.URL.Query().Get(queryNonce))
 	res, err := s.cfg.Pairing.Poll(r.PathValue("id"), nonce, remoteHost(r))
@@ -211,7 +208,7 @@ func (s *Server) pairPoll(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// pendingJSON is one waiting request in the admin list.
+// pendingJSON is one waiting request as listed.
 type pendingJSON struct {
 	ID        string `json:"id"`
 	Label     string `json:"label"`
@@ -227,7 +224,7 @@ func (s *Server) pairPending(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	list, err := s.cfg.Pairing.ListPending(pairing.ActorOf(c.device))
+	list, err := s.cfg.Pairing.ListPending(c.actor())
 	if err != nil {
 		return err
 	}
@@ -260,17 +257,16 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request, approve bool) er
 	if err != nil {
 		return err
 	}
-	if err := s.cfg.Pairing.Decide(pairing.ActorOf(c.device), r.PathValue("id"), approve); err != nil {
+	if err := s.cfg.Pairing.Decide(c.actor(), r.PathValue("id"), approve); err != nil {
 		return err
 	}
 	writeNoContent(w)
 	return nil
 }
 
-// pairingGenerate mints a one-time code for an admin and returns it with its QR
-// payload and a base64 PNG of that payload's QR code. A guest code's jail folder
-// is checked by ValidateJail; its error text is replaced by a fixed one so no
-// host path reaches the client.
+// pairingGenerate mints a one-time code and returns it with its QR payload and a
+// base64 PNG of that QR code. The jail folder of a guest code is checked, and its
+// error text is replaced by a fixed one so no host path reaches the client.
 func (s *Server) pairingGenerate(w http.ResponseWriter, r *http.Request) error {
 	c, err := callOf(r)
 	if err != nil {
@@ -280,7 +276,7 @@ func (s *Server) pairingGenerate(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	minted, err := s.cfg.Pairing.Generate(pairing.ActorOf(c.device), req, s.validateJail)
+	minted, err := s.cfg.Pairing.Generate(c.actor(), req, s.validateJail)
 	if err != nil {
 		return err
 	}

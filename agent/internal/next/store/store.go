@@ -1,8 +1,5 @@
-// Package store is the v3 agent database (agent-v3.db). It holds the same
-// facts as the old agent.db (accounts, paired devices, share links, upload
-// sessions, audit log, settings) in a stricter schema. Tokens are only ever
-// stored as SHA-256 hashes. The package is SQL only: no HTTP, no filesystem
-// access beyond the database file itself.
+// Package store is the agent's SQLite database layer: accounts, paired devices, share links, upload sessions, audit log and settings.
+// Tokens are stored only as SHA-256 hashes; the package does no HTTP or filesystem access beyond the database file.
 package store
 
 import (
@@ -11,7 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, the same one the old store uses
 )
@@ -19,12 +18,10 @@ import (
 // SchemaVersion is the PRAGMA user_version this code writes and understands.
 const SchemaVersion = 1
 
-// busyTimeoutMs is how long a write waits on a lock held by another process
-// (the daemon and the admin CLI share one file).
+// busyTimeoutMs is how long a write waits for a lock held by another process.
 const busyTimeoutMs = 5000
 
-// Device origins: how a device came to be paired. The login and register
-// origins are the admin ones (they also need an existing account).
+// Device origins: how a device was paired. The login and register origins are admin origins that need an account.
 const (
 	OriginCode     = "code"
 	OriginApprove  = "approve"
@@ -32,23 +29,26 @@ const (
 	OriginRegister = "register"
 )
 
-// Upload session statuses (the same set the schema's CHECK allows).
+// Upload session statuses allowed by the schema.
 const (
 	UploadOpen      = "open"
 	UploadCompleted = "completed"
 	UploadFailed    = "failed"
 )
 
-// ErrNewerSchema is returned by Open for a file written by a newer agent.
+// ErrNewerSchema is returned for a database file written by a newer agent.
 var ErrNewerSchema = errors.New("agent-v3.db was written by a newer agent")
 
 // DB wraps the SQLite connection.
 type DB struct {
 	db *sql.DB
+	// dir is the data directory the revocation log lives in; empty for an in-memory database.
+	dir string
+	// auditActionHook, when set, runs after each audit entry is stored.
+	auditActionHook atomic.Pointer[func(action string)]
 }
 
-// schemaSQL creates every table. Device grant columns have no default on
-// purpose: every writer must state them, so no row silently gains access.
+// schemaSQL creates every table; device grant columns have no default.
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
@@ -78,7 +78,8 @@ CREATE TABLE IF NOT EXISTS devices (
     can_delete   INTEGER NOT NULL,
     can_share    INTEGER NOT NULL,
     view_apps    INTEGER NOT NULL,
-    launch_apps  INTEGER NOT NULL
+    launch_apps  INTEGER NOT NULL,
+    can_wake     INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_client_id ON devices(client_id) WHERE client_id <> '';
 CREATE TABLE IF NOT EXISTS share_links (
@@ -123,21 +124,38 @@ CREATE TABLE IF NOT EXISTS audit_log (
     action TEXT NOT NULL,
     actor  TEXT NOT NULL,
     target TEXT NOT NULL,
-    detail TEXT NOT NULL
+    detail TEXT NOT NULL,
+    class  TEXT NOT NULL DEFAULT 'owner' CHECK (class IN ('owner','device','anonymous'))
 );
+CREATE INDEX IF NOT EXISTS audit_log_class ON audit_log (class, id);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS account_server (id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS account_epoch (id INTEGER PRIMARY KEY CHECK (id = 1), epoch INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS trusted_account_server (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    name        TEXT NOT NULL,
+    public_key  TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    created     INTEGER NOT NULL
+);
 `
 
-// dsnFor builds the connection string for a database file: WAL, a busy
-// timeout and enforced foreign keys. modernc.org/sqlite only honours the
-// `_pragma` DSN key. A '?', '#' or '%' in the path would cut the DSN short and
-// drop the pragmas, so such a path goes through an escaped file: URI.
+// dsnFor builds the connection string for a database file with WAL, a busy timeout and enforced foreign keys.
+// A path containing '?', '#' or '%' is passed as an escaped file: URI so the pragmas are kept.
 func dsnFor(path string) string {
 	dsnPath := path
 	if strings.ContainsAny(path, "?#%") {
 		dsnPath = "file:" + strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path)
 	}
 	return dsnPath + fmt.Sprintf("?_pragma=journal_mode(WAL)&_pragma=busy_timeout(%d)&_pragma=foreign_keys(on)", busyTimeoutMs)
+}
+
+// dataDirOf returns the directory of a database file path, or "" for an in-memory or URI-style path.
+func dataDirOf(path string) string {
+	if path == "" || strings.HasPrefix(path, ":") || strings.HasPrefix(path, "file:") {
+		return ""
+	}
+	return filepath.Dir(path)
 }
 
 // Open opens (or creates) the database file at path and makes sure the schema
@@ -149,7 +167,7 @@ func Open(path string) (*DB, error) {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 	db.SetMaxOpenConns(1) // SQLite WAL prefers a single writer
-	s := &DB{db: db}
+	s := &DB{db: db, dir: dataDirOf(path)}
 	if err := s.ensureSchema(); err != nil {
 		db.Close()
 		return nil, err
@@ -193,9 +211,7 @@ func (s *DB) UserVersion() (int, error) {
 	return v, err
 }
 
-// PrepareForCopy folds the write-ahead log into the main file and switches
-// the file to the rollback journal, so that after Close the database is one
-// self-contained file that can be fsynced and renamed.
+// PrepareForCopy folds the write-ahead log into the main file and switches to the rollback journal.
 func (s *DB) PrepareForCopy() error {
 	if _, err := s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		return fmt.Errorf("checkpoint: %w", err)
@@ -247,8 +263,7 @@ func (s *DB) IntegrityProblems() ([]string, error) {
 	return out, fk.Err()
 }
 
-// HashToken is the stored form of a bearer or share token: lowercase hex
-// SHA-256, the same format the old store used.
+// HashToken returns the lowercase hex SHA-256 of a bearer or share token.
 func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])

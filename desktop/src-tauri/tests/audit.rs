@@ -32,8 +32,11 @@ struct Setup {
 
 /// Pair with a code (an ordinary device), fail a sign-in with a hostile name and a wrong password,
 /// sign in as the owner, and revoke the code-paired device as the owner.
-async fn setup() -> Setup {
+async fn setup() -> Option<Setup> {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return None;
+    }
     a.add_user("owner", PW);
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let (code_dir, code_store) = (TempDir::new().unwrap(), store());
@@ -71,6 +74,9 @@ async fn setup() -> Setup {
     )
     .await
     .unwrap_err();
+    // FR-20: a wrong password and the right one for the same account are one check apart (2 s gate), so the
+    // right one waits its turn rather than being refused at once.
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     let owner = flows::login(
         admin.path(),
         &a.host,
@@ -92,13 +98,13 @@ async fn setup() -> Setup {
         .await
         .unwrap();
     assert!(resp.status().is_success(), "revoke: {}", resp.status());
-    Setup {
+    Some(Setup {
         agent: a,
         admin,
         admin_store,
         code_dir,
         code_store,
-    }
+    })
 }
 
 async fn all_pages(dir: &Path, st: &Offloaded, limit: usize) -> (Vec<AuditReply>, Vec<AuditEntry>) {
@@ -118,7 +124,9 @@ async fn all_pages(dir: &Path, st: &Offloaded, limit: usize) -> (Vec<AuditReply>
 
 #[tokio::test]
 async fn events_are_listed_newest_first_and_paging_crosses_the_page_boundary() {
-    let s = setup().await;
+    let Some(s) = setup().await else {
+        return;
+    };
     let (pages, all) = all_pages(s.admin.path(), &s.admin_store, 2).await;
 
     // Newest first, no repeats, and the pages join into the same list one big page returns.
@@ -173,7 +181,9 @@ fn chrono_like(s: &str) -> bool {
 
 #[tokio::test]
 async fn a_page_that_is_exactly_full_offers_the_next_one_and_it_is_empty() {
-    let s = setup().await;
+    let Some(s) = setup().await else {
+        return;
+    };
     let total = audit::fetch_audit(s.admin.path(), &s.admin_store, None, 100)
         .await
         .unwrap()
@@ -193,7 +203,9 @@ async fn a_page_that_is_exactly_full_offers_the_next_one_and_it_is_empty() {
 
 #[tokio::test]
 async fn hostile_text_is_cleaned_and_cut() {
-    let s = setup().await;
+    let Some(s) = setup().await else {
+        return;
+    };
     let (_, all) = all_pages(s.admin.path(), &s.admin_store, 100).await;
     let bad = all
         .iter()
@@ -227,6 +239,9 @@ fn clean_strips_controls_and_overrides_and_cuts_by_characters() {
 #[tokio::test]
 async fn an_ordinary_device_gets_the_forbidden_state_for_both_routes() {
     let a = Agent::start(free_port());
+    if a.skip_without_local_socket() {
+        return;
+    }
     let fp = capture_fingerprint(&a.host).await.unwrap();
     let (dir, st) = (TempDir::new().unwrap(), store());
     flows::pair(dir.path(), &a.host, &fp, &a.pair_code(), "Phone", &st)
@@ -248,7 +263,9 @@ async fn an_ordinary_device_gets_the_forbidden_state_for_both_routes() {
 
 #[tokio::test]
 async fn the_agent_log_is_listed_for_an_admin_and_empty_without_a_journal() {
-    let s = setup().await;
+    let Some(s) = setup().await else {
+        return;
+    };
     let l = audit::fetch_logs(s.admin.path(), &s.admin_store)
         .await
         .unwrap();
@@ -260,7 +277,9 @@ async fn the_agent_log_is_listed_for_an_admin_and_empty_without_a_journal() {
 
 #[tokio::test]
 async fn a_revoked_login_is_an_error_and_its_token_is_dropped() {
-    let s = setup().await;
+    let Some(s) = setup().await else {
+        return;
+    };
     // The code-paired device was revoked in `setup`.
     let e = audit::fetch_audit(s.code_dir.path(), &s.code_store, None, 100)
         .await
@@ -279,7 +298,9 @@ async fn a_revoked_login_is_an_error_and_its_token_is_dropped() {
 
 #[tokio::test]
 async fn bad_input_is_refused_before_it_reaches_the_agent() {
-    let s = setup().await;
+    let Some(s) = setup().await else {
+        return;
+    };
     for (before, limit) in [(Some(0), 10), (Some(-5), 10), (None, 0), (None, 501)] {
         let e = audit::fetch_audit(s.admin.path(), &s.admin_store, before, limit)
             .await

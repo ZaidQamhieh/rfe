@@ -19,25 +19,26 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, the same one the store uses
 
+	"github.com/ZaidQamhieh/rfe/agent/internal/durable"
 	"github.com/ZaidQamhieh/rfe/agent/internal/security"
 	"github.com/ZaidQamhieh/rfe/agent/internal/store"
 )
 
-// Member names inside an archive. They are fixed names, never taken from the archive's own headers
-// when writing to disk, so an archive cannot place a file anywhere else.
+// Member names inside an archive. They are fixed and are never taken from archive headers when writing to disk.
 const (
-	DBMember     = store.DBFile
 	CertMember   = security.CertFile
 	KeyMember    = security.KeyFile
 	AccountKey   = store.AccountKeyFile
 	ManifestName = "manifest.json"
 )
+
+// DBMember is the database file's name in the data dir and in an archive: agent.db for the legacy agent, agent-v3.db for agent-next.
+var DBMember = store.DBFile
 
 // FormatVersion is the manifest layout version this package writes and accepts.
 const FormatVersion = 1
@@ -64,9 +65,7 @@ var archiveNameRE = regexp.MustCompile(`^rfe-backup-([a-z0-9]+)-(\d{8}T\d{6}Z)\.
 
 var labelRE = regexp.MustCompile(`^[a-z0-9]+$`)
 
-// The data dir holds no other configuration file: settings, roots and device grants are rows of
-// agent.db, which the snapshot already contains. Caches (thumbs, transfers, updates, trash) and
-// sidecar-stats.json are rebuilt by the daemon and are deliberately not backed up.
+// Caches (thumbs, transfers, updates, trash) and sidecar-stats.json are not included in a backup.
 var (
 	requiredMembers = []string{DBMember, CertMember, KeyMember}
 	optionalMembers = []string{AccountKey}
@@ -111,11 +110,10 @@ func sqliteURI(path, query string) string {
 	return u.String()
 }
 
-// Snapshot writes a consistent copy of dataDir/agent.db to destDir/agent.db using VACUUM INTO, which
-// reads through SQLite itself, so the daemon may keep running and the -wal and -shm files are never
-// copied. The copy is fsynced and checked with PRAGMA integrity_check before its path is returned.
+// Snapshot writes a consistent copy of dataDir/agent.db to destDir/agent.db with VACUUM INTO, without copying the -wal and -shm files.
+// The copy is fsynced and checked with PRAGMA integrity_check before its path is returned.
 func Snapshot(dataDir, destDir string) (string, error) {
-	src, err := filepath.Abs(filepath.Join(dataDir, store.DBFile))
+	src, err := filepath.Abs(filepath.Join(dataDir, DBMember))
 	if err != nil {
 		return "", err
 	}
@@ -150,8 +148,8 @@ func Snapshot(dataDir, destDir string) (string, error) {
 	return dst, nil
 }
 
-// inspectDB opens the database file read-only (without locking, so no -wal or -shm file is made),
-// runs PRAGMA integrity_check and returns its user_version. Anything but a single "ok" is an error.
+// inspectDB opens the database file read-only, without creating -wal or -shm files, runs PRAGMA integrity_check and returns its user_version.
+// Any result other than a single "ok" is an error.
 func inspectDB(path string) (int, error) {
 	db, err := sql.Open("sqlite", sqliteURI(path, "mode=ro&immutable=1"))
 	if err != nil {
@@ -200,22 +198,7 @@ func syncFile(path string) error {
 	return f.Close()
 }
 
-// syncDir fsyncs a directory so a rename inside it survives a crash. Windows cannot open directories
-// for this, so it is skipped there.
-func syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	if err := d.Sync(); err != nil {
-		d.Close()
-		return err
-	}
-	return d.Close()
-}
+func syncDir(dir string) error { return durable.SyncDir(dir) }
 
 // memberMode is the file mode a member gets when restored: the certificate is public, the rest is secret.
 func memberMode(name string) os.FileMode {
@@ -225,11 +208,8 @@ func memberMode(name string) os.FileMode {
 	return 0o600
 }
 
-// Create writes one backup archive of dataDir into destDir and returns its path and manifest. The
-// archive is written to a temporary file, fsynced and renamed, so a crash never leaves a half-written
-// backup under the final name. A missing certificate or key is an error (security.ErrIdentityMissing),
-// because a backup without the identity cannot restore a working host. Manifest.Created is taken
-// before the database snapshot, so it is a safe cutoff for replaying the revocation log.
+// Create writes one backup archive of dataDir into destDir and returns its path and manifest. The archive is written to a temporary file, fsynced and renamed into place.
+// It returns an error when the certificate or key is missing. Manifest.Created is taken before the database snapshot.
 func Create(dataDir, destDir string, opt Options) (string, *Manifest, error) {
 	now := opt.Now
 	if now == nil {
@@ -249,20 +229,18 @@ func Create(dataDir, destDir string, opt Options) (string, *Manifest, error) {
 	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return "", nil, err
 	}
-	created := now().UTC()
-	final := filepath.Join(destDir, ArchiveName(label, created))
-	if _, err := os.Lstat(final); err == nil {
-		return "", nil, fmt.Errorf("backup %s already exists", final)
-	}
-
 	staging, err := os.MkdirTemp(destDir, ".staging-*")
 	if err != nil {
 		return "", nil, err
 	}
 	defer os.RemoveAll(staging)
-	dbPath, err := Snapshot(dataDir, staging)
+	created, dbPath, err := stampAndSnapshot(dataDir, staging, now)
 	if err != nil {
 		return "", nil, err
+	}
+	final := filepath.Join(destDir, ArchiveName(label, created))
+	if _, err := os.Lstat(final); err == nil {
+		return "", nil, fmt.Errorf("backup %s already exists", final)
 	}
 	userVersion, err := inspectDB(dbPath)
 	if err != nil {

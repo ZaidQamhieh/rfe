@@ -336,6 +336,8 @@ struct Item {
     decided: Notify,
     /// The place in the line of running transfers. Given up while a question is open.
     slot: Mutex<Option<Slot>>,
+    /// Shared with the transfers' list; see `Transfers::running_changed`.
+    running_changed: Arc<Notify>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -344,7 +346,12 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Item {
     fn update(&self, f: impl FnOnce(&mut TransferView)) {
-        f(&mut lock(&self.view));
+        let mut v = lock(&self.view);
+        let was_running = v.state == State::Running;
+        f(&mut v);
+        if (v.state == State::Running) != was_running {
+            self.running_changed.notify_one();
+        }
     }
 
     fn snapshot(&self) -> TransferView {
@@ -427,6 +434,8 @@ struct Inner {
     prefs: Prefs,
     limiter: Limiter,
     items: Mutex<Vec<Arc<Item>>>,
+    /// Woken when a transfer starts or stops moving data.
+    running_changed: Arc<Notify>,
 }
 
 #[derive(Clone)]
@@ -459,6 +468,7 @@ impl Transfers {
                 },
                 opts,
                 items: Mutex::new(Vec::new()),
+                running_changed: Arc::new(Notify::new()),
             }),
         }
     }
@@ -500,6 +510,11 @@ impl Transfers {
             *owed += cut - taken;
         }
         *places = want;
+    }
+
+    /// Wakes when a transfer starts or stops moving data, so the count can be read again.
+    pub(crate) fn running_changed(&self) -> Arc<Notify> {
+        self.inner.running_changed.clone()
     }
 
     /// How many transfers move data now.
@@ -627,6 +642,7 @@ impl Transfers {
             resolution: Mutex::new(None),
             decided: Notify::new(),
             slot: Mutex::new(None),
+            running_changed: self.inner.running_changed.clone(),
         });
         lock(&self.inner.items).push(item.clone());
         tokio::spawn(run(self.inner.clone(), item, rx));

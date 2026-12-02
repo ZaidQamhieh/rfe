@@ -15,12 +15,10 @@ import (
 	oldstore "github.com/ZaidQamhieh/rfe/agent/internal/store"
 )
 
-// roBusyTimeoutMs is how long the read-only open of the old file waits for a
-// lock if the old agent is still writing it.
+// roBusyTimeoutMs is how long a read-only open waits for a database lock.
 const roBusyTimeoutMs = 5000
 
-// Settings keys the old agent writes (agent/internal/settings), used to check
-// each value's shape. Other keys are copied unchecked, with a warning.
+// Settings keys whose values are checked for shape; other keys are copied unchecked, with a warning.
 const (
 	keyReadOnly     = "readOnly"
 	keyAllowSharing = "allowSharing"
@@ -31,12 +29,10 @@ const (
 	keyPhotoRoot    = "photoBackupRoot"
 )
 
-// ErrInvalidSetting is wrapped by the error for a config row whose value the
-// new agent could not use; the message names the key.
+// ErrInvalidSetting marks a config row whose value cannot be used; its message names the key.
 var ErrInvalidSetting = errors.New("invalid setting")
 
-// roDSN is a read-only SQLite URI for path. url.URL escapes '?', '#' and '%'
-// so the query part that follows is not cut short.
+// roDSN builds a read-only SQLite URI for path, escaping '?', '#' and '%' so the query part is not cut short.
 func roDSN(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -64,10 +60,8 @@ func openRO(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// snapshot copies the old database to dst with VACUUM INTO over a read-only
-// connection, which yields a consistent single file (any write-ahead log
-// content included) and never writes the original. It checks the original's
-// integrity first and returns its PRAGMA user_version.
+// snapshot checks the original's integrity, then copies it to dst as one consistent file with
+// VACUUM INTO over a read-only connection, and returns the original's PRAGMA user_version.
 func snapshot(oldPath, dst string) (int, error) {
 	if _, err := os.Stat(oldPath); err != nil {
 		return 0, err
@@ -94,8 +88,7 @@ func snapshot(oldPath, dst string) (int, error) {
 	return version, nil
 }
 
-// migrateCopy runs the old store's own migrations on the scratch copy
-// (named agent.db inside dir), so every old version reads as the latest one.
+// migrateCopy runs the migrations on the scratch copy agent.db inside dir.
 func migrateCopy(dir string) error {
 	db, err := oldstore.Open(dir)
 	if err != nil {
@@ -104,9 +97,8 @@ func migrateCopy(dir string) error {
 	return db.Close()
 }
 
-// readLegacy reads every importable table of the migrated scratch copy at
-// path and converts it to the new shapes. dataDir is where the upload temp
-// files live (in transfers/).
+// readLegacy reads every importable table of the migrated copy at path and converts it to the new shapes,
+// using dataDir for the upload temp files.
 func (im *importer) readLegacy(path, dataDir string) (nstore.ImportData, error) {
 	var d nstore.ImportData
 	db, err := openRO(path)
@@ -174,14 +166,11 @@ func readUsers(db *sql.DB) ([]nstore.User, error) {
 	return out, rows.Err()
 }
 
-// readDevices copies every device row as it is (no grant defaults, no
-// merging on client_id). The only conversions: via_login=1 becomes origin
-// 'login', anything else 'code'; and a username with no matching account
-// becomes empty (the new schema's foreign key allows only real accounts), with
-// a warning. Such a login device then fails the admin check as it did before.
+// readDevices copies device rows unchanged, except that via_login=1 becomes origin 'login' (otherwise 'code')
+// and a username with no matching account becomes empty, with a warning.
 func (im *importer) readDevices(db *sql.DB, accounts map[string]bool) ([]nstore.Device, error) {
 	rows, err := db.Query(`SELECT id,label,token_hash,created,last_seen,revoked,client_id,last_address,last_version,jail_root,
-read_only,public_key,via_login,username,view_apps,launch_apps,can_browse,can_download,can_upload,can_modify,can_delete,can_share
+read_only,public_key,via_login,username,view_apps,launch_apps,can_browse,can_download,can_upload,can_modify,can_delete,can_share,can_wake
 FROM devices ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("read devices: %w", err)
@@ -190,14 +179,15 @@ FROM devices ORDER BY id`)
 	var out []nstore.Device
 	for rows.Next() {
 		var d nstore.Device
-		var revoked, ro, via, va, la, br, dl, up, mod, del, sh int
+		var revoked, ro, via, va, la, br, dl, up, mod, del, sh, wk int
 		if err := rows.Scan(&d.ID, &d.Label, &d.TokenHash, &d.Created, &d.LastSeen, &revoked, &d.ClientID, &d.LastAddress,
-			&d.LastVersion, &d.JailRoot, &ro, &d.PublicKey, &via, &d.Username, &va, &la, &br, &dl, &up, &mod, &del, &sh); err != nil {
+			&d.LastVersion, &d.JailRoot, &ro, &d.PublicKey, &via, &d.Username, &va, &la, &br, &dl, &up, &mod, &del, &sh, &wk); err != nil {
 			return nil, fmt.Errorf("read devices: %w", err)
 		}
 		d.Revoked, d.ReadOnly, d.ViewApps, d.LaunchApps = revoked != 0, ro != 0, va != 0, la != 0
 		d.CanBrowse, d.CanDownload, d.CanUpload = br != 0, dl != 0, up != 0
 		d.CanModify, d.CanDelete, d.CanShare = mod != 0, del != 0, sh != 0
+		d.CanWake = wk != 0
 		d.Origin = nstore.OriginCode
 		if via != 0 {
 			d.Origin = nstore.OriginLogin
@@ -257,8 +247,7 @@ func readShareEvents(db *sql.DB) ([]nstore.ShareEvent, error) {
 	return out, rows.Err()
 }
 
-// readAudit copies the audit log with ids preserved, so the `before` paging
-// cursor of the audit endpoint keeps working.
+// readAudit copies the audit log with ids preserved.
 func readAudit(db *sql.DB) ([]nstore.AuditEntry, error) {
 	rows, err := db.Query(`SELECT id,at,action,actor,target,detail FROM audit_log ORDER BY id`)
 	if err != nil {
@@ -322,10 +311,8 @@ func (im *importer) readSettings(db *sql.DB) (map[string]string, error) {
 	return out, rows.Err()
 }
 
-// validateSetting checks a config value the way the old agent reads it: the
-// two switches hold "true" or "false", the bandwidth limits a non-negative
-// whole number, and every value must be valid UTF-8 without NUL. Empty means
-// "unset" to the old agent and is accepted.
+// validateSetting checks a config value: the two switches must be "true" or "false", the bandwidth limits
+// a non-negative whole number, and every value valid UTF-8 without NUL. An empty value is accepted.
 func validateSetting(key, value string) error {
 	bad := func(why string) error {
 		return fmt.Errorf("%w: config key %q has value %q: %s", ErrInvalidSetting, key, value, why)

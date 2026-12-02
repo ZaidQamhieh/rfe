@@ -1,5 +1,5 @@
 /** The system bars' sizes on each edge (status bar and cutout on top, navigation or gesture bar at the bottom). */
-export type SystemInsets = { top: number; bottom: number; left: number; right: number };
+type SystemInsets = { top: number; bottom: number; left: number; right: number };
 
 /** Padding for a full-screen overlay (dialog, menu): [gap] of air on every edge, plus whatever the system bars take, so nothing sits under them. */
 export function insetPadding(insets: SystemInsets, gap: number): { paddingTop: number; paddingBottom: number; paddingLeft: number; paddingRight: number } {

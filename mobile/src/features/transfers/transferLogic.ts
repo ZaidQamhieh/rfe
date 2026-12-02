@@ -3,7 +3,9 @@ import { t } from '../../i18n';
 import { archiveExtensions, audioExtensions, docExtensions, imageExtensions, roleOf, videoExtensions, type EntryRole } from '../../core/entryCategory';
 import type { TransferRecord } from '../../core/native';
 import { basenameOf } from '../explorer/paths';
-import { relativeLabel } from '../hosts/relative';
+import { extensionOf } from '../../core/visibility';
+import { timeOfTransferId } from './transferId';
+import { relativeLabel } from '../../core/format';
 
 export const isUpload = (r: TransferRecord) => r.direction === 'UPLOAD';
 
@@ -23,48 +25,55 @@ export function savedWhere(r: TransferRecord): string {
   return r.publicUri ? t('transferSavedToDownloads') : t('transferSavedInAppStorage');
 }
 
+/** Why a finished download stayed in app storage instead of reaching Downloads; empty when it was copied or no reason was recorded. */
+export function copyFailureMessage(r: TransferRecord): string {
+  if (r.publicUri || !r.publishError) return '';
+  return r.publishError === 'ERR_STORAGE_FULL' ? t('transferCopyNoSpace') : t('transferCopyFailed', { reason: r.publishError });
+}
+
 /** When a finished transfer completed, as a relative phrase ("3 minutes ago"); empty for journals that predate the timestamp. */
 export function finishedWhen(r: TransferRecord, now: Date = new Date()): string {
   return r.updatedAt && r.updatedAt > 0 ? relativeLabel(new Date(r.updatedAt), now) : '';
 }
 
 export const isActive = (r: TransferRecord) => r.state === 'RUNNING' || r.state === 'QUEUED';
+export const isPaused = (r: TransferRecord) => r.state === 'PAUSED';
 export const isFinished = (r: TransferRecord) => r.state === 'DONE' || r.state === 'CANCELLED';
 
-const DENIED_UPLOAD = t('transferDeniedUpload');
-const DAMAGED_IN_TRANSIT = t('transferDamagedInTransit');
+const DENIED = (direction?: string) => () => t(direction === 'DOWNLOAD' ? 'transferDeniedDownload' : 'transferDeniedUpload');
+const DAMAGED_IN_TRANSIT = () => t('transferDamagedInTransit');
 
 // One row per engine error code: the plain-language reason, and whether trying again can work. Retryable codes: the host
 // was unreachable or busy, or the data was damaged in transit. Everything else (name clash, no permission, changed
 // identity, full phone) fails the same way until something changes. `auto` marks the codes the app retries on its own (a
 // bounded number of times, see autoRetry.ts): only "could not reach the computer". A Map, so codes like "constructor" are not inherited.
-const FAILURES = new Map<string, { message: string; retryable: boolean; auto?: boolean }>([
-  ['CONFLICT', { message: t('transferConflict'), retryable: false }],
-  ['FORBIDDEN', { message: DENIED_UPLOAD, retryable: false }],
-  ['READ_ONLY', { message: DENIED_UPLOAD, retryable: false }],
-  ['CAPABILITY_DENIED', { message: t('transferCapabilityDenied'), retryable: false }],
+const failures = (direction?: string) => new Map<string, { message: () => string; retryable: boolean; auto?: boolean }>([
+  ['CONFLICT', { message: () => t('transferConflict'), retryable: false }],
+  ['FORBIDDEN', { message: DENIED(direction), retryable: false }],
+  ['READ_ONLY', { message: DENIED(direction), retryable: false }],
+  ['CAPABILITY_DENIED', { message: () => t('transferCapabilityDenied'), retryable: false }],
   ['HASH_MISMATCH', { message: DAMAGED_IN_TRANSIT, retryable: true }],
   ['CHUNK_HASH_MISMATCH', { message: DAMAGED_IN_TRANSIT, retryable: true }],
-  ['PAYLOAD_TOO_LARGE', { message: t('transferTooLarge'), retryable: false }],
-  ['RESOURCE_LIMIT', { message: t('transferResourceLimit'), retryable: true }],
-  ['TRANSFER_ACTIVE', { message: t('transferStillFinishing'), retryable: true }],
-  ['NOT_FOUND', { message: t('transferNotFound'), retryable: true }],
-  ['ERR_STORAGE_FULL', { message: t('transferStorageFull'), retryable: false }],
-  ['ERR_CERT_PIN_MISMATCH', { message: t('transferIdentityChanged'), retryable: false }],
-  ['ERR_CONNECTION', { message: t('transferCouldNotReach'), retryable: true, auto: true }],
-  ['ERR_TLS', { message: t('transferTlsFailed'), retryable: false }],
-  ['DEVICE_KEY_MISMATCH', { message: t('deviceKeyMismatch'), retryable: false }],
-  ['UNAUTHORIZED', { get message() { return phoneRemovedMessage(); }, retryable: false }],
+  ['PAYLOAD_TOO_LARGE', { message: () => t('transferTooLarge'), retryable: false }],
+  ['RESOURCE_LIMIT', { message: () => t('transferResourceLimit'), retryable: true }],
+  ['TRANSFER_ACTIVE', { message: () => t('transferStillFinishing'), retryable: true }],
+  ['NOT_FOUND', { message: () => t('transferNotFound'), retryable: true }],
+  ['ERR_STORAGE_FULL', { message: () => t('transferStorageFull'), retryable: false }],
+  ['ERR_CERT_PIN_MISMATCH', { message: () => t('transferIdentityChanged'), retryable: false }],
+  ['ERR_CONNECTION', { message: () => t('transferCouldNotReach'), retryable: true, auto: true }],
+  ['ERR_TLS', { message: () => t('transferTlsFailed'), retryable: false }],
+  ['DEVICE_KEY_MISMATCH', { message: () => t('deviceKeyMismatch'), retryable: false }],
+  ['UNAUTHORIZED', { message: () => phoneRemovedMessage(), retryable: false }],
 ]);
 
 /** The engine error code: the text before the first colon. */
-const codeOf = (error: string): string => error.split(':')[0].trim();
+export const codeOf = (error: string): string => error.split(':')[0].trim();
 
 /** Plain-language reason for a failed transfer, from the engine's error text (an agent API code or an ERR_ tag). */
-export function transferErrorMessage(error: string | null): string {
+export function transferErrorMessage(error: string | null, direction?: string): string {
   if (!error) return '';
-  const known = FAILURES.get(codeOf(error));
-  if (known) return known.message;
+  const known = failures(direction).get(codeOf(error));
+  if (known) return known.message();
   return error.startsWith('source file is missing') ? t('transferSourceMissing') : error;
 }
 
@@ -77,11 +86,18 @@ export const isNameClash = (r: TransferRecord): boolean => r.direction === 'UPLO
 
 /** Failed transfers worth a one-tap "Retry all". */
 export const retryableFailures = (all: readonly TransferRecord[]): TransferRecord[] =>
-  all.filter((r) => r.state === 'FAILED' && r.error !== null && FAILURES.get(codeOf(r.error))?.retryable === true);
+  all.filter((r) => r.state === 'FAILED' && r.error !== null && failures().get(codeOf(r.error))?.retryable === true);
 
 /** A failed transfer the app may resume on its own, within the limits in autoRetry.ts. */
 export const isAutoRetryable = (r: TransferRecord): boolean =>
-  r.state === 'FAILED' && r.error !== null && FAILURES.get(codeOf(r.error))?.auto === true;
+  r.state === 'FAILED' && r.error !== null && failures().get(codeOf(r.error))?.auto === true;
+
+/**
+ * True while a transfer waits for its computer: it failed to reach it, and either the computer does not answer now or
+ * timed attempts are left. Once the computer answers and no attempt is left, it counts as failed.
+ */
+export const isWaitingForComputer = (r: TransferRecord, computerAnswers: boolean, attemptsLeft: boolean): boolean =>
+  isAutoRetryable(r) && (attemptsLeft || !computerAnswers);
 
 export type VerifyOutcome = 'verified' | 'mismatch' | 'unavailable';
 
@@ -91,14 +107,10 @@ export function verifyOutcome(localHash: string | null, hostHash: string | null)
   return localHash.toLowerCase() === hostHash.toLowerCase() ? 'verified' : 'mismatch';
 }
 
-/** Id made by newTransferId: a kind letter, then the time in base 36 (8 digits), then a random tail. */
-const ID_TIME = /^[a-z]([0-9a-z]{8})/;
-
 /** When a transfer was queued: the engine's own time, else the one in the id (a kind letter then the time in base 36), else NaN (photo backup ids carry none). */
 const queuedAt = (r: TransferRecord): number => {
   if (r.enqueuedAt && r.enqueuedAt > 0) return r.enqueuedAt;
-  const m = ID_TIME.exec(r.id);
-  return m ? parseInt(m[1], 36) : NaN;
+  return timeOfTransferId(r.id);
 };
 
 /**
@@ -136,6 +148,11 @@ export function markRetrying(list: readonly TransferRecord[], id: string): Trans
 
 export type TransferGroups = { active: TransferRecord[]; failed: TransferRecord[]; finished: TransferRecord[] };
 
+/** How many transfers are in progress (running, waiting or paused): the plain number beside "Transfers" in the nav. */
+export function activeTransferCount(all: readonly TransferRecord[]): number {
+  return groupTransfers([...all]).active.length;
+}
+
 export function groupTransfers(all: TransferRecord[]): TransferGroups {
   const sorted = [...all].sort(newestFirst);
   return {
@@ -168,8 +185,7 @@ export type TransferKind = { glyph: 'image' | 'video' | 'audio' | 'archive' | 'd
 
 /** Glyph and colour role of the file a transfer moves, from its extension (the record carries no MIME type). */
 export function transferKind(name: string): TransferKind {
-  const dot = name.lastIndexOf('.');
-  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+  const ext = extensionOf(name);
   const role = roleOf({ isDir: false, name });
   if (imageExtensions.has(ext)) return { glyph: 'image', role };
   if (videoExtensions.has(ext)) return { glyph: 'video', role };

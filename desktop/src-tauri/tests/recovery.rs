@@ -20,8 +20,11 @@ struct Setup {
     saved: Saved,
 }
 
-async fn signed_in() -> Setup {
+async fn signed_in() -> Option<Setup> {
     let agent = Agent::start(free_port());
+    if agent.skip_without_local_socket() {
+        return None;
+    }
     agent.add_user("owner", PW);
     let fp = capture_fingerprint(&agent.host).await.unwrap();
     let dir = TempDir::new().unwrap();
@@ -29,13 +32,13 @@ async fn signed_in() -> Setup {
     let saved = flows::login(dir.path(), &agent.host, &fp, "owner", PW, "Desktop", &store)
         .await
         .unwrap();
-    Setup {
+    Some(Setup {
         agent,
         fp,
         dir,
         store,
         saved,
-    }
+    })
 }
 
 fn device_key_id(s: &Setup) -> String {
@@ -60,7 +63,9 @@ fn assert_session_ended_but_trust_kept(s: &Setup, key_before: &str) {
 
 #[tokio::test]
 async fn a_revoked_device_ends_the_session_and_keeps_the_pin_name_and_key() {
-    let s = signed_in().await;
+    let Some(s) = signed_in().await else {
+        return;
+    };
     let key = device_key_id(&s);
     flows::list_devices(s.dir.path(), &s.store)
         .await
@@ -80,6 +85,7 @@ async fn a_revoked_device_ends_the_session_and_keeps_the_pin_name_and_key() {
     );
     assert_session_ended_but_trust_kept(&s, &key);
 
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     // Signing in again with the same key works.
     let again = flows::login(
         s.dir.path(),
@@ -98,7 +104,9 @@ async fn a_revoked_device_ends_the_session_and_keeps_the_pin_name_and_key() {
 
 #[tokio::test]
 async fn a_removed_device_ends_the_session_the_same_way() {
-    let s = signed_in().await;
+    let Some(s) = signed_in().await else {
+        return;
+    };
     let key = device_key_id(&s);
     s.agent.remove_cli(&s.saved.device_id);
     let err = flows::list_devices(s.dir.path(), &s.store)
@@ -114,7 +122,9 @@ async fn a_removed_device_ends_the_session_the_same_way() {
 /// Negative control: an agent that is merely unreachable says nothing about the token.
 #[tokio::test]
 async fn an_unreachable_agent_does_not_end_the_session() {
-    let s = signed_in().await;
+    let Some(s) = signed_in().await else {
+        return;
+    };
     let token = s.saved.token.clone();
     let Setup {
         agent,
@@ -133,6 +143,9 @@ async fn an_unreachable_agent_does_not_end_the_session() {
 #[tokio::test]
 async fn a_refused_sign_in_never_replaces_the_device_key() {
     let agent = Agent::start(free_port());
+    if agent.skip_without_local_socket() {
+        return;
+    }
     agent.add_user("owner", PW);
     let fp = capture_fingerprint(&agent.host).await.unwrap();
     let dir = TempDir::new().unwrap();
@@ -155,7 +168,9 @@ async fn a_refused_sign_in_never_replaces_the_device_key() {
 
 #[tokio::test]
 async fn resetting_the_device_key_is_refused_while_signed_in_and_enrolls_anew_after() {
-    let s = signed_in().await;
+    let Some(s) = signed_in().await else {
+        return;
+    };
     let old_key = device_key_id(&s);
 
     let err = flows::reset_device_key(s.dir.path(), &s.store).unwrap_err();
@@ -166,6 +181,7 @@ async fn resetting_the_device_key_is_refused_while_signed_in_and_enrolls_anew_af
         .await
         .unwrap();
     flows::reset_device_key(s.dir.path(), &s.store).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     let again = flows::login(
         s.dir.path(),
         &s.agent.host,

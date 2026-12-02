@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/ZaidQamhieh/rfe/agent/internal/svc"
 	"io"
 	"os"
 	"path/filepath"
@@ -330,7 +331,7 @@ func TestAdminRevokeRemoveAndStatusCommands(t *testing.T) {
 	if err := os.MkdirAll(unitDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(unitDir, linuxUnitName), []byte("[Service]\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(unitDir, svc.LinuxUnitName), []byte("[Service]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(t.TempDir(), "bin")

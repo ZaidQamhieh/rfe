@@ -1,6 +1,13 @@
 import { normalizeDiscovered, parseDiscovered } from './discovery';
 
 describe('discovery hints', () => {
+  it('accepts only ports 1 to 65535', () => {
+    const at = (port: number) => parseDiscovered({ name: 'PC', address: '192.168.1.5', port });
+    expect(at(1)).not.toBeNull();
+    expect(at(65535)).not.toBeNull();
+    for (const port of [0, 65536, 8765.5, Number.NaN]) expect(at(port)).toBeNull();
+  });
+
   it('keeps valid IPv4 agents and de-duplicates by authority', () => {
     const a = { name: ' PC ', address: '192.168.1.5', port: 8765 };
     expect(normalizeDiscovered([a, a, { ...a, name: 'PC2' }])).toEqual([

@@ -7,10 +7,45 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
   A.GRID_CAP = 600; A.APP_NAME = 'RFE Desktop'; /* the grid draws at most this many tiles; the rest is said in words */
   /* Shared sizes: a dialog's width in px, the agent's default port, the most rows a list draws. */
   A.DIALOG_W = 600; A.DEFAULT_PORT = U.DEFAULT_PORT; A.ROW_CAP = 200;
-  /* Timings in ms, shared by the window's files: a debounce, the short refocus wait, the poll tick, the long wait and the time units. */
-  A.T = { search: 280, settle: 150, tick: 250, long: 10000, minute: 60000, hour: 36e5, day: 864e5, linger: 200, debounce: 120, scrollEnd: 140, poll: 2000, snack: 6000, stale: 30000, step: 30, stepGap: 16, spin: 1200, resume: 1200, blur: 160, autoCheck: 8000, inboxPoll: 6000, liveTick: 1000, liveDelay: 60, onboard: 250, focusSettle: 250 };
+  /* Timings in ms: a debounce, the short refocus wait, the poll tick, the long wait and the time units. */
+  A.T = { search: 280, settle: 150, tick: 250, long: 10000, minute: 60000, hour: 36e5, day: 864e5, linger: 200, debounce: 120, scrollEnd: 140, poll: 2000, snack: 6000, stale: 30000, step: 30, stepGap: 16, spin: 1200, resume: 1200, blur: 160, autoCheck: 8000, inboxPoll: 6000, devLoad: 20000, liveTick: 1000, liveDelay: 60, onboard: 250, focusSettle: 250 };
   /* true on a thumb=1 or selftest=1 page load */
   A.QUIET = /[?&](thumb|selftest)=1/.test(location.search);
+  /* Settings registry. A.settingsGroups lists the group names in the order they are shown. A.settingsGroup(name, fn) defines a
+     group: fn(k) returns its rows' HTML, k being { row, seg, sw } (the row and control builders). A.settingsRow(group, where, fn)
+     adds rows at the 'start' or 'end' of a group; a later 'start' row goes above the earlier ones. A.settingsActions holds the
+     button handlers, each (key) => true when it handled the key; the most recently added runs first. */
+  A.settingsGroups = ['Appearance', 'Language and accessibility', 'Transfers', 'Connection', 'Files', 'Security', 'Desktop', 'Backup', 'Troubleshooting', 'Help', 'About'];
+  const settingsDefs = {}, settingsRows = {};
+  A.settingsGroup = (name, fn) => { if (!A.settingsGroups.includes(name)) A.settingsGroups.push(name); settingsDefs[name] = fn; };
+  A.settingsRow = (group, where, fn) => {
+    if (where !== 'start' && where !== 'end') throw new TypeError('settingsRow(group, "start" | "end", fn)');
+    const r = settingsRows[group] || (settingsRows[group] = { start: [], end: [] });
+    if (where === 'start') r.start.unshift(fn); else r.end.push(fn);
+  };
+  A.settingsActions = [];
+  A.settingsAction = (a) => { for (let i = A.settingsActions.length - 1; i >= 0; i--) if (A.settingsActions[i](a)) return true; return false; };
+  /* The defined groups in display order, each as { name, html }: its rows (start rows, the group's own, end rows) and the closing tag. */
+  A.settingsRender = (k) => A.settingsGroups.filter((n) => settingsDefs[n]).map((n) => {
+    const r = settingsRows[n] || { start: [], end: [] };
+    return { name: n, html: r.start.concat([settingsDefs[n]], r.end).map((fn) => fn(k)).join('') + '</div>' };
+  });
+  /* Page, dialog and message hooks, each list run in the order its hooks were added. A.go runs every A.beforeGo hook, (view) => void, before it opens the
+     page, and every A.afterGo hook, (view, result) => void, after it. A.dialog runs every A.dialogHooks hook, (ctl, options) => void, on the dialog it
+     has just built. A.snack passes its text through every A.snackHooks hook, (text, options) => text, before showing it. A.afterPage(view) runs every
+     A.afterPageHooks hook, (view) => void, once a page is drawn. A.favItems() joins the item lists that every A.favItemsHooks hook, () => items, returns.
+     A.previewDialog runs every A.previewDialogHooks hook, (host, dir, node) => void, then shows the preview. A.runQuery(text) stops at the first
+     A.runQueryHooks hook, (text) => boolean, that returns true (it ran the search itself). */
+  A.beforeGo = [];
+  A.afterGo = [];
+  A.dialogHooks = [];
+  A.snackHooks = [];
+  A.afterPageHooks = [];
+  A.favItemsHooks = [];
+  A.previewDialogHooks = [];
+  A.runQueryHooks = [];
+  A.afterPage = (view) => { for (const hook of A.afterPageHooks) hook(view); };
+  A.favItems = () => [].concat(...A.favItemsHooks.map((hook) => hook()));
   /* "1 item", "3 items" */
   A.plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   /* Disk sizes given in GB (the core reports them that way): one formatter for every storage view. */
@@ -26,7 +61,7 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
   A.noop = E.noop;
   /* Clicks the first [role="tab"] under root whose text matches the RegExp; does nothing when root is missing or nothing matches. */
   A.clickByText = (root, text) => { if (!root) return; const b = Array.from(root.querySelectorAll('[role="tab"]')).find((x) => text.test(x.textContent)); if (b) b.click(); };
-  let unit = 0; A.u = () => unit || (unit = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16); A.uReset = () => { unit = 0; }; addEventListener('resize', A.uReset); /* the root size follows the window width (app.css), so the cached unit goes stale on every resize */
+  let unit = 0; A.u = () => unit || (unit = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16); A.uReset = () => { unit = 0; }; addEventListener('resize', A.uReset); /* the root size follows the window width, so the cached unit goes stale on every resize */
   /* The root size follows the window, so a resize changes every rem length at once; transitions would play that change as a lag. */
   A.rem = (n) => n * 16 * A.u(); /* n rem in px, at the current root size */
   let resizeIdle = 0;
@@ -53,6 +88,7 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
   let snackTimer = null;
   A.snack = (msg, o) => {
     o = o || {};
+    for (const hook of A.snackHooks) msg = hook(msg, o);
     /* An Undo that is still on offer stays: the new message stacks above it instead of replacing it. */
     const olds = $$('.snack', layer()); const keep = !o.action && olds.find((x) => x.querySelector('.sna')); olds.forEach((x) => { if (x !== keep) { clearTimeout(x._t); x.remove(); } });
     const el = document.createElement('div'); el.className = 'snack' + (o.error ? ' err' : '');
@@ -66,8 +102,8 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
     el.addEventListener('focusin', () => clearTimeout(el._t)); el.addEventListener('focusout', arm);
     let stack = layer().querySelector('.snacks'); if (!stack) { stack = document.createElement('div'); stack.className = 'snacks'; layer().appendChild(stack); } stack.appendChild(el); arm();
   };
-  /* A short fade-and-rise for content that has just been swapped in. */
-  A.dialog = (o) => {
+  /* Builds a dialog box from the options in o and shows it; returns its control (el, sc, close, btn ...). */
+  const dialogBase = (o) => {
     closeMenus();
     /* The tabs of "add a computer" are one dialog: the open backdrop stays and only the box in it is swapped, in one step, so no frame is ever drawn without it. */
     const reuse = A.dialogReuse && A.dialogReuse.sc.isConnected ? A.dialogReuse : null; A.dialogReuse = null;
@@ -108,6 +144,12 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
     else if (!o.noFocus) { const b = $('.df .btn.f', d) || $('.df .btn', d); if (b) b.focus(); } /* the safe main action, never a destructive one: a delete dialog starts on Cancel */
     return ctl;
   };
+  /* Opens a dialog, then lets every A.dialogHooks hook adjust it. */
+  A.dialog = (o) => {
+    const c = dialogBase(o);
+    for (const hook of A.dialogHooks) hook(c, o);
+    return c;
+  };
   function closeMenus() { $$('.menu', layer()).forEach((m) => m.remove()); }
   A.closeMenus = closeMenus;
   A.menu = (x, y, items, o) => {
@@ -136,9 +178,7 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
     if (o.noFocus !== true && mis.length) mis[0].focus();
     return m;
   };
-  document.addEventListener('mousedown', (e) => { if (!e.target.closest('.menu')) closeMenus(); }, true);
-
-  /* ---------- selection helpers ---------- */
+  document.addEventListener('mousedown', (e) => { if (!e.target.closest('.menu')) closeMenus(); }, true);  /* ---------- selection helpers ---------- */
   /* The list of an agent's allowed folders is not a folder: nothing can be created in it. */
   A.atVirtualRoot = (host, path) => { const sv = host === 'local' ? null : E.server(host); return !!sv && !!sv.virtualRoot && path === sv.virtualRoot; };
   /* what the server's settings say about changing files here, or '' */
@@ -299,7 +339,7 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
       else { this.sel.clear(); this.sel.add(it.n); this.anchor = i; }
       this.selChanged();
     }
-    selectAll() { const l = this.mode === 'grid' ? this.items.slice(0, A.GRID_CAP) : this.items; /* the grid draws at most A.GRID_CAP tiles: only what is shown is selected */ this.sel = new Set(l.map((x) => x.n)); this.selChanged(); }
+    selectAll() { const l = this.mode === 'grid' ? this.items.slice(0, A.GRID_CAP) : this.items; /* the grid draws at most a set number of tiles: only what is shown is selected */ this.sel = new Set(l.map((x) => x.n)); this.selChanged(); }
     startRename(n) { if (!n) return; this.renaming = n.n; if (this.mode !== 'list') { this.mode = 'list'; this.render(); } else this.renderRows(); } /* the grid draws no input, so renaming shows the list */
     startNew() { if (A.atVirtualRoot(this.host, this.path)) return; this.creating = true; this.mode = 'list'; this.q = ''; this.filter = 'all'; this.refreshItems(); this.render(); const rows = $('[data-rows]', this.el); if (rows) rows.scrollTop = 0; }
     async commitRename(inp) {
@@ -452,7 +492,8 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
     if (n.content) return '<div class="dprev"><pre>' + esc(n.content.split('\n').slice(0, 9).join('\n')) + '</pre></div>';
     return '<div class="dprev">' + fic(n) + '</div>';
   };
-  A.previewDialog = (host, dir, n) => {
+  /* Shows the preview of one file in a dialog; a script loaded later may swap in a richer viewer. */
+  A.previewShow = (host, dir, n) => {
     const k = U.kindOf(n); const h = hue(n.n); let body;
     if (!E.fs.canRead(n)) body = '<div class="pv nop">' + ic('lock') + '<b>Can’t read this file</b>It is owned by ' + esc(n.own) + ' with mode ' + U.permOctal(n.perm) + '.</div>';
     else if (k === 'image') body = '<div class="pv art" style="--a:hsl(' + h + ' 55% 48%);--b:hsl(' + ((h + 60) % 360) + ' 60% 38%)">' + ic('image') + '</div>';
@@ -464,6 +505,8 @@ rfeModule('ui', ['engine', 'icons', 'qr'], function () {
       actions: [{ label: 'Close' }].concat([{ label: host === 'local' ? 'Upload' : 'Download', kind: 'f', icon: host === 'local' ? 'upload' : 'download', cb: () => { A.transferNames(host, dir, [n.n]); } }])
     });
   };
+  /* Opens the preview of a file: every A.previewDialogHooks hook sees it first, then the viewer shows it and its dialog is returned. */
+  A.previewDialog = (host, dir, n) => { for (const hook of A.previewDialogHooks) hook(host, dir, n); return A.previewShow(host, dir, n); };
 
   /* ---------- transfers glue ---------- */
   A.copy = async (text, msg) => { try { await navigator.clipboard.writeText(text); A.snack(msg || 'Copied path'); } catch (e) { A.snack('Could not copy. Select the text and press Ctrl+C.', { error: true }); } };

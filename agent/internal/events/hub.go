@@ -22,6 +22,7 @@ const (
 	KindTransfers = "transfers" // a transfer session changed
 	KindFiles     = "files"     // files were created, changed, moved or deleted
 	KindSettings  = "settings"  // agent settings changed
+	KindApps      = "apps"      // an app started, exited or was stopped on the host
 )
 
 // MaxSubscribers caps concurrent streams; a further Subscribe returns nil.
@@ -32,7 +33,7 @@ const MaxSubscribers = 64
 const MaxPerOwner = 8
 
 // kinds lists the publishable kinds in delivery order.
-var kinds = []string{KindAudit, KindDevices, KindTransfers, KindFiles, KindSettings}
+var kinds = []string{KindAudit, KindDevices, KindTransfers, KindFiles, KindSettings, KindApps}
 
 // AdminOnly reports whether a kind is delivered to administrators only.
 func AdminOnly(kind string) bool { return kind == KindAudit || kind == KindDevices }

@@ -48,9 +48,8 @@ rfeModule('fx4', ['fx3'], function () {
       } }] });
   };
   A.resumeDialog = resumeDialog;
-  const ap0 = A.afterPage;
-  A.afterPage = function (v) {
-    if (ap0) ap0.apply(this, arguments);
+  /* Once a page is drawn: the journal card on Transfers, a Details button per phone on Devices, the audit tools on History. */
+  A.afterPageHooks.push((v) => {
     if (v === 'transfers') {
       const j = A.journal.mem || jread(); const stg = $('#stage'); const n = unfinished().length;
       const show = n || (j && j.tasks.length); const card = document.createElement('div'); card.className = 'fxc jcard'; card.innerHTML = '<div class="fxh"><span class="fxi">' + ic('database') + '</span><div><b>Transfer journal</b><small>' + plural(n, 'unfinished transfer', 'unfinished transfers') + '</small></div>' + (j && j.tasks.length ? '<button class="btn sm" style="margin-left:auto" data-fx="journal.clear">Clear journal</button>' : '') + '</div>';
@@ -60,7 +59,7 @@ rfeModule('fx4', ['fx3'], function () {
       $$('.dvrow').forEach((r) => { const b = r.querySelector('[data-fx^="dev.perm|"],[data-fx^="dev.menu|"]'); if (!b) return; const id = b.dataset.fx.split('|')[1]; const d = document.createElement('button'); d.className = 'btn sm tx'; d.dataset.fx = 'dev.details|' + id; d.textContent = 'Details'; b.parentNode.insertBefore(d, b.parentNode.firstChild); });
     }
     if (v === 'history') { if (st.histFilter === 'audit') auditTools(); A.syncAudit(); }
-  };
+  });
   H['journal.clear'] = () => { jwrite(null); A.journal.mem = null; A.journal.retained = []; X4.mine.clear(); A.snack('Journal cleared'); if (st.view === 'transfers') A.go('transfers'); };
 
   /* ================= the servers' security log, merged into History ================= */
@@ -246,22 +245,15 @@ rfeModule('fx4', ['fx3'], function () {
   })();
 
   /* ================= settings ================= */
-  const se1 = A.settingsExtra;
-  A.settingsExtra = (k) => {
-    let h = se1(k); const row = k.row, sw = k.sw;
-    const backup = '<div class="sg"><h3>Backup</h3>' + row('Back up settings', 'A password-encrypted file; it holds no password, token or key', '<button class="btn" data-sx="backup">' + ic('lock') + 'Back up…</button>') + row('Restore settings', '', '<button class="btn" data-sx="restore">' + ic('upload') + 'Restore…</button>') + '</div>';
-    h = h.replace('<div class="sg"><h3>Files</h3>', '<div class="sg"><h3>Files</h3>' + row('Ask where to save downloads', '', sw('askSave')));
-    h = h.replace('<div class="sg"><h3>About</h3>', backup + '<div class="sg"><h3>About</h3>');
-    return h;
-  };
-  const sa1 = A.settingsAction;
-  A.settingsAction = (a) => {
+  A.settingsGroup('Backup', ({ row }) => row('Back up settings', 'A password-encrypted file; it holds no password, token or key', '<button class="btn" data-sx="backup">' + ic('lock') + 'Back up…</button>') + row('Restore settings', '', '<button class="btn" data-sx="restore">' + ic('upload') + 'Restore…</button>'));
+  A.settingsRow('Files', 'start', ({ row, sw }) => row('Ask where to save downloads', '', sw('askSave')));
+  A.settingsActions.push((a) => {
     if (a === 'backup') { A.backupDialog(); return true; }
     if (a === 'restore') { A.restoreDialog(); return true; }
     if (a === 'dlfolder') { A.chooseDownloadFolder(); return true; }
     if (a === 'dlreset') { A.resetDownloadFolder(); return true; }
-    return sa1(a);
-  };
+    return false;
+  });
 
   /* ================= palette, boot ================= */
   A.paletteExtra.push((C) => {

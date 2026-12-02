@@ -20,9 +20,10 @@ const COUNTDOWN_TICK_MS = 1000;
 /**
  * The share sheet: pick how long the link works (1 hour, 1 day or 1 week), then the link shows in a field with Copy,
  * a live countdown and "Stop sharing". Give it `link` to open on an already minted link, or `path` to start at "Create link".
- * Choosing another length on a minted link makes a new link and stops the old one.
+ * Choosing another length on a minted link makes a new link and stops the old one. With a `disabledReason` (the computer
+ * is offline) it shows that and nothing can be made or stopped.
  */
-export function ShareLinkSheet({ visible, client, link: initial, path, fileName, computerName, onClose }: { visible: boolean; client: AgentClient; link?: ShareLink; path?: string; fileName: string; computerName?: string; onClose: () => void }) {
+export function ShareLinkSheet({ visible, client, link: initial, path, fileName, computerName, onClose, disabledReason }: { disabledReason?: string | null; visible: boolean; client: AgentClient; link?: ShareLink; path?: string; fileName: string; computerName?: string; onClose: () => void }) {
   const c = useScheme();
   const toast = useToast();
   const [link, setLink] = useState<ShareLink | undefined>(initial);
@@ -67,7 +68,7 @@ export function ShareLinkSheet({ visible, client, link: initial, path, fileName,
   const inFlight = useRef(false);
   async function mint(i: number) {
     const target = link?.path ?? path;
-    if (!target || busy || inFlight.current) return;
+    if (!target || busy || disabledReason || inFlight.current) return;
     inFlight.current = true;
     const previous = link;
     setChoice(i);
@@ -116,6 +117,7 @@ export function ShareLinkSheet({ visible, client, link: initial, path, fileName,
       <SheetHead title={t('shareLinkSheetTitle')} />
       <View style={{ paddingHorizontal: Spacing.md, gap: Spacing.sm }}>
         <Text style={LumenType.caption} muted>{lede}</Text>
+        {disabledReason ? <Text style={LumenType.caption} color={c.wait}>{disabledReason}</Text> : null}
         <Text style={[LumenType.sectionLabel, { marginTop: Spacing.sm }]} muted>{t('shareSheetWorksFor')}</Text>
         <Segmented options={SHARE_EXPIRY_PRESETS.map((p) => p.label)} selectedIndex={choice} onChange={(i) => (link ? void mint(i) : setChoice(i))} />
         {link ? (
@@ -130,11 +132,11 @@ export function ShareLinkSheet({ visible, client, link: initial, path, fileName,
             )}
             <Text style={LumenType.meta} color={expired ? c.stop : c.onSurfaceVariant}>{expired ? t('shareLinkExpired') : t('shareLinkExpiresIn', { time: formatRemaining(left) })}</Text>
             <Text style={LumenType.meta} muted>{t('shareSheetOnce')}</Text>
-            <Button label={t('shareSheetStop')} kind="text" destructive onPress={stop} disabled={busy} />
+            <Button label={t('shareSheetStop')} kind="text" destructive onPress={stop} disabled={busy || Boolean(disabledReason)} />
           </View>
         ) : (
           <View style={{ marginTop: Spacing.sm }}>
-            <Button label={t('shareSheetCreate')} onPress={() => void mint(choice)} busy={busy || loading} />
+            <Button label={t('shareSheetCreate')} onPress={() => void mint(choice)} busy={busy || loading} disabled={Boolean(disabledReason)} />
           </View>
         )}
       </View>

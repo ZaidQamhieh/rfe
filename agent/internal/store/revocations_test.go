@@ -127,3 +127,22 @@ func TestReadRevocationsTornAndMalformed(t *testing.T) {
 		t.Fatalf("missing log: %+v, %v; want empty", got, err)
 	}
 }
+
+// A revocation whose log line cannot be written is refused, and the device keeps its access.
+func TestRevocationRefusedWhenItsLogLineCannotBeWritten(t *testing.T) {
+	db := openTestDB(t)
+	if err := db.CreateDevice("dev-c", "C", "tok-c"); err != nil {
+		t.Fatal(err)
+	}
+	// A directory where the log file goes makes the append fail.
+	if err := os.Mkdir(logPath(db), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RevokeDevice("dev-c"); err == nil {
+		t.Fatal("RevokeDevice succeeded without its revocation log line")
+	}
+	var revoked int
+	if err := db.db.QueryRow(`SELECT revoked FROM devices WHERE id=?`, "dev-c").Scan(&revoked); err != nil || revoked != 0 {
+		t.Fatalf("dev-c revoked=%d after its log line failed (%v)", revoked, err)
+	}
+}

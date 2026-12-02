@@ -10,6 +10,7 @@ use std::io::Write;
 #[cfg(target_os = "linux")]
 fn errno_if_failed(ret: libc::c_int) -> libc::c_int {
     if ret < 0 {
+        // `last_os_error` always wraps an errno, so `raw_os_error` is `Some` here.
         std::io::Error::last_os_error().raw_os_error().unwrap()
     } else {
         0
@@ -50,6 +51,8 @@ fn main() {
         std::process::exit(selftest());
     }
     let sandboxed = !args.iter().any(|a| a == "--no-sandbox");
+    // Each render is memory-heavy (a decode of up to 40 megapixels), so the pool is capped at four; a platform that
+    // cannot report its parallelism gets two.
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(2)

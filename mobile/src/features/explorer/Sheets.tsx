@@ -10,18 +10,14 @@ import { Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { useSettings } from '../../state/settings';
 import { useCollections } from '../../state/collections';
-import type { ExplorerState } from './explorerStore';
-import { currentPath } from './explorerStore';
-import { folderLabel } from './paths';
-import { sortFieldLabel } from './ToolsRow';
+import { folderLabel, sortFieldLabel } from './paths';
 import type { EntryDensity, SortField, SortOrder } from '../../core/models/sort';
 
 const SORT_FIELDS: SortField[] = ['name', 'size', 'date', 'type'];
 
-export function ViewOptionsSheet({ visible, onClose, gridView, density, sort, showHidden, hiddenCount, onToggleShowHidden }: { visible: boolean; onClose: () => void; gridView: boolean; density: EntryDensity; sort: SortOrder; showHidden: boolean; hiddenCount: number; onToggleShowHidden: () => void }) {
+export function ViewOptionsSheet({ visible, onClose, gridView, density, foldersFirst, sort, showHidden, hiddenCount, onToggleShowHidden }: { visible: boolean; onClose: () => void; gridView: boolean; density: EntryDensity; foldersFirst: boolean; sort: SortOrder; showHidden: boolean; hiddenCount: number; onToggleShowHidden: () => void }) {
   const c = useScheme();
   const setApp = useSettings((s) => s.setApp);
-  const foldersFirst = useSettings((s) => s.state.app.foldersFirst);
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <SheetHead title={t('viewOptionsTitle')} />
@@ -72,13 +68,12 @@ function ToggleRow({ title, subtitle, value, onPress, divider }: { title: string
   return onPress ? <Pressable onPress={onPress} accessibilityLabel={title}>{row}</Pressable> : row;
 }
 
-export function FavoritesSheet({ visible, onClose, host, state, onOpen }: { visible: boolean; onClose: () => void; host: Host; state: ExplorerState; onOpen: (path: string) => void }) {
+export function FavoritesSheet({ visible, onClose, host, path, onOpen }: { visible: boolean; onClose: () => void; host: Host; path: string; onOpen: (path: string) => void }) {
   const c = useScheme();
   const roles = useRoles();
   const favs = useCollections((s) => s.favorites).filter((f) => f.hostId === host.id);
   const toggle = useCollections((s) => s.toggleFavorite);
   const remove = useCollections((s) => s.removeFavorite);
-  const path = currentPath(state);
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <SheetHead title={t('favoritesTitle')} subtitle={t('favoritesSubtitle')} />

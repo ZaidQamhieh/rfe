@@ -10,7 +10,8 @@ import { FontFamily, Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
 import { humanizeError } from '../../../core/humanizeError';
 import { PreviewError, PreviewLoading, PreviewTooLarge } from '../PreviewChrome';
-import { MAX_IN_MEMORY_PREVIEW_BYTES, PAGER_CHIP_CLEARANCE, usePreviewFile } from '../previewFile';
+import { PAGER_CHIP_CLEARANCE } from '../pagerChip';
+import { MAX_IN_MEMORY_PREVIEW_BYTES, usePreviewFile } from '../previewFile';
 import { NotTextError, decodeAsText } from '../textDecode';
 import { useFollowText } from '../useFollowText';
 
@@ -25,6 +26,8 @@ export function EmptyFileNotice() {
 }
 
 export const MONO = { fontFamily: FontFamily.mono, fontSize: 13, lineHeight: 18.2 } as const;
+/** Advance of one MONO glyph in dp, taking a monospace glyph as 0.6 em wide. */
+const MONO_CHAR_WIDTH = Math.round(MONO.fontSize * 0.6);
 
 type Loaded = { status: 'idle' } | { status: 'ready'; text: string } | { status: 'error'; error: unknown };
 
@@ -103,7 +106,7 @@ export function TextViewer({ host, entry, showLineNumbers, follow = false, onTex
       renderItem={({ item, index }) => (
         <View style={{ flexDirection: 'row' }}>
           {showLineNumbers && (
-            <Text style={[MONO, { color: c.outline, textAlign: 'right', width: gutter * 8 + 4, marginRight: Spacing.md }]} selectable={false}>
+            <Text style={[MONO, { color: c.outline, textAlign: 'right', width: gutter * MONO_CHAR_WIDTH + 4, marginRight: Spacing.md }]} selectable={false}>
               {index + 1}
             </Text>
           )}

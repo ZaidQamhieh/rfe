@@ -1,4 +1,4 @@
-import { hostFromJson, hostToJson, isValidInternetAddress, routeAddresses } from './host';
+import { hostFromJson, hostToJson, isValidInternetAddress, normalizeInternetAddress, routeAddresses } from './host';
 
 describe('isValidInternetAddress', () => {
   it.each(['files.example.com', 'files.example.com:8765', '203.0.113.7:443', '[2001:db8::1]:8765', '[::1]'])(
@@ -19,6 +19,19 @@ describe('isValidInternetAddress', () => {
     'a..com',
     'a.com?x=1',
   ])('rejects %j', (v) => expect(isValidInternetAddress(v)).toBe(false));
+});
+
+describe('normalizeInternetAddress', () => {
+  it.each([
+    ['https://a.com', 'a.com'],
+    ['HTTPS://a.com:8765/', 'a.com:8765'],
+    ['a.com//', 'a.com'],
+    ['https://[2001:db8::1]:8765/', '[2001:db8::1]:8765'],
+    ['a.com', 'a.com'],
+  ])('turns %j into %j', (typed, saved) => expect(normalizeInternetAddress(typed)).toBe(saved));
+  it.each(['http://a.com', 'https://a.com/path', 'https://https://a.com', 'https://', 'ftp://a.com'])('leaves %j invalid', (typed) =>
+    expect(isValidInternetAddress(normalizeInternetAddress(typed))).toBe(false),
+  );
 });
 
 describe('routeAddresses', () => {

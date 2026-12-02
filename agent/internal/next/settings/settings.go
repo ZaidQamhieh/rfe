@@ -1,17 +1,14 @@
-// Package settings holds the agent's owner-controlled configuration: the
-// folders the agent may expose (roots), read-only mode, the display name,
-// share-link switch, photo-backup destination and the upload/download
-// bandwidth limits. Values live in the v3 database's settings table under the
-// same keys the old agent used (and the legacy import copies), so an imported
-// database keeps its policy. Update validates every field before it writes
-// anything, writes all changed fields in one transaction, and then tells the
-// subscribers what changed.
+// Package settings holds the agent's owner-controlled configuration: exposed folders, read-only mode, display name,
+// share-link switch, photo-backup folder and bandwidth limits, stored in the settings table.
+// Updates validate every field, write the changed ones in one transaction, then notify subscribers.
 package settings
 
 import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,8 +18,7 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/store"
 )
 
-// Keys of the settings table. They are the old agent's config keys, written
-// by the legacy import, so they must not change.
+// Keys of the settings table.
 const (
 	KeyReadOnly        = "readOnly"
 	KeyRoots           = "roots"
@@ -31,14 +27,23 @@ const (
 	KeyPhotoBackupRoot = "photoBackupRoot"
 	KeyMaxUploadBPS    = "maxUploadBytesPerSec"
 	KeyMaxDownloadBPS  = "maxDownloadBytesPerSec"
+	// KeyAppsRestricted and KeyAppsAllowed hold the app allowlist: when
+	// restricted, remote devices may only see, run and stop the listed apps.
+	KeyAppsRestricted = "appsRestricted"
+	KeyAppsAllowed    = "appsAllowed"
+	// KeyAddCentral and KeyHostCentral are the owner's account options; both are off when their row is missing.
+	KeyAddCentral  = "addCentral"
+	KeyHostCentral = "hostCentral"
 )
+
+// appsSeparator joins the allowed app ids in their stored row.
+const appsSeparator = ","
 
 // Defaults and limits.
 const (
-	// DefaultFilesFolderName is the folder under the user's home that a new
-	// agent exposes unless the owner picks other roots or unrestricted access.
+	// DefaultFilesFolderName is the folder under the home directory that is exposed by default.
 	DefaultFilesFolderName = "RFE Files"
-	// DefaultAgentName is used when the caller supplies no display name.
+	// DefaultAgentName is the display name used when none is given.
 	DefaultAgentName = "RFE agent"
 	// DefaultReadOnly and DefaultAllowSharing are the seeds for a new database.
 	DefaultReadOnly     = false
@@ -48,19 +53,17 @@ const (
 	MaxRoots          = 256
 	MaxPathBytes      = 4096
 
-	// rootSeparator joins the roots into the one settings value. A path cannot
-	// contain a newline (Update rejects control characters), so it is safe.
+	// rootSeparator joins the roots into one settings value.
 	rootSeparator = "\n"
 	trueValue     = "true"
 	falseValue    = "false"
 )
 
-// ErrInvalid is matched (errors.Is) by every validation failure of Update.
+// ErrInvalid is matched by every validation failure.
 var ErrInvalid = errors.New("invalid setting")
 
-// ErrNoDefaultRoot is returned by Open for a new database when the owner chose
-// no roots explicitly and no home directory is known: the agent must not fall
-// back to unrestricted access on its own.
+// ErrNoDefaultRoot is returned when a new database has no roots and no home directory is known;
+// access is never unrestricted by default.
 var ErrNoDefaultRoot = errors.New("settings: no home directory for the default folder and no roots chosen")
 
 // InvalidError names the field and the reason a value was refused.
@@ -70,7 +73,7 @@ func (e *InvalidError) Error() string {
 	return fmt.Sprintf("invalid setting %s: %s", e.Field, e.Reason)
 }
 
-// Is makes errors.Is(err, ErrInvalid) true for an InvalidError.
+// Is reports whether the target is ErrInvalid.
 func (e *InvalidError) Is(target error) bool { return target == ErrInvalid }
 
 // invalid builds an InvalidError.
@@ -78,8 +81,7 @@ func invalid(field, format string, args ...any) error {
 	return &InvalidError{Field: field, Reason: fmt.Sprintf(format, args...)}
 }
 
-// Store is the database the settings live in; *store.DB is the production
-// implementation.
+// Store is the database the settings live in.
 type Store interface {
 	Settings() (map[string]string, error)
 	SeedSettings(kv map[string]string) error
@@ -89,15 +91,24 @@ type Store interface {
 // Settings is the full typed configuration.
 type Settings struct {
 	ReadOnly bool
-	// Roots are the absolute folders the agent may expose. Empty means
-	// unrestricted access, which only an explicit choice produces.
+	// Roots are the absolute folders the agent may expose; empty means unrestricted access.
 	Roots                  []string
 	AgentName              string
 	AllowSharing           bool
 	PhotoBackupRoot        string // empty = not configured
 	MaxUploadBytesPerSec   int64  // 0 = unlimited
 	MaxDownloadBytesPerSec int64  // 0 = unlimited
+	// AppsRestricted turns the app allowlist on, and AllowedApps are the app ids a remote device may then use.
+	// Restricted with none allowed means no app at all.
+	AppsRestricted bool
+	AllowedApps    []string
+	// AddCentral and HostCentral are the owner's account options; while both are off, login, registration and account key requests are refused.
+	AddCentral  bool
+	HostCentral bool
 }
+
+// AccountsOn reports whether either account option is on.
+func (s Settings) AccountsOn() bool { return s.AddCentral || s.HostCentral }
 
 // Unrestricted reports whether no folder limit is configured.
 func (s Settings) Unrestricted() bool { return len(s.Roots) == 0 }
@@ -112,9 +123,13 @@ type Update struct {
 	PhotoBackupRoot        *string
 	MaxUploadBytesPerSec   *int64
 	MaxDownloadBytesPerSec *int64
+	AppsRestricted         *bool
+	AllowedApps            *[]string
+	AddCentral             *bool
+	HostCentral            *bool
 }
 
-// Change is what a subscriber receives after a successful Update.
+// Change lists the fields that changed, as delivered to subscribers.
 type Change struct{ Old, New Settings }
 
 // Options seeds the settings of a database that has none yet. Rows already
@@ -134,7 +149,8 @@ type Options struct {
 
 // Service is the live settings, safe for concurrent use.
 type Service struct {
-	st Store
+	st   Store
+	opts Options
 
 	updMu sync.Mutex // serialises Update including its notifications
 	mu    sync.RWMutex
@@ -145,9 +161,7 @@ type Service struct {
 	subs   map[int]func(Change)
 }
 
-// Initialised reports whether the database already holds the agent's settings
-// (the roots row exists). The admin CLI checks it before Open so a database the
-// daemon never started is not seeded behind its back.
+// Initialised reports whether the database already holds the settings (the roots row exists).
 func Initialised(st Store) (bool, error) {
 	kv, err := st.Settings()
 	if err != nil {
@@ -157,16 +171,19 @@ func Initialised(st Store) (bool, error) {
 	return ok, nil
 }
 
-// Open loads the stored settings, first writing a seed for every key that has
-// no row. An existing roots row, even an empty one (unrestricted), is kept as
-// it is. A stored value that cannot be read as its type is an error naming the
-// key, never silently replaced by a default.
+// Open loads the stored settings, seeding any missing key first. An existing roots row, even an empty one, is kept.
+// A stored value that cannot be parsed is an error naming its key, never replaced by a default.
 func Open(st Store, opts Options) (*Service, error) {
 	kv, err := st.Settings()
 	if err != nil {
 		return nil, fmt.Errorf("settings: read: %w", err)
 	}
 	seed := map[string]string{}
+	// A new database (no roots row) starts with the app allowlist on and nothing allowed; an existing one starts with it off.
+	_, rootsSeeded := kv[KeyRoots]
+	if _, ok := kv[KeyAppsRestricted]; !ok && !rootsSeeded {
+		seed[KeyAppsRestricted] = formatBool(true)
+	}
 	if _, ok := kv[KeyReadOnly]; !ok {
 		seed[KeyReadOnly] = formatBool(opts.ReadOnly)
 	}
@@ -196,7 +213,7 @@ func Open(st Store, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{st: st, cur: cur, subs: map[int]func(Change){}}, nil
+	return &Service{st: st, opts: opts, cur: cur, subs: map[int]func(Change){}}, nil
 }
 
 // seedName returns the display name for a new database.
@@ -223,9 +240,8 @@ func seedRoots(opts Options) ([]string, error) {
 	return []string{filepath.Join(home, DefaultFilesFolderName)}, nil
 }
 
-// parse turns the stored rows into Settings. An empty value for the switches
-// and the name counts as unset (the old agent re-seeded those); an empty roots
-// row is a deliberate unrestricted setting.
+// parse turns the stored rows into Settings. Empty switch and name values count as unset;
+// an empty roots row means unrestricted access.
 func parse(kv map[string]string, opts Options) (Settings, error) {
 	var s Settings
 	var err error
@@ -246,7 +262,34 @@ func parse(kv map[string]string, opts Options) (Settings, error) {
 	if s.MaxDownloadBytesPerSec, err = parseBandwidth(kv, KeyMaxDownloadBPS); err != nil {
 		return s, err
 	}
+	if s.AppsRestricted, err = parseBool(kv, KeyAppsRestricted, false); err != nil {
+		return s, err
+	}
+	s.AllowedApps = cleanAppIDs(strings.Split(kv[KeyAppsAllowed], appsSeparator))
+	if s.AddCentral, err = parseBool(kv, KeyAddCentral, false); err != nil {
+		return s, err
+	}
+	if s.HostCentral, err = parseBool(kv, KeyHostCentral, false); err != nil {
+		return s, err
+	}
 	return s, nil
+}
+
+// cleanAppIDs trims, drops empties and duplicates and sorts, so equal sets
+// compare equal.
+func cleanAppIDs(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, id := range in {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // parseBool reads a stored "true"/"false"; a missing or empty row gives def.
@@ -277,10 +320,8 @@ func parseBandwidth(kv map[string]string, key string) (int64, error) {
 	return n, nil
 }
 
-// cleanRootsLoose normalises roots already chosen or stored: blanks are
-// dropped, paths cleaned, relative ones resolved against the working
-// directory (what the old agent did, so a stored policy keeps its meaning),
-// duplicates removed. Update uses the strict check instead.
+// cleanRootsLoose normalises stored roots: blanks and duplicates are dropped, paths are cleaned,
+// and relative ones are resolved against the working directory.
 func cleanRootsLoose(in []string) []string {
 	seen := make(map[string]struct{}, len(in))
 	out := make([]string, 0, len(in))
@@ -302,19 +343,43 @@ func cleanRootsLoose(in []string) []string {
 	return out
 }
 
+// Refresh re-reads the stored rows, adopts them and notifies subscribers if they differ, and reports whether anything changed.
+func (s *Service) Refresh() (changed bool, err error) {
+	s.updMu.Lock()
+	defer s.updMu.Unlock()
+	kv, err := s.st.Settings()
+	if err != nil {
+		return false, fmt.Errorf("settings: read: %w", err)
+	}
+	next, err := parse(kv, s.opts)
+	if err != nil {
+		return false, err
+	}
+	old := s.Get()
+	if reflect.DeepEqual(old, next) {
+		return false, nil
+	}
+	s.mu.Lock()
+	s.cur = next
+	s.mu.Unlock()
+	s.notify(Change{Old: old, New: s.Get()})
+	return true, nil
+}
+
 // Get returns a copy of the current settings.
 func (s *Service) Get() Settings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	c := s.cur
 	c.Roots = append([]string{}, s.cur.Roots...)
+	if len(s.cur.AllowedApps) > 0 {
+		c.AllowedApps = append([]string{}, s.cur.AllowedApps...)
+	}
 	return c
 }
 
-// Subscribe registers fn to be called, in order, after each Update that
-// changed something. fn runs on the updating goroutine with no settings lock
-// held, so it may call Get but must not call Update. The returned function
-// removes the subscription.
+// Subscribe registers fn to be called, in order, after each change.
+// fn runs without the settings lock held, so it may call Get but must not change settings. The returned function removes the subscription.
 func (s *Service) Subscribe(fn func(Change)) (cancel func()) {
 	s.subMu.Lock()
 	defer s.subMu.Unlock()
@@ -328,10 +393,8 @@ func (s *Service) Subscribe(fn func(Change)) (cancel func()) {
 	}
 }
 
-// Update validates every given field, then writes the changed ones in a
-// single transaction, applies them and notifies subscribers; it returns the
-// new settings. If any field is invalid, or the write fails, nothing is
-// changed. A request that changes nothing writes and notifies nothing.
+// Update validates every given field, writes the changed ones in one transaction, applies them and notifies subscribers,
+// returning the new settings. If anything is invalid or the write fails, nothing changes; an unchanged request writes nothing.
 func (s *Service) Update(u Update) (Settings, error) {
 	s.updMu.Lock()
 	defer s.updMu.Unlock()
@@ -365,6 +428,25 @@ func (s *Service) Update(u Update) (Settings, error) {
 		if !sameList(roots, old.Roots) {
 			next.Roots = roots
 			rows[KeyRoots] = strings.Join(roots, rootSeparator)
+		}
+	}
+	if u.AppsRestricted != nil && *u.AppsRestricted != old.AppsRestricted {
+		next.AppsRestricted = *u.AppsRestricted
+		rows[KeyAppsRestricted] = formatBool(next.AppsRestricted)
+	}
+	if u.AddCentral != nil && *u.AddCentral != old.AddCentral {
+		next.AddCentral = *u.AddCentral
+		rows[KeyAddCentral] = formatBool(next.AddCentral)
+	}
+	if u.HostCentral != nil && *u.HostCentral != old.HostCentral {
+		next.HostCentral = *u.HostCentral
+		rows[KeyHostCentral] = formatBool(next.HostCentral)
+	}
+	if u.AllowedApps != nil {
+		ids := cleanAppIDs(*u.AllowedApps)
+		if !sameList(ids, old.AllowedApps) {
+			next.AllowedApps = ids
+			rows[KeyAppsAllowed] = strings.Join(ids, appsSeparator)
 		}
 	}
 	if u.PhotoBackupRoot != nil {
@@ -466,8 +548,7 @@ func validateName(in string) (string, error) {
 	return name, nil
 }
 
-// validateAbsPath checks one folder path for field and returns it cleaned. It
-// must be absolute: a relative path could never match a request path.
+// validateAbsPath checks that one folder path for field is absolute and returns it cleaned.
 func validateAbsPath(field, in string) (string, error) {
 	p := strings.TrimSpace(in)
 	switch {
@@ -483,8 +564,7 @@ func validateAbsPath(field, in string) (string, error) {
 	return filepath.Clean(p), nil
 }
 
-// validateRoots checks the roots list and returns it cleaned and without
-// duplicates. An empty list is accepted: it is the explicit unrestricted choice.
+// validateRoots checks the roots list and returns it cleaned and without duplicates; an empty list is accepted.
 func validateRoots(in []string) ([]string, error) {
 	if len(in) > MaxRoots {
 		return nil, invalid(KeyRoots, "more than %d folders", MaxRoots)
@@ -513,5 +593,5 @@ func validatePhotoRoot(in string) (string, error) {
 	return validateAbsPath(KeyPhotoBackupRoot, in)
 }
 
-// The v3 database is the settings store in production.
+// The production database implements Store.
 var _ Store = (*store.DB)(nil)

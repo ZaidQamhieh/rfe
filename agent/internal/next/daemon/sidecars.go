@@ -35,9 +35,6 @@ var (
 	sidecarAllWords = []string{"all", "1", "true"}
 )
 
-// locateSidecar is sidecar.Locate; see there.
-func locateSidecar(short string) (sidecar.Located, bool, error) { return sidecar.Locate(short) }
-
 // containsWord reports whether any comma-separated item of raw is in words.
 func containsWord(raw string, words ...string) bool {
 	for _, v := range strings.Split(raw, ",") {
@@ -51,16 +48,21 @@ func containsWord(raw string, words ...string) bool {
 	return false
 }
 
+// SidecarsSwitchedOff reports whether raw, the value of RFE_SIDECARS, switches every sidecar off.
+func SidecarsSwitchedOff(raw string) bool {
+	return containsWord(strings.ToLower(strings.TrimSpace(raw)), sidecarOffWords...)
+}
+
 // sidecarEnabled decides whether to use the sidecar "short". RFE_SIDECARS lists
 // short names (or "all") to turn on and "off" to turn everything off. Left unset,
 // a sidecar is used only when a release package installed it, verified.
 func sidecarEnabled(short string) bool {
 	raw := strings.ToLower(strings.TrimSpace(os.Getenv(envSidecars)))
 	if raw == "" {
-		loc, ok, _ := locateSidecar(short)
+		loc, ok, _ := sidecar.Locate(short)
 		return ok && loc.Verified
 	}
-	if containsWord(raw, sidecarOffWords...) {
+	if SidecarsSwitchedOff(raw) {
 		return false
 	}
 	return containsWord(raw, append([]string{short}, sidecarAllWords...)...)

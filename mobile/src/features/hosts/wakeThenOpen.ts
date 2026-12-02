@@ -11,9 +11,10 @@ export type WakeDeps = {
   now: () => number;
   timeoutMs: number;
   intervalMs: number;
-  isCancelled?: () => boolean;
+  /** Checked after each poll; true stops waiting. */
+  isCancelled: () => boolean;
   /** Called once, right after the packet went out (the caller can say "waking…"). */
-  onWaking?: () => void;
+  onWaking: () => void;
 };
 
 /**
@@ -24,11 +25,11 @@ export async function wakeThenOpen(d: WakeDeps): Promise<WakeResult> {
   if (await d.isUp()) return 'up';
   if (!d.mac) return 'cannot-wake';
   if (!(await d.wake(d.mac))) return 'send-failed';
-  d.onWaking?.();
+  d.onWaking();
   const deadline = d.now() + d.timeoutMs;
   while (d.now() < deadline) {
     await d.sleep(d.intervalMs);
-    if (d.isCancelled?.()) return 'cancelled';
+    if (d.isCancelled()) return 'cancelled';
     if (await d.isUp()) return 'up';
   }
   return 'timeout';

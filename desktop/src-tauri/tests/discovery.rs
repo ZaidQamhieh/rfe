@@ -95,6 +95,9 @@ fn same_port(f: &Found, port: u16) -> bool {
 #[tokio::test]
 async fn a_real_agent_is_found_and_still_needs_its_fingerprint_compared() {
     let agent = Agent::start(free_port());
+    if agent.skip_without_local_socket() {
+        return;
+    }
     let port: u16 = agent.host.rsplit(':').next().unwrap().parse().unwrap();
     if !multicast_works(free_port()).await {
         return skip_or_fail("this machine does not deliver mDNS to itself");

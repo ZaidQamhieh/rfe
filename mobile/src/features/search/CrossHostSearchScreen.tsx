@@ -12,7 +12,7 @@ import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
 import { clientForHost } from '../../services';
 import { useActiveHost } from '../../state/activeHost';
-import { revealInExplorer } from '../explorer/reveal';
+import { openSearchResult } from '../explorer/reveal';
 import { createCrossHostSearch, groupByHost, MIN_CROSS_QUERY } from './crossHostSearch';
 import { NoResults, ResultRow, ResultSkeleton, ScopeChips, SearchBarRow, SectionHeading, type ScopeChipSpec } from './SearchParts';
 import { Spacing } from '../../design/tokens';
@@ -40,9 +40,9 @@ export function CrossHostSearchScreen({ hosts }: { hosts: Host[] }) {
   const short = query.length < MIN_CROSS_QUERY;
   const current = active ? hosts.find((h) => h.id === active.host.id) : undefined;
 
-  const chips: ScopeChipSpec[] = [
-    ...(current ? [{ key: 'this', label: t('searchScopeThisComputer'), onPress: () => router.replace({ pathname: '/host/[id]/search', params: { id: current.id, path: '' } }) }] : []),
-    { key: 'all', label: t('searchScopeAllComputers'), selected: true, onPress: () => undefined },
+  const chips: ScopeChipSpec<'this'>[] = [
+    ...(current ? [{ key: 'this', label: t('searchScopeThisComputer'), action: 'this' as const }] : []),
+    { key: 'all', label: t('searchScopeAllComputers'), selected: true },
   ];
 
   let body: React.ReactNode;
@@ -67,7 +67,7 @@ export function CrossHostSearchScreen({ hosts }: { hosts: Host[] }) {
           <View key={g.host.id}>
             <SectionHeading text={g.host.label} />
             {g.entries.map((entry) => (
-              <ResultRow key={entry.path} entry={entry} query={query} highlight onPress={() => revealInExplorer(router, g.host, entry.path)} label={t('searchResultOnHost', { name: entry.name, host: g.host.label })} />
+              <ResultRow key={entry.path} entry={entry} query={query} highlight onPress={() => openSearchResult(router, g.host, entry)} label={t('searchResultOnHost', { name: entry.name, host: g.host.label })} />
             ))}
           </View>
         ))}
@@ -86,7 +86,7 @@ export function CrossHostSearchScreen({ hosts }: { hosts: Host[] }) {
   return (
     <View style={{ flex: 1, backgroundColor: c.surface, paddingTop: insets.top }}>
       <SearchBarRow value={text} onChange={onChange} placeholder={t('crossHostSearchHint')} onClear={() => onChange('')} />
-      <ScopeChips chips={chips} />
+      <ScopeChips chips={chips} onAction={() => current && router.replace({ pathname: '/host/[id]/search', params: { id: current.id, path: '' } })} />
       <View style={{ flex: 1 }}>{body}</View>
     </View>
   );

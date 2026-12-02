@@ -3,12 +3,10 @@
    the Ctrl+\ shortcut they rely on (the Overview page is drawn by v5-transfers.js). */
 rfeModule('v5-shell', ['ui'], function () {
   'use strict';
-  const A = window.A; if (!A) return;
+  const A = window.A;
 
-  /* Helpers the v5 pages share. v5on: true while the v5 wrapper (class "d5" on #app) is on the window.
-     v5em: one of the mockup's colour pictures, n pixels wide, from the emoji folder beside the scripts. */
+  /* v5em: one of the mockup's colour pictures, n pixels wide, from the emoji folder beside the scripts. */
   const EMOJI = new URL('emoji/', (document.currentScript && document.currentScript.src) || location.href).href;
-  A.v5on = () => { const a = document.getElementById('app'); return !!a && a.classList.contains('d5'); };
   /* The closed "Technical details" fold of the v5 pages: rows are [label, value] (a third item `true` sets the value in the normal font); skipEmpty leaves out rows with no value; cls adds a class to the fold. */
   A.v5tech = (rows, extra, skipEmpty, cls) => '<details class="b-tech' + (cls ? ' ' + cls : '') + '"><summary>Technical details</summary><dl class="k-kv">' + (skipEmpty ? rows.filter((r) => r[1]) : rows).map((r) => '<dt>' + A.esc(r[0]) + '</dt><dd' + (r[2] ? '' : ' class="mono"') + '>' + A.esc(r[1]) + '</dd>').join('') + '</dl>' + (extra || '') + '</details>';
   A.v5em = (name, n) => '<img class="k-e" src="' + EMOJI + name + '.svg" width="' + n + '" height="' + n + '" alt="" draggable="false">';
@@ -36,5 +34,4 @@ rfeModule('v5-shell', ['ui'], function () {
     close();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-  A.railPeekClose = close;
 });

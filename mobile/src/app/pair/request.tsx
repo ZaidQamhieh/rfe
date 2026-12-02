@@ -10,16 +10,18 @@ import { GettingInBar, ProblemView, WaitingView } from '../../features/pairing/G
 import { pairProblem, waitMinutes, type PairProblem } from '../../features/pairing/gettingInLogic';
 import { groupFingerprint } from '../../features/pairing/identity';
 import { awaitPairing, requestPairing, type PairRequestHandle } from '../../features/pairing/pairingService';
-import { t } from '../../i18n';
+import { t, type StringKey } from '../../i18n';
 import { pairingDeps } from '../../services';
 import { Spacing } from '../../design/tokens';
 
 type Phase = { kind: 'connecting' } | { kind: 'waiting'; handle: PairRequestHandle } | { kind: 'failed'; problem: PairProblem; detail: string; fingerprint?: string };
 
-const PROBLEM_COPY: Record<PairProblem, { title: 'giDeclinedTitle' | 'giExpiredTitle' | 'giTooOldTitle' | 'giFailedTitle'; body: 'giDeclinedBody' | 'giExpiredBody' | 'giTooOldBody' | 'giFailedBody' }> = {
+const PROBLEM_COPY: Record<PairProblem, { title: StringKey; body: StringKey }> = {
   declined: { title: 'giDeclinedTitle', body: 'giDeclinedBody' },
   expired: { title: 'giExpiredTitle', body: 'giExpiredBody' },
+  closed: { title: 'giClosedTitle', body: 'giClosedBody' },
   tooOld: { title: 'giTooOldTitle', body: 'giTooOldBody' },
+  identity: { title: 'giIdentityChangedTitle', body: 'giIdentityChangedBody' },
   failed: { title: 'giFailedTitle', body: 'giFailedBody' },
 };
 

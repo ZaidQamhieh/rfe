@@ -1,38 +1,42 @@
-//! The host's app catalog: list the apps the agent's computer offers (`GET /apps`) and start one
-//! (`POST /apps/{id}/launch`).
-//!
-//! The window only ever names an app by the opaque catalog id the agent handed out. It sends no
-//! command, path, argument or environment, and this app starts no process: the agent looks the id
-//! up in its own catalog and hands the entry to the host's native launcher. The id is checked
-//! against the agent's pattern here, before it can enter a URL.
+//! The host's app catalog: lists the apps the agent's computer offers and starts one by its opaque catalog id.
+//! The id is checked against its pattern before it is used in a URL.
 
 use crate::agent_client::{AgentClient, AgentError, CODE_CAPABILITY_DENIED};
 use crate::applog;
 use crate::files::{drop_dead_token, session};
+use crate::local_transport::{agent_data_dir, require_this_pc, LocalClient};
 use crate::secrets::Offloaded;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tauri::Manager;
 
-/// One entry of the PC's catalog, as the window shows it. The agent sends no path or command.
+/// The apps other devices may see, run and stop, as set on this PC.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppsPolicy {
+    pub restricted: bool,
+    pub allowed: Vec<String>,
+}
+
+/// One entry of the PC's app catalog. It carries no path or command.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct HostApp {
     pub id: String,
     pub name: String,
-    /// The host can start this entry. When false the agent refuses a launch with 409.
+    /// Whether the host can start this entry; a launch is refused when false.
     pub launchable: bool,
     pub description: String,
     pub icon: String,
     pub category: String,
 }
 
-/// What `GET /apps` returned.
+/// The catalog reply: the entries and whether this computer may launch them.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct HostAppCatalog {
     pub platform: String,
-    /// This computer holds the LaunchApps grant (the agent re-checks it on every launch).
+    /// Whether this computer may launch apps.
     pub launch_allowed: bool,
     pub apps: Vec<HostApp>,
 }
@@ -43,7 +47,7 @@ struct Started {
     status: String,
 }
 
-/// `app_` followed by 64 lowercase hex digits: the only shape the agent hands out and accepts.
+/// The shape of a catalog id: `app_` followed by 64 lowercase hex digits.
 pub fn validate_app_id(id: &str) -> Result<(), AgentError> {
     let ok = id.len() == 68
         && id
@@ -57,8 +61,7 @@ pub fn validate_app_id(id: &str) -> Result<(), AgentError> {
 }
 
 impl AgentClient {
-    /// The host's catalog (`GET /apps`). Needs the ViewApps grant, which even an account sign-in
-    /// does not imply.
+    /// Fetches the host's app catalog. Needs the ViewApps grant.
     pub async fn host_apps(&self, token: &str) -> Result<HostAppCatalog, AgentError> {
         self.call_json(reqwest::Method::GET, "/apps", token).await
     }
@@ -81,8 +84,7 @@ impl AgentClient {
     }
 }
 
-/// Every error code the two app endpoints return, each with its own wording and what to do next.
-/// The guide has a row for each, with exactly this text (`tests/apps.rs` checks).
+/// The error codes of the app endpoints, each with its user-facing wording and next step.
 pub const APP_MESSAGES: &[(&str, &str)] = &[
     (
         "APP_VIEW_FORBIDDEN",
@@ -103,6 +105,10 @@ pub const APP_MESSAGES: &[(&str, &str)] = &[
     (
         "APP_NOT_LAUNCHABLE",
         "The PC has no way to start that app. It is listed but cannot be launched from here.",
+    ),
+    (
+        "APP_NOT_ALLOWED",
+        "The owner of this computer has not allowed that app to be used from other devices. Allow it under Allowed apps on the PC.",
     ),
     (
         "APP_LAUNCH_BUSY",
@@ -138,14 +144,11 @@ pub const APP_MESSAGES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Shown when the agent has no `/apps` route (an agent older than the app catalog answers with a
-/// bare 404 that has no JSON body).
+/// The message shown when the agent has no `/apps` route.
 pub const NO_CATALOG_MESSAGE: &str =
     "This agent has no app catalog. Update the agent on the PC, then try again.";
 
-/// The message for an error from either app endpoint. Codes other than the ones above (a lost
-/// login, a certificate problem, the agent being unreachable) keep the wording the rest of the
-/// app gives them.
+/// The user-facing message for an error from either app endpoint; other codes use the app's general wording.
 pub fn describe(e: &AgentError) -> String {
     if let AgentError::Server { status, code, .. } = e {
         if let Some((_, text)) = APP_MESSAGES.iter().find(|(c, _)| c == code) {
@@ -186,9 +189,45 @@ pub async fn launch(dir: &Path, store: &Offloaded, id: &str) -> Result<(), Agent
     r
 }
 
-// The commands the window calls. Neither takes a URL, a path or a command: `list_host_apps` takes
-// nothing and `launch_host_app` takes a catalog id, which is validated before it is used. Errors
-// come back as the sentence the window shows.
+/// Reads the allowlist.
+pub async fn policy(dir: &Path, store: &Offloaded) -> Result<AppsPolicy, AgentError> {
+    let (client, token) = session(dir, store).await?;
+    let r = client
+        .call_device_json(reqwest::Method::GET, "/apps/policy", &token, None)
+        .await;
+    if let Err(e) = &r {
+        drop_dead_token(dir, store, &token, e).await?;
+    }
+    serde_json::from_value(r?)
+        .map_err(|e| AgentError::Local(format!("unexpected app allowlist answer: {e}")))
+}
+
+/// Saves the allowlist on the agent whose data folder is `agent_dir`, over its local socket. Every id is checked before anything is sent.
+pub async fn set_policy(
+    agent_dir: &Path,
+    restricted: bool,
+    allowed: &[String],
+) -> Result<AppsPolicy, AgentError> {
+    for id in allowed {
+        validate_app_id(id)?;
+    }
+    let body = serde_json::json!({ "restricted": restricted, "allowed": allowed });
+    let r = LocalClient::for_data_dir(agent_dir)
+        .call_checked("PUT", "/apps/policy", Some(&body))
+        .await;
+    match &r {
+        Err(e) => applog::error(&format!("saving the app allowlist failed: {e}")),
+        Ok(_) => applog::info(&format!(
+            "app allowlist saved: restricted={restricted}, {} allowed",
+            allowed.len()
+        )),
+    }
+    serde_json::from_value(r?)
+        .map_err(|e| AgentError::Local(format!("unexpected app allowlist answer: {e}")))
+}
+
+// Each command takes no URL, path or command; a launch takes only a catalog id, which is validated before use.
+// Errors are returned as the sentence to show.
 fn app_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
@@ -200,6 +239,31 @@ pub async fn list_host_apps(
 ) -> Result<HostAppCatalog, String> {
     let dir = app_dir(&app)?;
     list(&dir, &Offloaded::os_keystore().scoped(host))
+        .await
+        .map_err(|e| describe(&e))
+}
+
+#[tauri::command]
+pub async fn get_apps_policy(
+    app: tauri::AppHandle,
+    host: Option<String>,
+) -> Result<AppsPolicy, String> {
+    let dir = app_dir(&app)?;
+    policy(&dir, &Offloaded::os_keystore().scoped(host))
+        .await
+        .map_err(|e| describe(&e))
+}
+
+/// Saves the allowlist on this PC's agent; for any other `host` it is refused with a message to change it on that computer.
+#[tauri::command]
+pub async fn set_apps_policy(
+    host: Option<String>,
+    restricted: bool,
+    allowed: Vec<String>,
+) -> Result<AppsPolicy, String> {
+    require_this_pc(host.as_deref())?;
+    let dir = agent_data_dir().map_err(|e| e.to_string())?;
+    set_policy(&dir, restricted, &allowed)
         .await
         .map_err(|e| describe(&e))
 }

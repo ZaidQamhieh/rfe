@@ -104,3 +104,15 @@ test("one computer failing keeps only its own last requests; the others refresh 
   await A.loadInbox();
   assert.deepEqual(ids(A), ["a2", "b1"], "host 1 refreshed, host 2 kept its last list");
 });
+
+test("a request whose time is up leaves the list by its own countdown, without a read", async () => {
+  const ctx = await open(); const { A } = ctx; const [h1] = hosts(A);
+  ctx.requests[h1] = [{ ...REQ, id: "soon", expiresInSeconds: 1 }, { ...REQ, id: "later", expiresInSeconds: 300 }, { ...REQ, id: "unknown", expiresInSeconds: undefined }];
+  await A.loadInbox();
+  assert.deepEqual(ids(A), ["later", "soon", "unknown"]);
+  assert.equal(A.pruneInbox(Date.now()), false, "nothing is up yet");
+  assert.equal(A.pruneInbox(Date.now() + 2000), true);
+  assert.deepEqual(ids(A), ["later", "unknown"]);
+  assert.equal(A.X.pending.id, "later", "the pending request follows the list");
+  assert.equal(A.pruneInbox(Date.now() + 2000), false, "and a second call has nothing more to drop");
+});

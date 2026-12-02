@@ -7,7 +7,9 @@ import { Disclosure, Text, useToast } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { t } from '../../i18n';
 import { NavRow, SettingsSection } from '../settings/parts';
-import { wakeHost } from './useWorkspaces';
+import { useHostOffline } from './useHostStatus';
+import { useWaking, wakeHost } from './useWorkspaces';
+import { HOST_ROUTES } from './computerMenuLogic';
 import { Spacing } from '../../design/tokens';
 
 /** The technical facts of a computer worth showing, each with its label; absent ones are left out. */
@@ -25,10 +27,13 @@ function technicalFacts(host: Host): { label: string; value: string }[] {
 /**
  * About this computer: where the less common things about one computer live (its settings, how the phone connects, the
  * identity check, wake-on-LAN, bookmarks). Addresses and fingerprints sit under a "Technical details" fold that starts closed.
+ * While the computer is offline, the rows that need it say what they can still show.
  */
 export function AboutComputerScreen({ host }: { host: Host }) {
   const router = useRouter();
   const toast = useToast();
+  const waking = useWaking(host.id);
+  const { offline } = useHostOffline(host);
   const hostRoute = (pathname: string) => router.push({ pathname, params: { id: host.id } } as never);
   const facts = technicalFacts(host);
   return (
@@ -38,10 +43,10 @@ export function AboutComputerScreen({ host }: { host: Host }) {
         {host.label}
       </Text>
       <SettingsSection title={t('aboutComputerMore')}>
-        <NavRow icon={SlidersHorizontal} title={t('aboutComputerSettings')} subtitle={t('aboutComputerSettingsHint')} onPress={() => hostRoute('/host/[id]/settings')} />
-        <NavRow icon={Plug} title={t('aboutComputerConnection')} subtitle={t('aboutComputerConnectionHint')} onPress={() => hostRoute('/host/[id]/connect')} />
-        <NavRow icon={ShieldCheck} title={t('aboutComputerTrust')} subtitle={t('aboutComputerTrustHint')} onPress={() => hostRoute('/host/[id]/trust')} />
-        {host.macAddress ? <NavRow icon={Zap} title={t('aboutComputerWake')} subtitle={t('aboutComputerWakeHint')} onPress={() => void wakeHost(host, toast)} /> : null}
+        <NavRow icon={SlidersHorizontal} title={t('aboutComputerSettings')} subtitle={t(offline ? 'aboutComputerSettingsOffline' : 'aboutComputerSettingsHint')} onPress={() => hostRoute(HOST_ROUTES.settings)} />
+        <NavRow icon={Plug} title={t('aboutComputerConnection')} subtitle={t('aboutComputerConnectionHint')} onPress={() => hostRoute(HOST_ROUTES.connect)} />
+        <NavRow icon={ShieldCheck} title={t('aboutComputerTrust')} subtitle={t(offline ? 'aboutComputerTrustOffline' : 'aboutComputerTrustHint')} onPress={() => hostRoute(HOST_ROUTES.trust)} />
+        {host.macAddress ? <NavRow icon={Zap} title={t('aboutComputerWake')} subtitle={t(waking ? 'aboutComputerWaking' : 'aboutComputerWakeHint')} onPress={() => void wakeHost(host, toast)} /> : null}
       </SettingsSection>
       <View style={{ marginTop: Spacing.md3 }}>
         <Disclosure label={t('aboutComputerTechnical')}>

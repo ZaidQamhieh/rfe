@@ -15,14 +15,11 @@ import (
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/store"
 )
 
-// PollNonceHeader is the request header that carries the poll nonce. During the
-// transition (protocol/compat.md C3) the nonce is also accepted as the `nonce`
-// query parameter; PollNonce picks between them.
+// PollNonceHeader is the request header that carries the poll nonce.
+// The `nonce` query parameter is also accepted during the transition.
 const PollNonceHeader = "X-RFE-Pair-Nonce"
 
-// PollNonce returns the nonce a poll request carries: the header when it is
-// set, otherwise the query parameter. Both forms are accepted until older
-// clients are gone.
+// PollNonce returns the nonce from the header when it is set, otherwise from the query parameter.
 func PollNonce(header, query string) string {
 	if header != "" {
 		return header
@@ -37,8 +34,8 @@ type Prompt struct {
 	SAS   string // short match code, "1234 5678"
 	IP    string
 	TTL   time.Duration
-	// Replaces names the already paired device that approving this would take
-	// over (new key, new token, access reset to browse-only); empty for a new phone.
+	// Replaces is the already paired device that approval takes over (new key, new token, browse-only access);
+	// empty for a new phone.
 	Replaces string
 }
 
@@ -50,11 +47,8 @@ const (
 	matchCodeLabel   = "rfe-pair-sas\n"
 )
 
-// SAS derives the short match code both sides show during a pair request, so
-// the owner can tell the phone reached this agent and not a relay: it is keyed
-// by the certificate fingerprint the phone actually saw, and the phone's nonce
-// was fixed (committed) before the request id existed. Same output as the old
-// agent's pairing.SAS.
+// SAS derives the short match code both sides show, keyed by the certificate fingerprint the phone saw
+// and the phone's committed nonce, so a relay cannot produce the same code.
 func SAS(fingerprintHex, clientNonceHex, requestID string) (string, error) {
 	fp, err := hex.DecodeString(fingerprintHex)
 	if err != nil || len(fp) != sha256.Size {
@@ -72,9 +66,7 @@ func SAS(fingerprintHex, clientNonceHex, requestID string) (string, error) {
 	return fmt.Sprintf("%04d %04d", n/matchCodeGroup, n%matchCodeGroup), nil
 }
 
-// normHex lowercases a hex string and reports whether it decodes to wantBytes
-// bytes. Hex is case-insensitive, so the lowercase form is the one stored and
-// compared; a commitment or nonce that differs only in case is the same value.
+// normHex lowercases a hex string, so case differences compare equal, and reports whether it decodes to wantBytes bytes.
 func normHex(s string, wantBytes int) (string, bool) {
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != wantBytes {
@@ -96,8 +88,7 @@ func pairRequestLimits() store.PairRequestLimits {
 	}
 }
 
-// RequestInput is a phone asking to be paired. NonceCommit is the hex SHA-256
-// of the 16-byte nonce the phone will reveal once it knows the request id.
+// RequestInput is a phone's pair request; its NonceCommit is the hex SHA-256 of the 16-byte nonce the phone reveals later.
 type RequestInput struct {
 	Label       string
 	DeviceID    string
@@ -114,11 +105,14 @@ type RequestCreated struct {
 	ExpiresInSeconds int64
 }
 
-// CreateRequest records a pair request after the device proof checked out. The
-// owner is not asked yet: the phone must first reveal its nonce.
+// CreateRequest records a pair request once the device proof is verified; the owner is asked only after the nonce is revealed.
 func (s *Service) CreateRequest(in RequestInput) (RequestCreated, error) {
 	if !s.requestLim.Allow(in.RemoteIP) {
 		return RequestCreated{}, ErrRateLimited
+	}
+	// A request is accepted only while pairing is open, so an unsolicited request cannot fill the queue.
+	if !s.pairingOpen(s.o.Now()) {
+		return RequestCreated{}, ErrPairingClosed
 	}
 	commit, ok := normHex(in.NonceCommit, sha256.Size)
 	if !ok {
@@ -132,6 +126,11 @@ func (s *Service) CreateRequest(in RequestInput) (RequestCreated, error) {
 		return RequestCreated{}, err
 	}
 	now := s.o.Now()
+	s.qmu.Lock()
+	defer s.qmu.Unlock()
+	if err := s.admitRequest(sourceKey(in.RemoteIP), now); err != nil {
+		return RequestCreated{}, err
+	}
 	err = s.o.Store.CreatePairRequest(store.PairRequest{
 		ID: id, Label: sanitizeLabel(in.Label), ClientID: in.DeviceID, PublicKey: in.PublicKey,
 		NonceCommit: commit, RemoteIP: in.RemoteIP, Created: now.Unix(), Expires: now.Add(PairRequestTTL).Unix(),
@@ -145,9 +144,8 @@ func (s *Service) CreateRequest(in RequestInput) (RequestCreated, error) {
 	return RequestCreated{RequestID: id, ExpiresInSeconds: int64(PairRequestTTL / time.Second)}, nil
 }
 
-// replaces names the device an approval for clientID with publicKey would take
-// over (a different pinned key, or a revoked row), or "" when it is a new phone
-// or one re-pairing with its own key.
+// replaces returns the device an approval for clientID with publicKey would take over (a different pinned key or a revoked row),
+// or "" when it is a new phone or re-pairs with its own key.
 func (s *Service) replaces(clientID, publicKey string) (string, error) {
 	d, err := s.o.Store.DeviceByClientID(clientID)
 	if err != nil || d == nil {
@@ -159,10 +157,8 @@ func (s *Service) replaces(clientID, publicKey string) (string, error) {
 	return "", nil
 }
 
-// Reveal takes the phone's nonce, checks it against the commitment sent first,
-// derives the match code and asks the owner (Options.OnPairRequest). An unknown
-// id, a wrong nonce and a request that is not waiting for its reveal all look
-// the same, so ids cannot be probed.
+// Reveal takes the phone's nonce, checks it against the commitment, derives the match code and asks the owner.
+// Unknown ids, wrong nonces and requests not awaiting a reveal all look the same, so ids cannot be probed.
 func (s *Service) Reveal(id, clientNonce, remote string) error {
 	if !s.revealLim.Allow(remote) {
 		return ErrRateLimited
@@ -217,10 +213,8 @@ type PollResult struct {
 	Pair   *PairResult
 }
 
-// Poll answers the phone's poll for a request. The nonce (see PollNonce) must
-// match the one revealed; otherwise, like for an unknown id, the answer is
-// NOT_FOUND. When the owner approved, the request is collected exactly once:
-// the token is minted and the device written in one transaction.
+// Poll answers a request's poll. The nonce must match the one revealed, or the answer is NOT_FOUND, as for an unknown id.
+// An approved request is collected exactly once: its token is minted and its device written in one transaction.
 func (s *Service) Poll(id, nonce, remote string) (PollResult, error) {
 	if !s.pollLim.Allow(sourceKey(remote)) {
 		return PollResult{}, ErrRateLimited
@@ -262,12 +256,12 @@ func (s *Service) collect(id, remote string) (PollResult, error) {
 	if saved.Replaced {
 		detail += replacedNote
 	}
-	s.audit(audit.ActionPair, pr.Label, saved.ID, detail)
+	s.auditAs(audit.ClassDevice, audit.ActionPair, pr.Label, saved.ID, detail)
 	res := s.result(saved.ID, token)
 	return PollResult{Status: StatusApproved, Pair: &res}, nil
 }
 
-// PendingRequest is one request waiting for the owner, as the admin list shows it.
+// PendingRequest is one request waiting for the owner's answer.
 type PendingRequest struct {
 	ID        string
 	Label     string
@@ -302,15 +296,28 @@ func (s *Service) ListPending(by Actor) ([]PendingRequest, error) {
 	return out, nil
 }
 
-// Decide approves or rejects a waiting request. Only an admin (a login session
-// or the PC) may; a request that is gone, expired or already answered is NOT_FOUND.
+// Decide approves or rejects a waiting request. Only an admin may, and a gone, expired or already answered request is NOT_FOUND.
+// A recorded answer writes one audit row naming the answerer, never the match code.
 func (s *Service) Decide(by Actor, id string, approve bool) error {
 	if !by.Admin {
 		return ErrForbidden
+	}
+	if approve {
+		if err := s.refuseDuplicateCode(id); err != nil {
+			return err
+		}
 	}
 	err := s.o.Store.DecidePairRequest(id, approve, s.unixNow())
 	if errors.Is(err, store.ErrPairRequestGone) {
 		return &Error{Code: ErrNotFound.Code, Status: ErrNotFound.Status, Message: "pairing request not found, expired or already answered"}
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if approve {
+		s.audit(audit.ActionPairRequestApproved, by.AuditName(), id, "approved by "+by.AuditName())
+	} else {
+		s.audit(audit.ActionPairRequestRejected, by.AuditName(), id, "rejected by "+by.AuditName())
+	}
+	return nil
 }

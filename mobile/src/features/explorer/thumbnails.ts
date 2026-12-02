@@ -1,18 +1,16 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
+import { retryWhileBusy } from '../../core/busyRetry';
+import { hashKey } from '../../core/hash';
+import { ignoreError } from '../../core/log';
 import { fetchCancelNative, fetchToFileNative } from '../../core/native';
-import { sleep } from '../../core/sleep';
+import type { AgentClient } from '../../core/api/agentClient';
 import { clientForHost, hostStore } from '../../services';
 import { FetchQueue, MAX_CONCURRENT, type FetchSignal, type Request } from './fetchQueue';
 
-const MAX_BUSY_RETRIES = 3;
 const THUMB_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 /** Eviction stops once the cache is at this share of THUMB_CACHE_MAX_BYTES. */
 const THUMB_CACHE_TARGET_RATIO = 0.8;
-/** Busy (429) retry delay: BUSY_RETRY_STEP_MS per attempt when Retry-After is absent, else Retry-After clamped to the min..max seconds. */
-const BUSY_RETRY_STEP_MS = 200;
-const BUSY_RETRY_AFTER_MIN_S = 1;
-const BUSY_RETRY_AFTER_MAX_S = 2;
 /** The agent answers 403 on /v1/thumb when this device has no download grant: previews are off for that computer. */
 const THUMB_DENIED_STATUS = 403;
 
@@ -35,22 +33,6 @@ function deny(hostId: string) {
 /** Cache key: host, path, size and a version (mtime, else size) so an edited image is never served stale. */
 export const thumbnailKey = (hostId: string, path: string, size: number, version: string | number) => `${hostId}@${path}@${size}@${version}`;
 
-/** FNV-1a over the key: short, stable, filesystem-safe file names. */
-export function hashKey(key: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < key.length; i++) {
-    const c = key.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0;
-  }
-  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
-}
-
-/** Retry delay for a THUMB_BUSY (429) answer: Retry-After clamped to 1..2 s, else 200 ms * attempt. */
-export function busyDelayMs(attempt: number, retryAfterSeconds: number | null): number {
-  return retryAfterSeconds == null ? BUSY_RETRY_STEP_MS * attempt : Math.min(Math.max(retryAfterSeconds, BUSY_RETRY_AFTER_MIN_S), BUSY_RETRY_AFTER_MAX_S) * 1000;
-}
 
 let dir: Directory | null = null;
 function cacheDir(): Directory {
@@ -80,11 +62,19 @@ async function evictIfNeeded() {
       resolved.forEach((uri, k) => uri === f.uri && resolved.delete(k));
       f.delete();
     }
-  } catch {
-    // best-effort housekeeping
+  } catch (e) {
+    ignoreError('thumbnail cache eviction')(e);
   } finally {
     evicting = false;
   }
+}
+
+/** Fetches one thumbnail into `dest`, retrying busy (429) answers; null when the request was cancelled first. */
+function fetchThumbnail(client: AgentClient, id: string, path: string, size: number, dest: string, signal: FetchSignal) {
+  return retryWhileBusy(signal, () => {
+    const spec = client.thumbnailSpec(path, size);
+    return fetchToFileNative(id, spec.url, spec.headers, spec.pin, dest);
+  });
 }
 
 async function load(hostId: string, path: string, size: number, key: string, signal: FetchSignal): Promise<string | null> {
@@ -97,26 +87,19 @@ async function load(hostId: string, path: string, size: number, key: string, sig
   const client = await clientForHost(host);
   const id = `${hashKey(key)}-${Date.now().toString(36)}`;
   signal.onAbort(() => void fetchCancelNative(id));
-  for (let attempt = 1; ; attempt++) {
-    if (signal.aborted) return null;
-    const spec = client.thumbnailSpec(path, size);
-    const r = await fetchToFileNative(id, spec.url, spec.headers, spec.pin, file.uri.replace('file://', ''));
-    if (r.status >= 200 && r.status < 300) {
-      void evictIfNeeded();
-      return file.uri;
-    }
-    if (r.status === 404) return null; // NOT_AVAILABLE: keep the type icon
-    if (r.status === 429 && attempt <= MAX_BUSY_RETRIES) {
-      await sleep(busyDelayMs(attempt, r.retryAfter));
-      continue;
-    }
-    throw new ThumbnailHttpError(r.status);
+  const r = await fetchThumbnail(client, id, path, size, file.uri.replace('file://', ''), signal);
+  if (!r) return null;
+  if (r.status >= 200 && r.status < 300) {
+    void evictIfNeeded();
+    return file.uri;
   }
+  if (r.status === 404) return null; // NOT_AVAILABLE: keep the type icon
+  throw new ThumbnailHttpError(r.status);
 }
 
 export const thumbnails = {
   /** Requests a thumbnail file URI (null = unavailable). Cancel when the view goes away. */
-  request(hostId: string, path: string, version: string | number, size: number): Request<string | null> {
+  request(hostId: string, path: string, size: number, version: string | number): Request<string | null> {
     const key = thumbnailKey(hostId, path, size, version);
     const known = resolved.get(key);
     if (known) return { promise: Promise.resolve(known), cancel: () => undefined };
@@ -133,7 +116,9 @@ export const thumbnails = {
             deny(hostId);
             return null;
           }
-          throw e;
+          // Any other failure keeps the type icon: it is logged here, and the request resolves to null.
+          ignoreError('thumbnail')(e);
+          return null;
         },
       ),
     };

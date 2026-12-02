@@ -1,5 +1,7 @@
 /** Height of the preview top bar below the status-bar inset: the bar's minimum height, shared by the bar and the chip below it. */
 export const PREVIEW_BAR_HEIGHT = 56;
+/** Bottom padding for scrolling viewers so the pager's "n of m" chip never hides the last line. */
+export const PAGER_CHIP_CLEARANCE = 56;
 /** Gap between the top bar and the "n of m" chip. */
 export const PAGER_CHIP_GAP = 8;
 /** The chip's own height: one 16 dp text line plus 4 dp padding above and below. */

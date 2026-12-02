@@ -1,15 +1,36 @@
 import type { Host } from '../../core/models/host';
-import { transfers } from '../../core/native';
+import { transfers, type TransferRecord } from '../../core/native';
 import { clientForHost, hostStore, keyValue } from '../../services';
 import { joinRemotePath } from '../explorer/paths';
+import { ignoreError } from '../../core/log';
 import { enqueueDownloads } from './enqueueDownloads';
-import { currentAddress } from './enqueueUploads';
+import { currentAddress, enqueueUploadTransfer } from './enqueueUploads';
 import { newTransferId } from './transferId';
 import { parseJobs, type RelayJob } from './relayPlan';
+import { fileNameOf } from './uploadPlan';
 
 const KEY = 'relay.jobs';
 
-export const loadRelayJobs = async (): Promise<RelayJob[]> => parseJobs(await keyValue.get(KEY));
+/** Reads the saved jobs; a saved list that does not parse is logged and read as empty, and the next save replaces it. */
+export async function loadRelayJobs(): Promise<RelayJob[]> {
+  const raw = await keyValue.get(KEY);
+  try {
+    return parseJobs(raw);
+  } catch (e) {
+    ignoreError('relay copy: saved job list is corrupt')(e);
+    return [];
+  }
+}
+
+/**
+ * Reads the saved jobs, then the transfer list: a job is saved only once its download is queued, so a list read after the
+ * jobs has that download. The list is read only when there are jobs; otherwise it is empty.
+ */
+export async function readRelayState(): Promise<{ jobs: RelayJob[]; records: TransferRecord[] }> {
+  const jobs = await loadRelayJobs();
+  if (jobs.length === 0) return { jobs, records: [] };
+  return { jobs, records: await transfers.list() };
+}
 const saveRelayJobs = (jobs: RelayJob[]) => (jobs.length ? keyValue.set(KEY, JSON.stringify(jobs)) : keyValue.remove(KEY));
 
 /** Waits for the change before it, whether that succeeded or failed; never rejects. */
@@ -35,7 +56,7 @@ export function updateRelayJobs(change: (jobs: RelayJob[]) => RelayJob[]): Promi
  */
 export async function startRelayCopy(source: Host, paths: string[], dest: Host, destDir: string): Promise<number> {
   const ids = await enqueueDownloads(source, paths);
-  const added = ids.map((downloadId, i): RelayJob => ({ downloadId, destHostId: dest.id, destDir, name: paths[i].split(/[/\\]/).pop() || 'file' }));
+  const added = ids.map((downloadId, i): RelayJob => ({ downloadId, destHostId: dest.id, destDir, name: fileNameOf(paths[i]) || 'file' }));
   await updateRelayJobs((jobs) => [...jobs, ...added]);
   return ids.length;
 }
@@ -56,6 +77,6 @@ export async function finishRelay(job: RelayJob, localPath: string): Promise<voi
     await transfers.remove(job.downloadId);
     return;
   }
-  await transfers.enqueueUpload(newTransferId('u'), dest.id, await currentAddress(dest), localPath, joinRemotePath(job.destDir, job.name), false, true);
+  await enqueueUploadTransfer({ id: newTransferId('u'), hostId: dest.id, address: await currentAddress(dest), localPath, remotePath: joinRemotePath(job.destDir, job.name), overwrite: false });
   await transfers.remove(job.downloadId);
 }

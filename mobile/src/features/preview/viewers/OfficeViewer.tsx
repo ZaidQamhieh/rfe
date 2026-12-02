@@ -11,7 +11,8 @@ import { FontFamily, Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
 import { PreviewError, PreviewLoading, PreviewTooLarge } from '../PreviewChrome';
 import { openXlsx, parseDocx, parsePptx, sheetColumns, type DocParagraph, type SlideText, type XlsxBook } from '../ooxml';
-import { MAX_OFFICE_PREVIEW_BYTES, PAGER_CHIP_CLEARANCE, usePreviewFile } from '../previewFile';
+import { PAGER_CHIP_CLEARANCE } from '../pagerChip';
+import { MAX_OFFICE_PREVIEW_BYTES, usePreviewFile } from '../previewFile';
 import { ZipError } from '../zip';
 import { EmptyFileNotice } from './TextViewer';
 
@@ -28,6 +29,11 @@ async function parseOffice(uri: string, kind: Parsed['kind']): Promise<Parsed> {
   if (kind === 'xlsx') return { kind, book: openXlsx(bytes) };
   if (kind === 'pptx') return { kind, slides: parsePptx(bytes) };
   return { kind, paragraphs: parseDocx(bytes) };
+}
+
+/** The message for a failed Office read: the zip error's own text, else the humanized error. */
+function officeErrorMessage(e: unknown): string {
+  return e instanceof ZipError ? e.message : humanizeError(e);
 }
 
 /** Read-only preview of a .xlsx (sheet tabs and a table), .pptx (text per slide) or .docx (paragraphs). */
@@ -49,7 +55,7 @@ export function OfficeViewer({ host, entry, kind }: { host: Host; entry: Entry; 
   if (state.status === 'tooLarge') return <PreviewTooLarge size={state.size} />;
   if (state.status === 'error') return <PreviewError message={t('couldNotLoadFile', { error: humanizeError(state.error) })} onRetry={retry} />;
   if (loaded.status === 'error') {
-    const message = loaded.error instanceof ZipError ? loaded.error.message : humanizeError(loaded.error);
+    const message = officeErrorMessage(loaded.error);
     return <PreviewError message={t('officeReadFailed', { error: message })} onRetry={retry} />;
   }
   if (loaded.status !== 'ready') return <PreviewLoading message={t('loadingOffice')} />;
@@ -88,7 +94,7 @@ function SheetView({ book }: { book: XlsxBook }) {
         ))}
       </ScrollView>
       {result.error || !sheet ? (
-        <PreviewError message={t('officeReadFailed', { error: result.error instanceof ZipError ? result.error.message : humanizeError(result.error) })} />
+        <PreviewError message={t('officeReadFailed', { error: officeErrorMessage(result.error) })} />
       ) : cols === 0 ? (
         <EmptyFileNotice />
       ) : (
@@ -143,6 +149,7 @@ function SlidesView({ slides }: { slides: SlideText[] }) {
   );
 }
 
+/** Point size per heading level for Office paragraphs (index = level). Sizes are kept per format, not shared. */
 const HEADING_SIZE = [0, 24, 21, 19, 17, 16, 16, 16, 16, 16];
 
 /** The document's paragraphs in order, headings larger. */

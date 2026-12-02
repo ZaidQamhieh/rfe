@@ -131,7 +131,7 @@ rfeModule('fx2', ['fpages'], function () {
       let b;
       if (mode === 'in') b = '<p class="fxp">Sign in to <b>' + esc(s.name) + '</b> with the account made on that computer (<span class="mono">rfe adduser</span>).</p>' + fld('siu', 'Username', typedUser != null ? typedUser : s.user || '', '') + fld('sip', 'Password', '', '', { type: 'password' }) + '<div class="fxsub">The password goes only to the computer you just checked.</div>';
       else if (mode === 'code') b = '<p class="fxp">Enter the 8-character pairing code from <b>Devices → Pair a phone</b> on ' + esc(s.name) + ', or from <span class="mono">rfe pair</span>.</p>' + fld('sic', 'Pairing code', o.code || '', 'ABCD 2345', { max: 9 });
-      else if (wait) b = '<div class="fxwait"><span class="spin">' + ic('spinner') + '</span><b>Waiting for approval…</b><small>On ' + esc(s.name) + ' open <b>Devices</b> and approve this computer. It must show this code:</small></div><div class="pcode" style="margin:.625rem 0"><span>' + esc(wait.matchCode) + '</span></div><div><button type="button" class="btn sm tx" data-pcopy="1">' + ic('copy') + 'Copy code</button></div>';
+      else if (wait) b = '<div class="fxwait"><span class="spin">' + ic('spinner') + '</span><b>Waiting for approval…</b><small>On ' + esc(s.name) + ' open <b>Devices</b> and approve this computer by typing this code:</small></div><div class="pcode" style="margin:.625rem 0"><span>' + esc(wait.matchCode) + '</span></div><div><button type="button" class="btn sm tx" data-pcopy="1">' + ic('copy') + 'Copy code</button></div>';
       else b = '<p class="fxp">No password needed: ' + esc(s.name) + ' shows a request, and someone at that computer approves it. A new device starts with browse access only.</p>';
       $('.db', c.el).innerHTML = (X2.adding[s.id] ? A.addSteps(3) : '') + tabs + b + err;
       const go = $('[data-id="go"]', c.el); if (go) { go.style.display = mode === 'ask' && wait ? 'none' : ''; go.lastChild && (go.lastChild.textContent = mode === 'ask' ? 'Ask for approval' : mode === 'code' ? 'Pair' : 'Sign in'); go.disabled = busy; }
@@ -170,7 +170,8 @@ rfeModule('fx2', ['fpages'], function () {
     return head + wrap('bad', 'shield', 'Certificate changed. Connection refused', '<b>' + esc(s.name) + '</b> presented a different certificate from the one you trusted. Someone may be intercepting the connection, or the computer was reinstalled. Transfers to it are paused.', B('reverify', 'Review the new key…', 'f', 'shield-check') + B('diagnose', 'Diagnose', 'tx', 'activity') + B('servers', 'Computers', 'tx', 'server'),
       '<div class="fpdiff"><div><small>Trusted before</small>' + fpBlock(s.oldFp) + '</div><div class="new"><small>Presented now</small>' + fpBlock(s.newFp) + '</div></div>');
   };
-  A.reverifyDialog = (id) => {
+  /* The confirmation for trusting the new key of a computer whose certificate changed: compare the fingerprint, type its name, then reconnect. */
+  A.reverifyConfirm = (id) => {
     const s = E.server(id); if (!s || s.state !== 'refused') return;
     A.dialog({ icon: 'shield', cls: 'danger', title: 'Trust the new key for ' + s.name + '?', width: 560,
       body: '<p class="fxp" style="margin-top:0">Only continue if you know why the key changed (for example you reinstalled the computer). Compare the new fingerprint with the one printed by <span class="mono">rfe status</span> on that machine. You sign in again afterwards: the old login belonged to the old key.</p><div class="fpdiff"><div><small>Trusted before</small>' + fpBlock(s.oldFp) + '</div><div class="new"><small>Presented now</small>' + fpBlock(s.newFp) + '</div></div><label class="fxck"><input type="checkbox" id="rvc"> I compared the new fingerprint on the computer itself</label>' + fld('rvn', 'Type the computer name to confirm', '', s.name),
@@ -204,8 +205,8 @@ rfeModule('fx2', ['fpages'], function () {
   };
   A.serverMenuExtra = (s) => ['-', { icon: 'activity', label: 'Run diagnostics', onClick: () => A.diagnose(s.id) }, { icon: 'drive', label: 'Allowed roots…', disabled: !(s.roots || []).length, onClick: () => A.rootsDialog(s.id) },
     s.signedIn ? { icon: 'user', label: 'Sign out' + (s.user ? ' (' + s.user + ')' : ''), onClick: () => E.signOut(s.id).then(() => { audit('Signed out of ' + s.name); A.snack('Signed out of ' + s.name); A.renderAll(); }).catch(fail) } : { icon: 'user', label: 'Sign in…', onClick: () => A.signInDialog(s) }];
-  const fav0 = A.favItems;
-  A.favItems = () => { const h = A.mainPane.host; const extra = h && h !== 'local' && E.server(h) ? ['-', { head: 'This computer' }, { icon: 'activity', label: 'Run diagnostics', onClick: () => A.diagnose(h) }, { icon: 'drive', label: 'Allowed roots…', onClick: () => A.rootsDialog(h) }] : []; return fav0().concat(extra); };
+  /* The quick menu's "This computer" entries: diagnostics and allowed roots of the computer shown in Files. */
+  A.favItemsHooks.push(() => { const h = A.mainPane.host; const extra = h && h !== 'local' && E.server(h) ? ['-', { head: 'This computer' }, { icon: 'activity', label: 'Run diagnostics', onClick: () => A.diagnose(h) }, { icon: 'drive', label: 'Allowed roots…', onClick: () => A.rootsDialog(h) }] : []; return extra; });
 
   /* ================= onboarding ================= */
   /* Shows the three-step welcome tour (optionally from a later step) over the page; Escape or Skip closes it and returns focus to the control that opened it. */

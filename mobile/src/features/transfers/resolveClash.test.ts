@@ -1,7 +1,7 @@
 import type { Host } from '../../core/models/host';
 import type { TransferRecord } from '../../core/native';
 import { enqueueUploads } from './enqueueUploads';
-import { resolveClash } from './resolveClash';
+import { fileUriOf, resolveClash } from './resolveClash';
 import { transfers } from '../../core/native';
 import { clientForHost } from '../../services';
 
@@ -27,6 +27,13 @@ const host: Host = { id: 'h1', label: 'PC', address: '192.168.1.2:8765' };
 const record = (id: string) => ({ id, remotePath: '/docs/a.txt', destPath: '/data/a.txt' }) as TransferRecord;
 const remove = transfers.remove as jest.Mock;
 const enqueue = enqueueUploads as jest.Mock;
+
+describe('fileUriOf', () => {
+  it('keeps a content:// URI as it is and encodes a plain path', () => {
+    expect(fileUriOf('content://media/external/downloads/1')).toBe('content://media/external/downloads/1');
+    expect(fileUriOf('/data/my file.txt')).toBe('file:///data/my%20file.txt');
+  });
+});
 
 beforeEach(() => {
   jest.resetAllMocks();

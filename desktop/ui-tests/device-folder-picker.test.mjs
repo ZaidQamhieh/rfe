@@ -62,7 +62,7 @@ async function devices(pick, jailRoot = "") {
   A.X.devices = [dev]; A.X.devAt = E.now(); A.v5Rerender(); await sleep(60);
   /* a slow CI runner renders later than a fixed sleep, and a late device refresh can replace the list: put it back and redraw until the panel shows */
   await waitFor(() => { if (ctx.d.querySelector("#stage [data-v5lim]")) return true; A.X.devices = [dev]; A.X.devAt = E.now(); A.v5Rerender(); return false; }, 8000);
-  ctx.calls = calls; ctx.sets = () => calls.filter((c) => c[0] === "set_device_access");
+  ctx.dev = dev; ctx.calls = calls; ctx.sets = () => calls.filter((c) => c[0] === "set_device_access");
   ctx.q = (s) => ctx.d.querySelector("#stage " + s);
   return ctx;
 }
@@ -106,9 +106,57 @@ test("No limit clears the limit without typing", async () => {
   assert.deepEqual(ctx.sets()[0][1].patch, { jailRoot: "" });
 });
 
+test("a refusal stays in the panel when the page redraws, and goes when another folder is saved", async () => {
+  const ctx = await devices("/outside");
+  const { E, A } = ctx; const call = E.call;
+  let refuse = true;
+  E.call = (name, args) => (name === "set_device_access" && refuse
+    ? Promise.reject(Object.assign(new Error("folder not shared"), { code: "BAD_REQUEST" }))
+    : call(name, args));
+  ctx.q("[data-v5limpick]").click(); await sleep(80);
+  assert.equal(ctx.q("[data-v5err]").textContent, "folder not shared");
+  /* a changed "seen" time makes the page rebuild the panel, as the periodic refresh does */
+  let seen = ctx.dev.last;
+  const redraw = async () => { seen -= 864e5; A.X.devices = [{ ...ctx.dev, last: seen }]; A.X.devAt = E.now(); A.v5Rerender(); await sleep(40); };
+  await redraw();
+  assert.equal(ctx.q("[data-v5err]").textContent, "folder not shared", "kept after a redraw");
+  refuse = false;
+  ctx.q("[data-v5limpick]").click(); await sleep(80);
+  await redraw();
+  assert.equal(ctx.q("[data-v5err]").textContent, "");
+});
+
 test("limitFromPick: only a real, non-blank path is accepted", async () => {
   const { A } = await open(); const f = A.v5Devices.limitFromPick;
   assert.equal(typeof f, "function");
   assert.equal(f("/"), "/"); assert.equal(f(" C:\\Users "), "C:\\Users");
   for (const bad of [null, undefined, "", "  ", 5, {}]) assert.equal(f(bad), null);
+});
+
+test("a refusal goes when the person leaves the page, not when Devices is asked for while already on it", async () => {
+  const ctx = await devices("/outside");
+  const { E, A } = ctx; const call = E.call;
+  E.call = (name, args) => (name === "set_device_access"
+    ? Promise.reject(Object.assign(new Error("folder not shared"), { code: "BAD_REQUEST" }))
+    : call(name, args));
+  ctx.q("[data-v5limpick]").click(); await sleep(80);
+  assert.equal(ctx.q("[data-v5err]").textContent, "folder not shared");
+  A.beforeGo.forEach((h) => h("devices"));
+  A.v5Rerender(); await sleep(40);
+  assert.equal(ctx.q("[data-v5err]").textContent, "folder not shared", "still on the page");
+  A.beforeGo.forEach((h) => h("files"));
+  A.v5Rerender(); await sleep(40);
+  assert.equal(ctx.q("[data-v5err]").textContent, "", "gone after leaving");
+});
+
+test("an answer that arrives after the person left the page does not bring the refusal back", async () => {
+  const ctx = await devices("/outside");
+  const { E, A } = ctx; const call = E.call;
+  let fail;
+  E.call = (name, args) => (name === "set_device_access" ? new Promise((_, rej) => { fail = () => rej(new Error("folder not shared")); }) : call(name, args));
+  ctx.q("[data-v5limpick]").click(); await sleep(40);
+  A.beforeGo.forEach((h) => h("files"));
+  fail(); await sleep(40);
+  A.v5Rerender(); await sleep(40);
+  assert.equal(ctx.q("[data-v5err]").textContent, "");
 });

@@ -8,7 +8,7 @@ import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { Radii, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
-import { emojiNameFor } from './entryEmoji';
+import { rowEmojiName } from './entryEmoji';
 import { isImageEntry } from './EntryIcon';
 import { entryMeta, entrySize } from './entryMeta';
 import { Thumbnail } from './Thumbnail';
@@ -30,7 +30,7 @@ export function EntryTile({
   const c = useScheme();
   const meta = entryMeta(entry);
   const size = entrySize(entry);
-  const emoji = <Emoji name={emojiNameFor(entry, { open: entry.isDir && selected })} size={LEAD} />;
+  const emoji = <Emoji name={rowEmojiName(entry, selected)} size={LEAD} />;
   const picture = isImageEntry(entry) ? <Thumbnail hostId={hostId} entry={entry} size={128} style={{ width: LEAD, height: LEAD, borderRadius: Radii.file, overflow: 'hidden' }} fallback={emoji} /> : emoji;
 
   const lead = multiSelect ? (

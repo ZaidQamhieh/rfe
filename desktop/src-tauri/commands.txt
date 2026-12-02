@@ -45,6 +45,8 @@ set_log_level
 check_keystore
 list_host_apps
 launch_host_app
+get_apps_policy
+set_apps_policy
 agent_health
 generate_pairing_code
 generate_local_pairing_code
@@ -62,8 +64,11 @@ account_server_key
 account_server_enable
 account_server_trust
 account_server_untrust
+account_options
+account_option_set
 list_pair_requests
 answer_pair_request
+close_pairing_qr
 list_hosts
 switch_host
 rename_host

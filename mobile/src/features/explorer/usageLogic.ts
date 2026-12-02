@@ -2,7 +2,7 @@ import type { UsageEntry } from '../../core/api/models';
 
 /** Share of the largest child, 0..1, for the bar length (the biggest row fills the bar). */
 export const barFraction = (e: UsageEntry, entries: UsageEntry[]): number => {
-  const max = entries.length ? entries[0].bytes : 0;
+  const max = entries.reduce((m, x) => Math.max(m, x.bytes), 0);
   return max > 0 ? Math.min(1, e.bytes / max) : 0;
 };
 

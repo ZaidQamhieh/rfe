@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/rootfs"
 	"github.com/ZaidQamhieh/rfe/agent/internal/next/thumbs"
@@ -20,8 +21,6 @@ const (
 	// thumbCacheControl lets only the phone's own cache keep a thumbnail: it comes
 	// from authenticated, per-device content, so a shared cache must not.
 	thumbCacheControl = "private, max-age=86400"
-	// thumbRetryAfterSeconds is the Retry-After of a 429 THUMB_BUSY.
-	thumbRetryAfterSeconds = "1"
 
 	msgThumbPathRequired = "path required"
 	msgThumbBadSize      = "size must be a positive integer"
@@ -94,7 +93,7 @@ func (s *Server) thumb(w http.ResponseWriter, r *http.Request) error {
 func thumbError(w http.ResponseWriter, err error) error {
 	switch {
 	case errors.Is(err, thumbs.ErrBusy), errors.Is(err, thumbs.ErrInterrupted):
-		w.Header().Set(headerRetryAfter, thumbRetryAfterSeconds)
+		setRetryAfter(w, time.Second)
 		return &apiError{kind: ErrThumbBusy, msg: msgThumbBusy}
 	case errors.Is(err, thumbs.ErrBadSize):
 		return badRequest(msgThumbBadSize)

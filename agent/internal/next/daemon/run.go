@@ -9,20 +9,19 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ZaidQamhieh/rfe/agent/internal/localapi"
 	"github.com/ZaidQamhieh/rfe/agent/internal/mdns"
 )
 
 // Ports and names of the optional listeners and announcements.
 const (
-	// webPort is the port of the second listener, so https://<name>.local works
-	// without a port suffix (binding it needs CAP_NET_BIND_SERVICE or root).
+	// webPort is the port of the second listener; binding it needs CAP_NET_BIND_SERVICE or root.
 	webPort = "443"
 	// webAliasHost is the friendly mDNS name of the web companion.
 	webAliasHost = "rfedash"
 )
 
-// isLoopbackHost reports whether a listen host can only be reached from this
-// machine, so advertising it on the LAN would point phones at nothing.
+// isLoopbackHost reports whether a listen host can only be reached from this machine.
 func isLoopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
@@ -31,8 +30,7 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// webBindAddr derives the second listener's address: the same host as the
-// primary listener (so a loopback restriction carries over), port 443.
+// webBindAddr returns the second listener's address: the primary listener's host on port 443.
 func webBindAddr(primary string) string {
 	if host, _, err := net.SplitHostPort(primary); err == nil && host != "" {
 		return net.JoinHostPort(host, webPort)
@@ -82,9 +80,8 @@ func (d *Daemon) startAlias(lan string) func() {
 	return svc.Stop
 }
 
-// Run builds the daemon, serves on opts.Addr (and best-effort on port 443 of the
-// same host), announces it over mDNS and blocks until SIGINT or SIGTERM or a
-// listener fails, then shuts down gracefully.
+// Run builds the daemon, serves on opts.Addr and, best-effort, on port 443 of the same host, and announces over mDNS.
+// It blocks until SIGINT, SIGTERM or a listener failure, then shuts down gracefully.
 func Run(opts Options) error {
 	d, err := New(opts)
 	if err != nil {
@@ -113,6 +110,20 @@ func Run(opts Options) error {
 				logf("web listener stopped: %v", err)
 			}
 		}()
+	}
+	// If the local socket cannot start, the HTTPS listeners keep serving and the reason is logged.
+	// A socket or pipe name already held by another process is never replaced.
+	if lln, lerr := d.StartLocal(); errors.Is(lerr, localapi.ErrInUse) {
+		logf("local API NOT started: its name is held by another process (%v); local-owner operations are unavailable until it is released", lerr)
+	} else if lerr != nil {
+		logf("local API not started: %v", lerr)
+	} else {
+		logf("local API on %s:%s", lln.Addr().Network(), lln.Path())
+	}
+	if opts.Started != nil {
+		if stop := opts.Started(d); stop != nil {
+			defer stop()
+		}
 	}
 	if stop := d.startMDNS(opts.Addr); stop != nil {
 		defer stop()

@@ -5,6 +5,7 @@ import { useScheme } from '../theme';
 import { Spacing } from '../tokens';
 import { Button } from './Button';
 import { Text } from './Text';
+import { useRetryBusy } from './useRetryBusy';
 import { t } from '../../i18n';
 
 export function EmptyState({ kind = 'emptyFolder', message, action }: { kind?: 'emptyFolder' | 'noMatches'; message?: string; action?: { label: string; onPress: () => void } }) {
@@ -21,15 +22,16 @@ export function EmptyState({ kind = 'emptyFolder', message, action }: { kind?: '
   );
 }
 
-export function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void | Promise<unknown> }) {
   const c = useScheme();
+  const { busy, run } = useRetryBusy(onRetry);
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md2 }}>
       <CircleAlert size={56} color={c.error} />
       <Text style={{ textAlign: 'center' }} accessibilityRole="alert">
         {message}
       </Text>
-      <Button kind="filled" label={t('retryButton')} icon={<RefreshCw size={18} color={c.onPrimary} />} onPress={onRetry} />
+      <Button kind="filled" label={t('retryButton')} icon={<RefreshCw size={18} color={c.onPrimary} />} busy={busy} onPress={run} />
     </View>
   );
 }

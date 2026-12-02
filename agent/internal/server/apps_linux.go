@@ -63,10 +63,13 @@ func listHostApps() (string, []appRecord, error) {
 			// when it is Hidden, malformed, or a symlink tombstone.
 			seenDesktopIDs[desktopID] = struct{}{}
 
+			// A symlink to a regular file counts (Nix, stow); a dangling one or one to /dev/null is a tombstone.
+			var info fs.FileInfo
 			if entry.Type()&fs.ModeSymlink != 0 {
-				return nil
+				info, err = os.Stat(path)
+			} else {
+				info, err = entry.Info()
 			}
-			info, err := entry.Info()
 			if err != nil || !info.Mode().IsRegular() || info.Size() > maxDesktopEntryBytes {
 				return nil
 			}

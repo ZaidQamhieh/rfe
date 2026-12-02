@@ -9,10 +9,10 @@ import { Pressable } from './Pressable';
 import { Text } from './Text';
 
 /** Nameplate `.chip`: 36 high, radius 8, 14/500 label in a 1px hairline; selected = accent-soft fill with a 45% accent border. */
-export function Chip({ label, selected = false, onPress, icon }: { label: string; selected?: boolean; onPress?: () => void; icon?: ReactNode }) {
+export function Chip({ label, selected = false, onPress, icon, disabled = false }: { label: string; selected?: boolean; onPress?: () => void; icon?: ReactNode; disabled?: boolean }) {
   const c = useScheme();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} style={{ borderRadius: Radii.chip }}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled }} style={{ borderRadius: Radii.chip, opacity: disabled ? 0.4 : 1 }}>
       <View
         style={{
           height: 36,

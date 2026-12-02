@@ -19,13 +19,13 @@ describe('switcherRowState', () => {
   it('offline with a network-card address is asleep and offers Wake, with when it was last seen', () => {
     const s = switcherRowState(status({ lastSeen: new Date(NOW.getTime() - 3 * 3600_000) }), host({ macAddress: 'aa:bb:cc:dd:ee:ff' }), NOW);
     expect(s).toMatchObject({ kind: 'asleep', off: true, action: 'wake' });
-    expect(s.phrase).toMatch(/^Not running · seen /);
+    expect(s.phrase).toMatch(/^Offline · last seen /);
   });
-  it('asleep without a last-seen time just says Asleep', () => {
-    expect(switcherRowState(status(), host({ macAddress: 'aa:bb:cc:dd:ee:ff' }), NOW).phrase).toBe('Not running');
+  it('asleep without a last-seen time just says Offline', () => {
+    expect(switcherRowState(status(), host({ macAddress: 'aa:bb:cc:dd:ee:ff' }), NOW).phrase).toBe('Offline');
   });
-  it('offline with no network-card address is not reachable and has no action', () => {
-    expect(switcherRowState(status(), host(), NOW)).toMatchObject({ kind: 'unreachable', off: true, action: null, phrase: 'Not reachable' });
+  it('offline with no network-card address says Offline and has no action', () => {
+    expect(switcherRowState(status(), host(), NOW)).toMatchObject({ kind: 'unreachable', off: true, action: null, phrase: 'Offline' });
   });
   it('a changed identity wins over everything and offers Review', () => {
     expect(switcherRowState(status({ online: true, untrusted: true }), host({ macAddress: 'aa:bb:cc:dd:ee:ff' }), NOW)).toMatchObject({ kind: 'untrusted', action: 'review', phrase: 'Its identity changed' });

@@ -1,5 +1,5 @@
 import { Monitor } from 'lucide-react-native';
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { TextInput, View, type TextInputProps } from 'react-native';
 
 import { DuoIcon, Text } from '../../design/components';
@@ -92,7 +92,6 @@ export function AddressField({ value, onChange, error }: { value: string; onChan
  */
 export function CodeBoxRow({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const c = useScheme();
-  const ref = useRef<TextInput>(null);
   const [focused, setFocused] = useState(false);
   const chars = value.padEnd(CODE_LENGTH, ' ').slice(0, CODE_LENGTH).split('');
   const cursor = Math.min(value.length, CODE_LENGTH - 1);
@@ -122,7 +121,6 @@ export function CodeBoxRow({ value, onChange }: { value: string; onChange: (v: s
         })}
       </View>
       <TextInput
-        ref={ref}
         accessibilityLabel={t('pairingCodeA11yLabel', { length: CODE_LENGTH })}
         value={value}
         onChangeText={(v) => onChange(sanitizeCode(v))}

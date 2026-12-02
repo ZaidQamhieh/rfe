@@ -31,7 +31,7 @@ agent), Node, and on Linux the WebKitGTK development packages listed in
 cd desktop/src-tauri
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
-RFE_AGENT_BIN=/path/to/rfe cargo test --locked    # go build -o /path/to/rfe ./cmd/agent, in agent/
+RFE_AGENT_BIN=/path/to/rfe cargo test --locked    # go build -o /path/to/rfe ./cmd/agent-next, in agent/
 npm ci --prefix ../ui-tests && node --test ../ui-tests/*.test.mjs    # jsdom is the only dependency
 RFE_AGENT_BIN=<built agent> e2e/run.sh       # real window; needs kwin_wayland, tauri-driver, a built debug app; SHOTS=1 refreshes the pictures in docs/
 ```

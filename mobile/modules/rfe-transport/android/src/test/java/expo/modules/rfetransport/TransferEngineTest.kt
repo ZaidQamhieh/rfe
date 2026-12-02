@@ -348,6 +348,50 @@ class TransferEngineTest {
     }
   }
 
+  /** Downloads one file through an engine whose publisher throws [failure]; returns the finished record. */
+  private fun finishWithFailingPublisher(id: String, failure: Exception): TransferRecord {
+    val pub = TransferEngine(File(dir, "journal-$id"), creds, timeoutMs = 5000, publisher = { throw failure })
+    try {
+      server.enqueue(full())
+      pub.enqueue(id, "h", address, "/a.bin", dest("$id.bin"))
+      val end = System.currentTimeMillis() + 10_000
+      while (pub.list().none { it.id == id && it.state == TransferState.DONE } && System.currentTimeMillis() < end) Thread.sleep(20)
+      return pub.list().first { it.id == id }
+    } finally {
+      pub.shutdown()
+    }
+  }
+
+  @Test fun recordsWhyTheCopyToDownloadsFailedAndKeepsTheFile() {
+    val r = finishWithFailingPublisher("p5", java.io.IOException("volume is read-only"))
+    assertEquals(TransferState.DONE, r.state)
+    assertEquals(null, r.publicUri)
+    assertEquals("volume is read-only", r.toJson().optString("publishError"))
+    assertArrayEquals(payload, File(dest("p5.bin")).readBytes())
+    // The reason survives a restart.
+    val reloaded = TransferEngine(File(dir, "journal-p5"), creds)
+    try {
+      assertEquals("volume is read-only", reloaded.list().single().toJson().optString("publishError"))
+    } finally {
+      reloaded.shutdown()
+    }
+    // A journal written before the field existed still loads.
+    val old = r.toJson().apply { remove("publishError") }
+    assertTrue(TransferRecord.fromJson(old).toJson().isNull("publishError"))
+  }
+
+  @Test fun aCopyThatRunsOutOfSpaceIsRecordedAsStorageFull() {
+    val r = finishWithFailingPublisher("p6", java.io.IOException("write failed: ENOSPC (No space left on device)"))
+    assertEquals(TransferState.DONE, r.state)
+    assertEquals("ERR_STORAGE_FULL", r.toJson().optString("publishError"))
+  }
+
+  @Test fun theSpaceCheckBeforeCopyingReportsStorageFull() {
+    PublicDownloads.requireSpace(available = 10, needed = 10)
+    val short = runCatching { PublicDownloads.requireSpace(available = 9, needed = 10) }.exceptionOrNull() as java.io.IOException
+    assertEquals("ERR_STORAGE_FULL", finishWithFailingPublisher("p7", short).toJson().optString("publishError"))
+  }
+
   @Test fun fullDiskFailsWithItsOwnCodeNotAConnectionError() {
     org.junit.Assume.assumeTrue(File("/dev/full").exists())
     server.enqueue(full())
