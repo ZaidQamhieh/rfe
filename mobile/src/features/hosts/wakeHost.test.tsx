@@ -49,7 +49,7 @@ describe('waking a computer', () => {
   it('says it is waiting, then that the computer came online, and stops checking', async () => {
     const done = wakeHost(host, toast);
     await advance(10_000);
-    expect(toast.info).toHaveBeenCalledWith('Wake signal sent. Waiting for Studio PC to come online…');
+    expect(toast.info).toHaveBeenCalledWith('Waiting for Studio PC to wake…');
     expect(toast.success).not.toHaveBeenCalled();
     mockPc.up = true;
     await advance(10_000);
@@ -66,7 +66,7 @@ describe('waking a computer', () => {
     const done = wakeHost(host, toast);
     await advance(100_000);
     expect(await done).toBe('timeout');
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Studio PC did not come online.'));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Studio PC didn’t wake.'));
     expect(toast.success).not.toHaveBeenCalled();
   });
 
@@ -86,13 +86,13 @@ describe('waking a computer', () => {
   it('reports a signal that could not be sent', async () => {
     send.mockRejectedValueOnce(new Error('network unreachable'));
     expect(await wakeHost(host, toast)).toBe('send-failed');
-    expect(toast.error).toHaveBeenCalledWith('Could not send the wake signal from this phone.');
+    expect(toast.error).toHaveBeenCalledWith('Could not send the wake signal');
   });
 
   it('says why a computer with no known network card address cannot be woken', async () => {
     expect(await wakeHost({ ...host, macAddress: undefined }, toast)).toBe('cannot-wake');
     expect(send).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Studio PC cannot be woken'));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Studio PC: network address not known'));
   });
 
   it('shows the Wake button busy while waiting', async () => {

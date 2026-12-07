@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Settings redesign</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>
+.st{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+.st .hd{padding:8px 20px 4px;flex:none}.st .hd h2{margin:0;font:500 24px/32px var(--sans)}.st .hd p{margin:4px 0 0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.st .grp{padding:16px 20px 8px;font:500 13px/16px var(--sans);color:var(--ink-3)}
+.st .it{display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 20px;width:100%}
+.st .it .tx{flex:1;min-width:0}.st .it b{display:block;font:500 15px/20px var(--sans)}.st .it small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2)}
+.st .it .ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--fill);color:var(--ink-2);flex:none}
+.st .sw3{width:52px;height:32px;border-radius:16px;background:var(--fill-2);position:relative;flex:none;transition:background-color calc(300ms*var(--k)) var(--ease)}
+.st .sw3:after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:12px;background:#f2f2f0;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform calc(600ms*var(--k)) var(--ease)}
+.st .sw3.on{background:var(--ac)}.st .sw3.on:after{transform:translateX(20px)}
+.st .lamp{display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--go);margin-right:6px}.st .lamp.w{background:var(--wait)}
+/* 1 grouped list with expand */
+.st1 .ex{max-height:0;overflow:hidden;padding:0 20px 0 76px;font:400 13px/20px var(--sans);color:var(--ink-2)}
+.rk[data-tg-a] .st1 .ex,.rk[data-a] .st1 .ex{max-height:96px;padding-bottom:8px}.st1 .ex{transition:max-height calc(600ms*var(--k)) var(--ease),padding calc(600ms*var(--k)) var(--ease)}
+/* 2 search + sections chips */
+.st2 .chs{display:flex;gap:4px;padding:8px 16px;overflow:hidden;flex:none}.st2 .chs button{height:40px;padding:0 16px;border-radius:20px;font:500 14px/40px var(--sans);color:var(--ink-2);white-space:nowrap}.st2 .chs button.on{background:var(--ac);color:var(--on-ac)}
+.st2 .pane{display:none}.rk[data-s=conn] .st2 .pa-conn,.rk[data-s=id] .st2 .pa-id,.rk[data-s=comp] .st2 .pa-comp{display:block;animation:rk-pop calc(600ms*var(--k)) var(--ease) both}
+/* 3 hub: identity card morph */
+.st3 .idc{margin:12px 16px;border-radius:20px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);padding:16px;overflow:hidden;height:96px}
+.rk[data-s=open] .st3 .idc{height:244px;box-shadow:0 14px 30px rgba(0,0,0,.14),0 0 0 1px var(--rule-2)}.st3 .idc{transition:height calc(600ms*var(--k)) var(--ease),box-shadow calc(300ms*var(--k)) var(--ease)}
+.st3 .fpd{margin-top:12px;font:500 14px/22px var(--mono);color:var(--ink-2);opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease)}.rk[data-s=open] .st3 .fpd{opacity:1}
+.st3 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 16px}.st3 .tile{height:88px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--rule-2);padding:12px;display:flex;flex-direction:column;justify-content:space-between;font:500 14px/20px var(--sans);width:100%}
+/* 4 wake on lan: detail */
+.st4 .wb{margin:16px;border-radius:20px;background:var(--fill);padding:20px;text-align:center}
+.st4 .pw{width:88px;height:88px;border-radius:44px;margin:8px auto 16px;display:grid;place-items:center;box-shadow:inset 0 0 0 2px var(--rule-2);color:var(--ink-2);transition:transform calc(600ms*var(--k)) var(--ease),box-shadow calc(300ms*var(--k)) var(--ease),color calc(300ms*var(--k)) var(--ease)}
+.rk[data-s=sent] .st4 .pw{box-shadow:inset 0 0 0 2px var(--wait);color:var(--wait);transform:rotate(360deg)}.rk[data-s=up] .st4 .pw{box-shadow:inset 0 0 0 2px var(--go);color:var(--go);transform:rotate(720deg)}
+.st4 .mac{font:500 14px/20px var(--mono);color:var(--ink-2)}
+/* 5 technical */
+.st5 .kv{display:grid;grid-template-columns:120px 1fr;gap:12px 8px;padding:8px 20px;font:400 14px/20px var(--sans)}.st5 .kv b{font-weight:400;color:var(--ink-3)}.st5 .kv span{font-family:var(--mono);font-size:13px;word-break:break-all}
+.st5 .sec5{max-height:0;overflow:hidden}.rk[data-s=tech] .st5 .sec5{max-height:360px}.st5 .sec5{transition:max-height calc(600ms*var(--k)) var(--ease)}
+.st5 .adv{display:flex;align-items:center;gap:12px;height:56px;padding:0 20px;width:100%;font:500 15px/20px var(--sans)}.st5 .adv svg{transition:transform calc(600ms*var(--k)) var(--ease)}.rk[data-s=tech] .st5 .adv svg{transform:rotate(180deg)}
+</style></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>
+try{(function(){
+const B=RK.B;
+const sh=(c,i)=>'<div class="st st'+i+'">'+c+'</div>';
+const hd=(h,p)=>'<div class="hd"><h2>'+h+'</h2>'+(p?'<p>'+p+'</p>':'')+'</div>';
+const it=(i,t,s,end,x)=>B('it','<span class="ico">'+ic(i,22)+'</span><span class="tx"><b>'+t+'</b>'+(s?'<small>'+s+'</small>':'')+'</span>'+(end||''),x||'');
+const sw=(on,id)=>'<span class="sw3'+(on?' on':'')+'" data-sw="'+id+'"></span>';
+const chev=ic('right',20);
+const nav5=nav('files',3);
+const V=[];
+V.push({t:'Grouped list',d:'Today\'s sections as quiet groups, each row a 56 px target with a one-line value. Toggles slide on 600 ms. About opens in place.',time:'toggle slides 600 ms · row expands in place',
+ states:[['list','List'],['about','About open']],
+ html:()=>sh(hd('Settings')+'<div class="scroll"><div class="grp">Computer settings</div>'+it('monitor','Studio PC','Connected · 192.168.1.24','<span class="lamp"></span>')+it('wifi','Connection','Local network first',chev)+it('key','Identity and trust','Fingerprint pinned',chev)+it('power','Wake on LAN','Off',sw(false))+'<div class="grp">App</div>'+it('info','About','Version 1.0.1',chev,'data-go="about"')+'<div class="ex">RFE for Android · build 84<br>Updates come from the public release page</div>'+it('sliders','Technical details','',chev)+'</div>'+nav5,1),
+ on:(r,s)=>{if(s==='about')r.dataset.a=1;else delete r.dataset.a}});
+V.push({t:'Section chips',d:'A row of three chips jumps between Connection, Identity and Computer, so nothing hides behind a long scroll. The page content pops in on each switch.',time:'content pops 600 ms · chip fills',
+ states:[['conn','Connection'],['id','Identity'],['comp','Computer']],
+ html:()=>sh(hd('Settings','Studio PC')+'<div class="chs"><button class="on" data-go="conn">Connection</button><button data-go="id">Identity</button><button data-go="comp">Computer</button></div><div class="scroll"><div class="pane pa-conn">'+it('wifi','Address','192.168.1.24:8765')+it('link','Tailscale','100.64.0.8',chev)+it('key','Direct HTTPS','Not set',chev)+'</div><div class="pane pa-id">'+it('key','Fingerprint','A4 1F 9C 07 …')+it('info','Paired','4 Dec 2026')+it('x','Forget this computer','',chev)+'</div><div class="pane pa-comp">'+it('power','Wake on LAN','Off',sw(false))+it('folder','Folder limit','RFE Files',chev)+it('pause','Read only','On',sw(true))+'</div></div>'+nav5,2),
+ on:(r,s)=>{r.querySelectorAll('.chs button').forEach(b=>b.classList.toggle('on',b.dataset.go===s))}});
+V.push({t:'Trust card',d:'Identity is a card at the top. Tap it and it grows to show the full fingerprint; below, two tiles lead to Connection and Computer. One quiet card carries the weight.',time:'card height 600 ms · fingerprint fades in',
+ states:[['closed','Closed'],['open','Open']],
+ html:()=>sh(hd('Settings')+'<div class="scroll"><button class="idc mo" data-go="open" style="width:calc(100% - 32px);display:block"><div style="display:flex;gap:12px;align-items:center"><span class="ico" style="width:48px;height:48px;border-radius:24px;display:grid;place-items:center;background:var(--fill);color:var(--go)">'+ic('key',24)+'</span><span style="flex:1"><b style="display:block;font:500 16px/22px var(--sans)">Studio PC is trusted</b><small style="font:400 13px/18px var(--sans);color:var(--ink-2)"><span class="lamp"></span>Fingerprint pinned 4 Dec</small></span></div><div class="fpd">A4 1F 9C 07 B2 6E D3 58<br>71 0A FE 22 C9 3D 84 B0</div></button><div class="tiles">'+B('tile',ic('wifi',24)+'Connection')+B('tile',ic('monitor',24)+'Computer')+B('tile',ic('power',24)+'Wake on LAN')+B('tile',ic('info',24)+'About')+'</div></div>'+nav5,3),
+ on:(r,s)=>{r.querySelector('.idc').dataset.go=s==='open'?'closed':'open'}});
+V.push({t:'Wake on LAN',d:'The power button is the whole page. Send it and the ring turns once while the computer wakes; when it answers the ring turns green and a lamp reads online.',time:'ring turns 600 ms · two turns when online',
+ states:[['off','Computer off'],['sent','Waking'],['up','Online']],
+ html:()=>sh('<div class="hd" style="display:flex;align-items:center;gap:4px;padding-left:4px">'+B('ibt',ic('back',24),'aria-label="Back"')+'<h2 style="font:500 20px/28px var(--sans)">Wake on LAN</h2></div><div class="wb"><div class="pw">'+ic('power',40,1.6)+'</div><b style="font:500 18px/24px var(--sans);display:block">Studio PC</b><div class="mac">3C:52:82:1A:9F:07</div><div style="margin:12px 0 16px;font:400 14px/20px var(--sans);color:var(--ink-2)" class="lbl">Not reachable</div>'+B('btn pri','Send wake signal','data-go="sent" style="width:100%;height:48px;border-radius:24px;background:var(--ac);color:var(--on-ac);text-align:center;font:500 15px/20px var(--sans)"')+'</div><div style="flex:1"></div>'+nav5,4),
+ on:(r,s)=>{const l=r.querySelector('.lbl'),b=r.querySelector('.wb .btn');l.textContent={off:'Not reachable',sent:'Waiting for the computer to answer',up:'Online · answered in 9 s'}[s];b.textContent={off:'Send wake signal',sent:'Sending',up:'Done'}[s];b.dataset.go=s==='off'?'sent':s==='sent'?'up':'off'}});
+V.push({t:'Technical on demand',d:'Everyday items on top; Technical details folds open below with address, port, certificate and version in mono. The chevron turns when it opens.',time:'section 600 ms · chevron turns',
+ states:[['basic','Basic'],['tech','Technical']],
+ html:()=>sh(hd('Settings')+'<div class="scroll">'+it('monitor','Studio PC','Connected','<span class="lamp"></span>')+it('wifi','Connection','Local network first',chev)+it('key','Identity and trust','Fingerprint pinned',chev)+B('adv','Technical details<span style="flex:1"></span>'+ic('down',20),'data-go="tech"')+'<div class="sec5"><div class="kv"><b>Address</b><span>192.168.1.24:8765</span><b>Protocol</b><span>HTTPS · HTTP/2</span><b>Certificate</b><span>self-signed, pinned</span><b>Agent</b><span>1.0.4</span><b>App</b><span>1.0.1 (84)</span></div></div></div>'+nav5,5),
+ on:(r,s)=>{r.querySelector('.adv').dataset.go=s==='tech'?'basic':'tech'}});
+document.addEventListener('click',e=>{const s=e.target.closest('.sw3');if(s)s.classList.toggle('on')});
+RK.page({title:'Settings redesign: five ways',intro:'Same content as today (computer, connection, identity and trust, wake on LAN, technical details, about) in five structures. Every row is 56 px or more and the bottom bar stays in view. Motion is the player family: one 600 ms morph.',variants:V});
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script></body></html>

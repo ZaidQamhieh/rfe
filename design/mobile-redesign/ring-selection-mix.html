@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ring · RFE mobile · Selection mix</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.g main{padding:40px 24px 80px}.g header{display:block}
+.ctl{display:flex;gap:24px;flex-wrap:wrap;padding:20px 0 32px;font-size:15px}.ctl label{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:32px}
+.g .strip{flex-wrap:wrap;overflow:visible;gap:48px 32px;padding:12px}
+@media(max-width:460px){.g main{padding:24px 4px}.g figure{zoom:.76}}
+.scr button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.scr button:disabled{cursor:default;opacity:.45}
+.scr button.hit{display:block;width:100%;flex:none}
+.scr button.btn{display:inline-flex;padding:0 14px}.scr button.btn.sec{box-shadow:inset 0 0 0 1px var(--rule-2)}.scr button.btn.pri{background:var(--ac);color:var(--on-ac)}.scr button.btn.ter{padding:0 12px}
+.scr button.ib{display:grid}
+.scr button:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
+.scr .body{overflow-y:auto;scrollbar-width:none}
+.hostacts{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px;border-bottom:1px solid var(--rule);flex:none}
+.pad{padding:0 16px 4px;flex:none}.scr .seg button{flex:1;height:40px;text-align:center;border-radius:4px;font-weight:500;color:var(--ink-2)}.scr .seg button[aria-pressed=true]{background:var(--sheet);color:var(--ink);box-shadow:0 0 0 1px var(--sel-bd),0 1px 2px rgba(0,0,0,.06)}
+.scr button.moving{display:flex;width:100%;padding:0 16px;background:var(--sheet);border-top:1px solid var(--rule)}
+.shade{position:absolute;inset:0;background:var(--scrim);z-index:5;display:flex;align-items:flex-end}.shade .sheet{position:static;width:100%;padding-bottom:32px}
+.app{position:absolute;inset:36px 0 24px;z-index:6;background:var(--paper);display:none;flex-direction:column;overflow-y:auto;scrollbar-width:none}.showapp>.app{display:flex}
+.toast2{position:absolute;left:16px;right:16px;bottom:116px;z-index:9;background:var(--ink);color:var(--paper);padding:12px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .15s ease-out}.toast2.on{opacity:1}
+.set{display:flex!important;align-items:center;gap:16px;width:100%;min-height:56px;padding:8px 16px!important}.set>span:first-child{flex:1}.set b{display:block;font-weight:500;font-size:15px}.set small{display:block;font-size:14px;color:var(--ink-2)}.val{font-size:14px;color:var(--ink-2)}
+.g main{max-width:none}.g .strip{display:grid;grid-template-columns:repeat(5,max-content);justify-content:start;gap:32px 24px}
+.g figure{zoom:.68;margin:0}
+@media(max-width:1300px){.g .strip{grid-template-columns:repeat(3,max-content)}}
+@media(max-width:800px){.g .strip{grid-template-columns:repeat(2,max-content)}.g figure{zoom:.5}}
+@media(max-width:460px){.g .strip{grid-template-columns:max-content}.g figure{zoom:.76}}
+.scr button.chip{display:inline-flex;align-items:center;gap:6px;padding:0 12px;flex:none}
+.scr button.row{width:100%;flex:none;padding:8px 16px}.scr button.row.sel{width:calc(100% - 16px);padding:8px}.row .cb{margin-left:4px}.num{white-space:nowrap}
+.chips{display:flex;gap:8px;padding:8px 16px;overflow-x:auto;scrollbar-width:none;flex:none}
+.chips.low{background:var(--sheet);border-top:1px solid var(--rule)}
+.scr .acts button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font:500 13px/16px var(--sans);text-align:center}
+.scr .acts button.red,.scr .red{color:var(--stop)}
+.scr .ctx .ib:disabled,.scr .acts button:disabled{opacity:.4}
+.tops{display:flex;justify-content:space-between;padding:0 8px 4px;background:var(--sheet);border-bottom:1px solid var(--rule);flex:none}
+.scr .v4 .ctx{border:0}
+.acts.low{height:60px}
+.round{background:var(--sheet);border-radius:16px 16px 0 0;box-shadow:0 -1px 0 var(--rule),0 -4px 12px rgba(0,0,0,.08);flex:none;position:relative}
+.round .acts{background:none;border:0}
+.peek{padding-bottom:4px}.peek .handle{margin:8px auto 0}.scr button.grab{display:block;width:100%;height:20px}
+.main{background:var(--sheet);border-top:1px solid var(--rule);padding:12px 16px 0;flex:none}.scr .main button.btn{display:flex;justify-content:center;gap:8px;width:100%;height:48px}
+.main .acts{border:0;height:64px;margin:0 -16px}
+.two{background:var(--sheet);border-top:1px solid var(--rule);flex:none}.two .acts{border:0;height:64px;background:none}
+.float{position:absolute;left:16px;right:16px;bottom:36px;display:flex;height:68px;background:var(--sheet);border-radius:16px;box-shadow:0 0 0 1px var(--rule),0 8px 24px rgba(0,0,0,.16);z-index:2}
+.float.acts{border:0}.v10 .body{padding-bottom:88px}
+.shade .sheet{max-height:80%;overflow-y:auto;scrollbar-width:none}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px;flex:none}.tgrid.low{background:var(--sheet);border-top:1px solid var(--rule)}
+.scr button.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:56px;border-radius:8px;font-size:13px;line-height:16px;text-align:center}
+.tgrid.pairs{grid-template-columns:1fr 1fr;gap:8px;padding:8px 16px}.scr button.pairb{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--rule-2);font-weight:500;font-size:14px}
+.scr button:disabled{opacity:.4}
+.veil{position:absolute;inset:0;z-index:5}.veil .menu{top:88px;width:264px}.scr .menu button.mi{display:flex;align-items:center;gap:16px;width:100%;height:48px;padding:0 16px;font-size:15px}
+.scr button.allrow{display:flex;align-items:center;gap:12px;width:100%;height:56px;padding:0 16px;background:var(--sheet);border-top:1px solid var(--rule);flex:none}.allrow>span{flex:1;font-weight:500;font-size:15px;line-height:20px}.allrow small{display:block;font-weight:400;font-size:13px;line-height:16px;color:var(--ink-2)}
+.g .strip{grid-template-columns:repeat(2,max-content)}.g figure{zoom:.85}@media(max-width:800px){.g figure{zoom:.5}}@media(max-width:460px){.g .strip{grid-template-columns:max-content}.g figure{zoom:.76}}
+.mix .tgrid{padding-top:4px}
+.scr:has(.mix) .gest{background:var(--sheet)}
+.scr button.dim{position:absolute;inset:0 0 24px;width:100%;background:rgba(0,0,0,.4);z-index:3;cursor:pointer}.scr.dark button.dim{background:rgba(0,0,0,.65)}.mix{z-index:4}.scr button.dim:focus-visible{outline:0}.scr .mix .acts button[aria-expanded=true]{background:var(--fill);border-radius:8px}.scr .mix button.grab:focus-visible{outline:0}.scr .mix button.grab:focus-visible .handle{outline:2px solid var(--ac);outline-offset:3px}
+</style><link rel="stylesheet" href="ring-kit.css"></head>
+<body class="g"><main>
+<header><h1>7 and 10 mixed (chosen 2026-12-04)</h1>
+<p>The More cell from 7, the unfolding grid and handle from 10. Tap files to change the selection. Files are sample data.</p></header>
+<div class="ctl"><label><input type="checkbox" id="dark">Dark</label><label><input type="checkbox" id="off">Computer asleep</label></div>
+<div class="strip" id="strip"></div>
+</main>
+<script src="screens.js"></script>
+<script>
+(()=>{
+Object.assign(P,{cut:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',copy:'<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',zip:'<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',invert:'<path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/>',bookmark:'<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',compare:'<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M11 18H8a2 2 0 0 1-2-2V9"/>'});
+P.share='<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>';
+['copy','zip','bookmark'].forEach(k=>DUO.add(k));
+const $=id=>document.getElementById(id),off=()=>$('off').checked;
+const sel=new Set([3,4,6]),open={};
+const size=s=>{const [v,u]=(s||'0 B').split(' ');return v*({B:1,KB:1e3,MB:1e6}[u]||1);};
+const fmt=b=>b>=1e6?(b/1e6).toFixed(1)+' MB':Math.round(b/1e3)+' KB';
+// key: [label, icon, needs the computer now]
+const A={dl:['Download','save',false],cut:['Cut','cut',true],copy:['Copy','copy',true],zip:['Compress','zip',true],del:['Delete','trash',false],more:['More','more',false],
+paths:['Copy paths','copy',false],dup:['Duplicate','copy',true],mv:['Move to…','move',true],cp:['Copy to…','folder',true],relay:['Send to another computer','monitor',true],cmp:['Compare','compare',false],share:['Share','share',true],inv:['Invert selection','invert',false],ren:['Rename','pencil',true],det:['Details','info',false],mark:['Bookmark','bookmark',false]};
+const label=k=>k==='ren'&&sel.size>1?'Batch rename':A[k][0];
+const dead=k=>(!sel.size&&k!=='inv')||(A[k][2]&&off());
+const extras=()=>['paths','dup','mv','cp','relay',...(sel.size===2?['cmp']:[]),'inv','ren',...(sel.size===1?['det','mark']:[])];
+const btnA=(k,x,cls,inner,aria)=>'<button type="button" class="'+cls+(k==='del'?' red':'')+'" '+(k==='more'?'data-toggle aria-expanded="'+!!open[cur]+'"':'data-go="'+label(k)+'"')+' data-key="'+k+'" aria-label="'+(aria||label(k))+'"'+(dead(k)?' disabled':'')+'>'+inner+'</button>';
+const cell=k=>btnA(k,0,'c',ic(A[k][1])+'<span>'+label(k)+'</span>');
+let cur=0;const bar=(l,cls='')=>'<div class="acts '+cls+'">'+l.map(cell).join('')+'</div>';
+const ibs=l=>l.map(k=>btnA(k,0,'ib',ic(A[k][1]))).join('');
+const chip=k=>btnA(k,0,'chip',ic(A[k][1],18)+label(k));
+const chips=(l,cls='')=>'<div class="chips '+cls+'">'+l.map(chip).join('')+'</div>';
+const chipsToday=()=>['inv',...(sel.size===1?['ren']:sel.size>1?['ren']:[]),'paths','dup','mv','cp','relay','share',...(sel.size===2?['cmp']:[]),...(sel.size===1?['det','mark']:[])];
+const head=()=>'<div class="bar ctx"><button type="button" class="ib" data-clear data-key="clear" aria-label="Clear selection">'+ic('x')+'</button><h3>'+sel.size+' selected<small>'+n(fmt([...sel].reduce((s,i)=>s+size(DOCS[i].num),0)))+'</small></h3><button type="button" class="btn ter s" data-all data-key="all">'+(sel.size===DOCS.length?'Deselect all':'Select all')+'</button></div>';
+const path=()=>pathLine(['Studio PC','Home','Documents'])+(off()?'<div class="path">Asleep · downloads and deletes wait for it</div>':'');
+const list=()=>'<div class="body">'+DOCS.map((d,i)=>{const on=sel.has(i);return row({...d,sel:on,end:'<span class="cb'+(on?' on':'')+'">'+(on?ic('check',16,2.5):'')+'</span>'}).replace('<div class="row','<button type="button" role="checkbox" aria-checked="'+on+'" data-i="'+i+'" data-key="r'+i+'" class="row').replace(/<\/div>$/,'</button>');}).join('')+'</div>';
+const item=k=>btnA(k,0,'hit',row({t1:label(k),cls:'s1'}).replace('<div class="txt">','<span class="lead">'+ic(A[k][1])+'</span><div class="txt">'));
+const sheet=(x,l)=>open[x]?'<div class="shade" data-shut><div class="sheet" role="dialog" aria-label="More actions"><div class="bar"><h3 style="padding-left:12px">'+sel.size+' selected</h3><button type="button" class="btn ter" data-shut data-key="shut">Close</button></div>'+l.map(item).join('')+'</div></div>':'';
+const short={inv:'Invert',ren:'Rename',paths:'Copy paths',dup:'Duplicate',mv:'Move to',cp:'Copy to',relay:'Send to PC',cmp:'Compare',share:'Share',det:'Details',mark:'Bookmark',more:'More'};
+const base=['cut','copy','zip','dl','del'],withMore=[...base,'more'];
+const tools=()=>chipsToday();
+const wrap=cls=>'<div class="chips wrap '+cls+'">'+tools().map(chip).join('')+'</div>';
+const tile=k=>btnA(k,0,'tile',ic(A[k][1],22)+'<span>'+(k==='ren'&&sel.size>1?'Batch rename':short[k])+'</span>',label(k));
+const grid=cls=>'<div class="tgrid '+cls+'">'+tools().map(tile).join('')+'</div>';
+const pair=()=>'<div class="tgrid pairs low">'+tools().map(k=>btnA(k,0,'pairb',ic(A[k][1],18)+'<span>'+(k==='ren'&&sel.size>1?'Batch rename':short[k])+'</span>',label(k))).join('')+'</div>';
+const panel=(x,inner)=>open[x]?'<div class="shade" data-shut><div class="sheet" role="dialog" aria-label="More actions"><div class="bar"><h3 style="padding-left:12px">'+sel.size+' selected</h3><button type="button" class="btn ter" data-shut data-key="shut">Close</button></div>'+inner+'</div></div>':'';
+const menu=x=>open[x]?'<div class="veil" data-shut><div class="menu" role="menu">'+tools().map(k=>btnA(k,0,'mi',ic(A[k][1],20)+label(k))).join('')+'<button type="button" class="mi" data-shut data-key="shut">'+ic('x',20)+'Close menu</button></div></div>':'';
+const topMore=()=>head().replace(/<\/div>$/,'<button type="button" class="ib" data-open data-key="more" aria-label="More actions">'+ic('more')+'</button></div>');
+const line=()=>'<button type="button" class="allrow" data-open data-key="more"><span>More actions<small>'+tools().slice(0,3).map(k=>short[k]).join(', ')+' and '+(tools().length-3)+' more</small></span>'+ic('right',20)+'</button>';
+const foot=x=>(open[x]?'<button type="button" class="dim" data-toggle data-key="grab" aria-label="Close more actions"></button>':'')+'<div class="round mix"><button type="button" class="grab" data-toggle data-key="grab" aria-expanded="'+!!open[x]+'" aria-label="'+(open[x]?'Hide':'Show')+' more actions"><span class="handle" style="display:block"></span></button>'+(open[x]?grid(''):'')+bar(withMore)+'</div>';
+const screenMix=x=>(cur=x,'')+head()+path()+list()+foot(x);
+open[1]=true;
+const V=[
+['Closed','The list keeps its space. Tap More or the handle.',screenMix],
+['Open','The grid unfolds and the rest darkens. Tap the dark area to close.',screenMix],
+];
+function draw(){
+ const dark=$('dark').checked,scroll=[...document.querySelectorAll('.scr .body,.chips')].map(e=>[e.scrollTop,e.scrollLeft]);
+ $('strip').innerHTML=V.map(([t,d,f],x)=>'<figure class="v'+(x+1)+'" data-x="'+x+'">'+screen(f(x)+'<div class="toast2" role="status"></div>',dark)+'<figcaption><b>'+t+'</b>'+d+'</figcaption></figure>').join('');
+ document.querySelectorAll('.scr .body,.chips').forEach((e,i)=>{if(scroll[i]){e.scrollTop=scroll[i][0];e.scrollLeft=scroll[i][1];}});
+}
+const still=matchMedia('(prefers-reduced-motion: reduce)'),busy={};
+function motion(x,out){
+ const q=s=>document.querySelector('#strip>figure[data-x="'+x+'"] '+s),g=q('.tgrid'),dim=q('.dim');if(!g||still.matches)return null;
+ const cs=getComputedStyle(g),full={height:g.offsetHeight+'px',paddingTop:cs.paddingTop,paddingBottom:cs.paddingBottom},none={height:'0px',paddingTop:'0px',paddingBottom:'0px'};
+ const t={duration:out?180:280,easing:out?'cubic-bezier(.4,0,1,1)':'cubic-bezier(.2,0,0,1)',fill:out?'forwards':'backwards'};
+ g.style.overflow='hidden';dim.animate({opacity:out?[1,0]:[0,1]},t);
+ g.querySelectorAll('.tile').forEach((e,i)=>{const k=[{opacity:0,translate:'0 12px'},{opacity:getComputedStyle(e).opacity,translate:'0 0'}];e.animate(out?k.reverse():k,out?t:{...t,duration:220,delay:40+i*25});});
+ return g.animate(out?[full,none]:[none,full],t);
+}
+function toggle(x,to,key){
+ if(busy[x])return;
+ if(to){open[x]=true;act(x,key);motion(x);return;}
+ const done=()=>{busy[x]=false;open[x]=false;act(x,key);},a=motion(x,true);
+ if(a){busy[x]=true;a.finished.then(done,done);}else done();
+}
+function act(x,key){draw();const el=document.querySelector('#strip>figure[data-x="'+x+'"] [data-key="'+key+'"]');if(el)el.focus({preventScroll:true});}
+$('strip').addEventListener('click',ev=>{
+ const fg=ev.target.closest('figure[data-x]');if(!fg)return;const x=fg.dataset.x,b=ev.target.closest('button');
+ if(!b){if(ev.target.matches('.shade')){open[x]=false;act(x,'more');}return;}const d=b.dataset;
+ if('i'in d){const i=+d.i;sel.has(i)?sel.delete(i):sel.add(i);act(x,d.key);}
+ else if('clear'in d){sel.clear();act(x,'clear');}
+ else if('all'in d){if(sel.size===DOCS.length)sel.clear();else DOCS.forEach((_,i)=>sel.add(i));act(x,'all');}
+ else if('toggle'in d){toggle(x,!open[x],d.key);}
+ else if('open'in d){open[x]=true;act(x,'shut');}
+ else if('shut'in d){open[x]=false;act(x,'more');}
+ else if(d.go){if(d.go==='Invert selection'){DOCS.forEach((_,i)=>sel.has(i)?sel.delete(i):sel.add(i));open[x]=false;act(x,'inv');return;}
+  open[x]=false;draw();const t=document.querySelector('#strip>figure[data-x="'+x+'"] .toast2');t.textContent=d.go+(off()&&(d.go==='Download'||d.go==='Delete')?' waits for the computer':' · sample');t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1500);}
+});
+$('strip').addEventListener('keydown',ev=>{const fg=ev.target.closest('figure[data-x]');if(ev.key==='Escape'&&fg&&open[fg.dataset.x])toggle(fg.dataset.x,false,'more');});
+document.querySelector('.ctl').addEventListener('change',draw);
+draw();
+})();
+</script><script>(()=>{const pick=[0,1];const run=()=>{[...document.querySelectorAll('figure')].filter(f=>!f.closest('.scr')).forEach((f,n)=>{if(pick&&!pick.includes(n))f.style.display='none'});document.querySelectorAll('main>header,main>.rules').forEach(e=>e.style.display='none')};run();addEventListener('load',run);new MutationObserver(run).observe(document.body,{childList:true,subtree:true});const post=()=>parent.postMessage({ringH:document.body.scrollHeight,f:location.pathname.split('/').pop()},'*');addEventListener('load',()=>setTimeout(post,600));new ResizeObserver(post).observe(document.body)})()</script><script src="ring-motion.js"></script><script src="ring-center.js"></script><script src="ring-color.js"></script>
+</body></html>

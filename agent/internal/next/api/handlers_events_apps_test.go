@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"slices"
 	"testing"
 
 	evhub "github.com/ZaidQamhieh/rfe/agent/internal/events"
@@ -17,10 +18,13 @@ func TestAppsEventsReachOnlyDevicesThatMayViewApps(t *testing.T) {
 	k.hub.Publish(evhub.KindApps)
 	k.hub.Publish(evhub.KindFiles)
 	k.hub.Publish(evhub.KindSettings)
-	for _, want := range []string{evhub.KindFiles, evhub.KindSettings, evhub.KindApps} {
-		if got := vs.next(t); got != want {
-			t.Fatalf("device with ViewApps got %q, want %q", got, want)
-		}
+	// The stream may wake between two publishes, so only the set of kinds is fixed, not their order.
+	got := []string{vs.next(t), vs.next(t), vs.next(t)}
+	slices.Sort(got)
+	want := []string{evhub.KindFiles, evhub.KindSettings, evhub.KindApps}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("device with ViewApps got %q, want %q", got, want)
 	}
 	for _, want := range []string{evhub.KindFiles, evhub.KindSettings} {
 		if got := ps.next(t); got != want {

@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** A resumed download was answered with a full body, so the partial file no longer matches. */
-class RangeNotHonoured : IOException("The server ignored the resume request.")
+class RangeNotHonoured : IOException("Download can’t resume")
 
 /**
  * Plain public HTTPS downloads with the platform's normal TLS trust, for things that are not our own agent (the app
@@ -23,7 +23,7 @@ class PublicHttp(private val client: OkHttpClient = OkHttpClient.Builder().readT
 
   /** Returns the file's size when the body is complete. */
   fun download(id: String, url: String, dest: File, offset: Long): Long {
-    if (!allowCleartext && !url.startsWith("https://")) throw IOException("Only https downloads are allowed.")
+    if (!allowCleartext && !url.startsWith("https://")) throw IOException("Only https downloads allowed")
     dest.parentFile?.mkdirs()
     val req = Request.Builder().url(url).apply { if (offset > 0) header("Range", "bytes=$offset-") }.build()
     val call = client.newCall(req)

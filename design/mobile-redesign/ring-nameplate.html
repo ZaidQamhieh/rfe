@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ring · RFE mobile · Nameplate</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ring-kit.css"><style>.g .strip{flex-wrap:wrap;overflow:visible}.rr-note{margin:8px 24px 4px;font-size:13px;color:var(--ink-2)}</style><style>.scr.scr .bar:has(.field){margin-bottom:12px}.scr.scr.scr:has(>.scrim)>.sb{box-shadow:none}</style></head>
+<body class="g">
+<main>
+<header>
+  <div>
+    <h1>RFE mobile, redesigned: Nameplate</h1>
+    <p>Your computers are machines you own, so the app reads like the label on a machine: plain, legible and exact. It takes its life from the desktop app: yellow folders, real file and computer objects, a graphite main action like the app icon, and status dots that mean something.</p>
+    <div class="swatches">
+      <span class="sw"><i style="background:#f3f3f0"></i>Page</span>
+      <span class="sw"><i style="background:#1a1a1a"></i>Graphite: main action, selection, progress</span>
+      <span class="sw"><i style="background:#3f7d32"></i>Reachable, finished</span>
+      <span class="sw"><i style="background:#9a5b0b"></i>Waiting on you</span>
+      <span class="sw"><i style="background:#b3261e"></i>Deletes, broken</span>
+    </div>
+  </div>
+  <div class="rules">
+    <div><b>Same product as the desktop</b>Figtree and JetBrains Mono, the desktop’s graphite, taken from the app icon, for the one main action, selection and progress, and its grey selected rows with a fine border.</div>
+    <div><b>Things have colour, actions don’t</b>Folders, files, computers, phones and places use the desktop’s Fluent flat emoji, so a folder is yellow and a film is a film strip. Buttons and tools stay as duotone line icons.</div>
+    <div><b>A computer has a nameplate</b>Its picture, its name, a status dot and a word for the state. The lamp is never the only signal.</div>
+    <div><b>Names keep their ends</b>Long names are cut in the middle, so “…draft v7 (Leila’s comments).docx” keeps the version and the type.</div>
+    <div><b>Flat, not carded</b>Rows sit on the page. Sheets appear only for a short choice. There are no cards anywhere.</div>
+    <div><b>Three corner sizes</b>16 for sheets that slide in, 8 for anything you press, 3 to 4 for files and photos.</div>
+    <div><b>One graphite button</b>One filled button per screen, raised like the desktop’s. Others are outlined or plain text. Red text only for delete, block and forget.</div>
+    <div><b>The product is the picture</b>Colour and detail go into what RFE actually shows: the computer’s own pairing window, the 8-digit number both screens must match, a spreadsheet, a waveform and a photo. The chrome around them stays grey.</div>
+    <div><b>Three places, labelled</b>Computers, This phone, Transfers. Settings and owner tools sit in the computer’s menu, where they apply.</div>
+  </div>
+</header>
+
+<section id="s"></section>
+
+<h2>References and what was taken</h2>
+<p>Real products and objects, each for one thing.</p>
+<div class="refs">
+  <div><b>Material Files and Files by Google</b>Android list density, long-press to select, the contextual top bar and the Android back behaviour.</div>
+  <div><b>Rating plates on appliances and lab equipment</b>The computer header: an engraved-looking name, one line of facts, a status lamp beside a word.</div>
+  <div><b>SBB and DB timetable boards</b>Transfers: fixed columns, tabular figures, plain status words (“Paused”, “3 min left”) instead of icons.</div>
+  <div><b>Fastmail for Android</b>Flat dense rows with no cards, one accent used sparingly, sheets only for short choices.</div>
+  <div><b>RFE desktop v5</b>The palette, fonts, emoji set, raised graphite button and duotone icons, so moving between phone and computer feels like one app.</div>
+  <div><b>Android photo pickers</b>The photo grid: date headings, square cells, a checkbox in the corner and the photo shrinking when picked.</div>
+</div>
+
+<h2>Removed in the subtraction pass</h2>
+<p>Things that were drawn, then taken out because they did not help anyone do anything.</p>
+<ul class="cut">
+  <li><b>A storage bar on the home screen.</b> Free space is one line of text on the drive that has it.</li>
+    <li><b>A floating “+” button.</b> Sending files belongs to a folder, so it lives in the empty folder and the selection bar.</li>
+  <li><b>A fourth and fifth tab.</b> Search, Shared links and Settings are not places you visit; they are reached from where they apply.</li>
+  <li><b>Unread-style count badges.</b> The Transfers tab shows a plain number beside its label, in the text colour.</li>
+  <li><b>Welcome carousel.</b> First run is one screen with one button.</li>
+  <li><b>“Stop after one download” on share links.</b> The agent does not offer it; the mockup only shows what RFE can do.</li>
+  <li><b>An empty first-run screen.</b> It now shows what RFE looks like on the computer, so you know what to look for before you walk over.</li>
+  <li><b>Bold everywhere.</b> Titles dropped from 600 to 500; size and colour carry the hierarchy.</li>
+  <li><b>Tight tracking on small text and wide mono punctuation.</b> Only the digits are monospaced now.</li>
+  <li><b>Addresses and ports.</b> Kept, but under a closed “Technical details”. Fingerprint values are never shown.</li>
+</ul>
+<p style="margin-top:48px;font-size:13px;color:#6a6c64">Polished with the unslop method by Damir Sokolovsky (@heydamir), CC BY 4.0. Photos are drawn stand-ins for real thumbnails. Emoji: Microsoft Fluent Emoji Flat (MIT, emoji/LICENSE.txt).</p>
+</main>
+<script src="screens.js"></script>
+<script>
+const groups = [
+  ['A computer and its files', 'The header is the computer’s nameplate; tap the name to switch. The path line under the title is tappable, segment by segment.', [
+    ['switcher', 'Switching computers', 'Every state has words and its own button: Wake, Review.'],
+    ['docs', 'A folder', 'Folders first, sizes in a mono column. Long, duplicate, right-to-left and extension-less names.'],
+    ['photos', 'Photos, three picked', 'Grid because the content is photos. Labelled actions replace the tabs while picking.'],
+  ]],
+  ['One file and its actions', 'Every action is a labelled button or row. Nothing depends on a swipe.', [
+    ['share', 'Share link', 'Three durations as radio rows. The sheet says the computer has to stay on.'],
+  ]],
+  ['Moving files and this phone', 'Transfers is ordered by what needs an answer, like a departures board with a problems column on top.', [
+    ['phone', 'This phone', 'Photo backup, files kept offline (one has changed on the computer) and files shared into RFE.'],
+  ]],
+  ['Empty, offline, broken, loading', 'Every one of these says what happened and offers the next step in the same place a populated screen puts its content.', [
+    ['emptyFolder', 'Empty folder', 'Offers the two things you can do in a folder with nothing in it.'],
+    ['asleep', 'Computer asleep', 'Wake through another computer; files kept offline still open.'],
+    ['lost', 'Connection lost', 'The page stays readable, dimmed, with the problem stated on top.'],
+    ['identity', 'Identity changed', 'Explains both the harmless and the bad reason, and stops before anything is sent.'],
+    ['noResults', 'No results', 'Suggests the likely spelling and a wider search.'],
+    ['movesEmpty', 'No transfers', 'Says what will appear here.'],
+    ['loading', 'Reading a big folder', 'Rows arrive as they are read; a thin line under the toolbar shows work.'],
+  ]],
+  ['Dark', 'Same palette inverted: warm graphite, not black, and the lamps lightened to keep their contrast.', [
+    ['docsDark', 'A folder, dark', ''],
+  ]],
+];
+// follow the agreed Ring pages
+S.photos = S.photos.replace(/<div class="acts">.*?<\/div>/s, () => '<div class="acts">' + ["<svg class=\"i\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"3\"></circle><circle cx=\"6\" cy=\"18\" r=\"3\"></circle><path d=\"M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12\"></path></svg>Cut","<svg class=\"i duo\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"8\" y=\"8\" width=\"14\" height=\"14\" rx=\"2\"></rect><path d=\"M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2\"></path></svg>Copy","<svg class=\"i duo\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"2\" y=\"3\" width=\"20\" height=\"5\" rx=\"1\"></rect><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4\"></path></svg>Compress","<svg class=\"i duo\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3\"></path></svg>Download","<svg class=\"i duo\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"></path></svg>Delete","<svg class=\"i\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"5\" r=\"1.1\" fill=\"currentColor\"></circle><circle cx=\"12\" cy=\"12\" r=\"1.1\" fill=\"currentColor\"></circle><circle cx=\"12\" cy=\"19\" r=\"1.1\" fill=\"currentColor\"></circle></svg>More"].map(c => '<a>' + c + '</a>').join('') + '</div>');
+S.photos = S.photos.replace(/<a>(<svg(?:(?!<\/a>).)*Delete)<\/a>/s, '<a style="color:var(--stop,#b3261e)">$1</a>');
+S.access = S.access.replace(/<div class="sec[^>]*>(?:(?!Allowed).)*?Asking to come in.*?(?=<div class="sec[^>]*>[^]*?Allowed)/s, '<p class="rr-note">Allow new phones on computer.</p>');
+const ring = (i, t, p) => '<div class="empty"><div class="obj">' + ic(i, 40, 1.7) + '</div><h5>' + t + '</h5><p>' + p + '</p></div>';
+S.noResults = screen('<div class="bar"><a class="ib">' + ic('back') + '</a><div style="flex:1;padding-right:8px"><div class="field focus">' + ic('search', 20) + '<span>reciept</span><i class="caret"></i></div></div></div><div class="row"><span class="lead">' + ic('sliders') + '</span><div class="txt"><div class="t1">Filters</div><div class="t2">Studio PC · any type</div></div></div><div class="body">' + ring('search', 'No “reciept” on Studio PC', 'Try every computer.').replace(/<\/div>$/, () => '<div class="btns">' + btn('Search all computers', 'pri') + btn('Search “receipt”', 'ter') + '</div></div>') + '</div>');
+S.movesEmpty = screen('<div class="bar"><h3 style="padding-left:12px">Transfers</h3></div><div class="body">' + ring('updown', 'Nothing is moving', 'Saved and sent files appear.') + '</div>' + nav('moves'));
+S.docs = S.docs; const D = { ...S, docs: S.docs(), docsDark: S.docs(true), transfers: S.transfers(), transfersDark: S.transfers(true) };
+const only = new URLSearchParams(location.search).get('only');
+if (only) {
+  document.body.className = ''; document.body.style.cssText = 'margin:0;background:#dcdbd5;padding:12px';
+  document.body.innerHTML = D[only];
+} else {
+  document.getElementById('s').innerHTML = groups.map(([t, p, items]) => `<h2>${t}</h2><p>${p}</p><div class="strip">${items.map(([k, n, c]) => `<figure>${D[k]}<figcaption><b>${n}</b>${c}</figcaption></figure>`).join('')}</div>`).join('');
+}
+</script>
+<script>(()=>{const pick=null;const run=()=>{[...document.querySelectorAll('figure')].filter(f=>!f.closest('.scr')).forEach((f,n)=>{if(pick&&!pick.includes(n))f.style.display='none'});document.querySelectorAll('main>header,main>.rules').forEach(e=>e.style.display='none')};run();addEventListener('load',run);new MutationObserver(run).observe(document.body,{childList:true,subtree:true});const post=()=>parent.postMessage({ringH:document.body.scrollHeight,f:location.pathname.split('/').pop()},'*');addEventListener('load',()=>setTimeout(post,600));new ResizeObserver(post).observe(document.body)})()</script><script src="ring-motion.js"></script><script src="ring-center.js"></script><script src="ring-color.js"></script>
+</body>
+</html>

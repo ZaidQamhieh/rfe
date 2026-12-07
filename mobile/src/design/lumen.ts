@@ -17,40 +17,49 @@ export const LumenType = {
   appbar: { fontSize: 20, lineHeight: 28, fontFamily: FontFamily.medium },
   /** `.sec`: 14/20 500, sentence case */
   sectionLabel: { fontSize: 14, lineHeight: 20, fontFamily: FontFamily.medium },
-  /** `.sheet h4`: 18/24 500 */
-  title: { fontSize: 18, lineHeight: 24, fontFamily: FontFamily.medium },
-  /** `.t1.b`: 16/22 500 */
-  rowTitle: { fontSize: 16, lineHeight: 22, fontFamily: FontFamily.medium },
+  /** Sheet and dialog title: 20/28 500 */
+  title: { fontSize: 20, lineHeight: 28, fontFamily: FontFamily.medium },
+  /** Row title: 15/20 500 */
+  rowTitle: { fontSize: 15, lineHeight: 20, fontFamily: FontFamily.medium },
   /** `.t2`: 14/20 */
   meta: { fontSize: 14, lineHeight: 20, fontFamily: FontFamily.regular },
-  /** `.t1`: 16/22 400 */
-  name: { fontSize: 16, lineHeight: 22, fontFamily: FontFamily.regular },
+  /** A file name in a list: 15/20 400 */
+  name: { fontSize: 15, lineHeight: 20, fontFamily: FontFamily.regular },
   /** `.chip`: 14/20 500 */
   pill: { fontSize: 14, lineHeight: 20, fontFamily: FontFamily.medium },
-  /** `.btn`: 15/20 500 */
-  action: { fontSize: 15, lineHeight: 20, fontFamily: FontFamily.medium },
+  /** Button: 16/20 500 */
+  action: { fontSize: 16, lineHeight: 20, fontFamily: FontFamily.medium },
   /** `.nav a`: 13/16 500 */
   dock: { fontSize: 13, lineHeight: 16, fontFamily: FontFamily.medium },
   /** `.keycap`, `.nav .n`, `.dur`: 12/16 mono 500 */
   monoSmall: { fontSize: 12, lineHeight: 16, fontFamily: FontFamily.monoMedium },
   /** `.code i`: 24/28 mono 500 */
   monoCode: { fontSize: 24, lineHeight: 28, fontFamily: FontFamily.monoMedium },
+  /** Ring figure: mono 500 30/40 */
+  ringFigure: { fontSize: 30, lineHeight: 40, fontFamily: FontFamily.monoMedium },
+  /** Row explanation, note, ring caption: 13/18 */
+  note: { fontSize: 13, lineHeight: 18, fontFamily: FontFamily.regular },
+  /** Group label above a card: 13/16 500 */
+  groupLabel: { fontSize: 13, lineHeight: 16, fontFamily: FontFamily.medium },
+  /** Path and size: mono 12/18 */
+  path: { fontSize: 12, lineHeight: 18, fontFamily: FontFamily.mono },
 } as const;
 
 /** Radii and sizes from the same CSS, in dp. */
 export const LumenSize = {
-  cardRadius: 8,
-  tileRadius: 8,
-  buttonRadius: 8,
-  pillRadius: 8,
-  dockRadius: 8,
-  dockItemRadius: 8,
+  cardRadius: 28,
+  tileRadius: 12,
+  buttonRadius: 999,
+  pillRadius: 999,
+  dockRadius: 0,
+  dockItemRadius: 16,
   /** `.nav`: 76 high. */
   dockHeight: 76,
-  /** `.btn`: 48 high (`.btn.s` is 36). */
-  actionHeight: 48,
+  /** Primary pill 52, dialog pill 44, small outline pill 36. */
+  actionHeight: 52,
+  actionHeightDialog: 44,
   actionHeightSmall: 36,
-  footerActionHeight: 48,
+  footerActionHeight: 52,
   /** `.row .lead`: 40x40. */
   appIconTile: 40,
   cardPadding: 16,

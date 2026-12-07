@@ -33,6 +33,7 @@ jest.mock('../../state/settings', () => ({
   useResolvedVisibility: () => ({}),
   useSettings: (pick: (s: unknown) => unknown) => pick({ state: { overrides: {} }, setOverrides: async () => {} }),
 }));
+jest.mock('../hosts/useWorkspaces', () => ({ useWaking: () => false, wakeHost: async () => 'online' }));
 jest.mock('../hosts/ConnectionDiagnosticsSheet', () => ({ ConnectionDiagnosticsSheet: () => null }));
 jest.mock('./VisibilityEditor', () => ({ VisibilityEditor: () => null }));
 jest.mock('../../design/components', () => {
@@ -43,6 +44,8 @@ jest.mock('../../design/components', () => {
     Disclosure: box('Disclosure'),
     DuoIcon: () => null,
     Emoji: () => null,
+    GroupedCard: box('GroupedCard'),
+    Ring: box('Ring'),
     MockupSwitch: () => null,
     OfflineBanner: ({ text }: { text: string }) => el('Text', null, text),
     ErrorRetry: ({ message }: { message: string }) => el('Text', null, message),
@@ -87,6 +90,10 @@ async function open() {
     mounted = create(createElement(HostSettingsScreen, { host }));
   });
   await advance(7000);
+  // The controls live inside the card rows: open them all.
+  for (const row of mounted!.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityState?.expanded === false)) {
+    await act(async () => row.props.onPress());
+  }
   return mounted!;
 }
 async function close() {
@@ -99,7 +106,7 @@ const control = (r: ReactTestRenderer, label: string): ReactTestInstance =>
   r.root.find((n) => typeof n.type === 'string' && String(n.props.accessibilityLabel ?? '').startsWith(label));
 const usable = (n: ReactTestInstance) => !n.props.disabled && typeof n.props.onPress === 'function';
 /** The controls whose effect happens on the computer. */
-const computerControls = () => [t('agentNameLabel'), t('readOnlyMode'), t('enableShareLinks'), t('bandwidthUploadLimit'), t('bandwidthDownloadLimit'), t('phonesSettingsRow')];
+const computerControls = () => [t('agentNameLabel'), t('readOnlyMode'), t('enableShareLinks'), t('bandwidthUploadLimit'), t('bandwidthDownloadLimit')];
 
 beforeEach(async () => {
   jest.useFakeTimers();

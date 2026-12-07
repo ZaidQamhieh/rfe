@@ -77,6 +77,16 @@ class TransferEngineTest {
     assertEquals(null, req.getHeader("Range"))
   }
 
+  @Test fun aFileAlreadySavedIsListedAsDoneWithoutFetching() {
+    File(dest("s.bin")).apply { parentFile.mkdirs(); writeBytes(ByteArray(10)) }
+    val r = engine.recordDone("s1", "h", "/s.bin", dest("s.bin"))
+    assertEquals(TransferState.DONE, r.state)
+    assertEquals(10L, r.total)
+    assertEquals(10L, r.received)
+    assertEquals(listOf("s1"), engine.list().map { it.id })
+    assertEquals(0, server.requestCount)
+  }
+
   @Test fun refusedDownloadFailsWithTheAgentCodeNotAConnectionError() {
     server.enqueue(MockResponse().setResponseCode(403).setBody("{\"code\":\"CAPABILITY_DENIED\",\"message\":\"device lacks download permission\"}"))
     engine.enqueue("t0", "h", address, "/a.bin", dest("a.bin"))
@@ -329,6 +339,22 @@ class TransferEngineTest {
       assertEquals("a (1).bin", r.savedName)
       assertTrue(r.enqueuedAt >= before)
       assertEquals(r.enqueuedAt, TransferRecord.fromJson(r.toJson()).enqueuedAt)
+    } finally {
+      pub.shutdown()
+    }
+  }
+
+  @Test fun leavesARelayDownloadWhereItsUploadWillReadIt() {
+    val pub = TransferEngine(File(dir, "journal-relay"), creds, timeoutMs = 5000, publisher = { "content://media/external/downloads/11" })
+    try {
+      server.enqueue(full())
+      val folder = File(dir, "relay/p5").also { it.mkdirs() }
+      pub.enqueue("p5", "h", address, "/a.bin", File(folder, "a.bin").path)
+      val end = System.currentTimeMillis() + 10_000
+      while (pub.list().none { it.id == "p5" && it.state == TransferState.DONE } && System.currentTimeMillis() < end) Thread.sleep(20)
+      assertEquals(null, pub.list().first { it.id == "p5" }.publicUri)
+      pub.remove("p5")
+      assertArrayEquals(payload, File(folder, "a.bin").readBytes())
     } finally {
       pub.shutdown()
     }

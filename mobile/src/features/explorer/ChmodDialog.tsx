@@ -1,4 +1,4 @@
-import { Check, Lock } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import { useState } from 'react';
 import { Modal, Pressable as RNPressable, View } from 'react-native';
 
@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { insetPadding } from '../../design/safeInsets';
 import { useScheme } from '../../design/theme';
+import { useReducedMotion } from '../../design/components/useReducedMotion';
 import { FontFamily, Radii, SCRIM, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { humanizeError } from '../../core/humanizeError';
@@ -22,6 +23,7 @@ export function ChmodDialog({ visible, entry, client, onClose, onApplied, disabl
   const c = useScheme();
   const insets = useSafeAreaInsets();
   const toast = useToast();
+  const still = useReducedMotion();
   const [bits, setBits] = useState(() => parseModeBits(entry.mode));
   const [applying, setApplying] = useState(false);
   // Re-seed from the entry each time the dialog opens (adjusted during render, not in an effect).
@@ -43,10 +45,10 @@ export function ChmodDialog({ visible, entry, client, onClose, onApplied, disabl
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType={still ? 'none' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
       <RNPressable style={{ flex: 1, backgroundColor: SCRIM, justifyContent: 'center', ...insetPadding(insets, Spacing.lg) }} onPress={onClose} accessibilityLabel={t('cancelButton')}>
         <RNPressable accessibilityViewIsModal style={{ backgroundColor: c.surfaceContainer, borderRadius: Radii.lg, overflow: 'hidden', maxHeight: '100%' }}>
-          <SheetHero showGrabber={false} badge={<Lock size={24} color={c.primary} />} title={t('metaPermissions')} />
+          <SheetHero showGrabber={false} title={t('metaPermissions')} />
           <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.xs }}>
             <Text variant="headlineSmall" style={{ fontFamily: FontFamily.mono }} accessibilityLabel={t('chmodPermissionsLabel', { symbolic: bitsToSymbolic(bits) })}>{bitsToSymbolic(bits)}</Text>
             <Text variant="bodySmall" muted style={{ fontFamily: FontFamily.mono }}>{bitsToOctal(bits)}</Text>

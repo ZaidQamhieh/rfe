@@ -4,13 +4,13 @@ import { View } from 'react-native';
 import type { Entry } from '../../core/api/models';
 import { formatSize } from '../../core/format';
 import { offlineLine } from '../../core/reachability';
-import { Button, Emoji, Row, Text } from '../../design/components';
+import { Button, Emoji, Group, RingHero, Row, Text } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { FontFamily, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { emojiNameFor } from '../explorer/entryEmoji';
-import { StatusBlock } from '../explorer/FolderStates';
+import { StatusBlock, StatusButtons, type StatusAction } from '../explorer/FolderStates';
 
 type Props = {
   kind: 'asleep' | 'lost' | 'refused';
@@ -33,8 +33,8 @@ type Props = {
 };
 
 /**
- * A computer that is not answering, headed "Offline · last seen ...". Asleep (mockup `asleep`): a grey monitor, Wake it
- * and Try again, then the files kept on this phone. Lost (mockup `lost`): no picture, just that line, one line of
+ * A computer that is not answering, headed "Offline · last seen ...". Asleep (mockup `asleep`): a grey monitor in a ring,
+ * Wake it and Try again, then the files kept on this phone. Lost (mockup `lost`): no picture, just that line, one line of
  * reassurance and two small buttons over a hairline.
  */
 export function ComputerStateView({ kind, name, lastSeen = null, onWake, waking, onRetry, retrying, onCheck, onPair, kept, onOpenKept }: Props) {
@@ -67,42 +67,37 @@ export function ComputerStateView({ kind, name, lastSeen = null, onWake, waking,
       </View>
     );
   }
+  const actions: StatusAction[] = [
+    ...(onWake ? [{ label: t('giWake'), onPress: onWake, busy: waking, icon: (k: string) => <Power size={18} color={k} /> }] : []),
+    { label: t('giTryAgain'), onPress: onRetry, busy: retrying, icon: (k: string) => <RefreshCw size={18} color={k} /> },
+  ];
+  const title = offlineLine(lastSeen);
+  const hint = t('giAsleepBody', { name });
+  if (!kept || kept.length === 0) return <StatusBlock emoji="desktop_computer" off title={title} hint={hint} actions={actions} />;
   return (
     <View>
-      <StatusBlock
-        top={28}
-        emoji="monitor"
-        off
-        title={offlineLine(lastSeen)}
-        hint={t('giAsleepBody', { name })}
-        actions={[
-          ...(onWake ? [{ label: t('giWake'), onPress: onWake, busy: waking, icon: (k: string) => <Power size={18} color={k} /> }] : []),
-          { label: t('giTryAgain'), onPress: onRetry, busy: retrying, icon: (k: string) => <RefreshCw size={18} color={k} /> },
-        ]}
-      />
-      {kept && kept.length > 0 ? (
-        <View>
-          <Text muted accessibilityRole="header" style={[LumenType.sectionLabel, { paddingTop: Spacing.lg, paddingBottom: 6, paddingHorizontal: Spacing.md }]}>
-            {t('keptFromComputer', { computer: name })}
-          </Text>
-          {kept.map((e) => (
-            <Row
-              key={e.path}
-              lead={<Emoji name={emojiNameFor(e)} size={32} />}
-              title={e.name}
-              subtitle={t('keptOpensOffline')}
-              trailing={
-                e.size != null ? (
-                  <Text muted style={{ fontFamily: FontFamily.mono, fontSize: 13, lineHeight: 20 }}>
-                    {formatSize(e.size)}
-                  </Text>
-                ) : undefined
-              }
-              onPress={onOpenKept ? () => onOpenKept(e) : undefined}
-            />
-          ))}
-        </View>
-      ) : null}
+      <RingHero icon={<Emoji name="desktop_computer" size={40} off />} title={title} line={hint} />
+      <View style={{ paddingHorizontal: Spacing.lg, paddingTop: Spacing.md, gap: Spacing.sm }}>
+        <StatusButtons actions={actions} />
+      </View>
+      <Group title={t('keptFromComputer', { computer: name })}>
+        {kept.map((e) => (
+          <Row
+            key={e.path}
+            lead={<Emoji name={emojiNameFor(e)} size={32} />}
+            title={e.name}
+            subtitle={t('keptOpensOffline')}
+            trailing={
+              e.size != null ? (
+                <Text muted style={{ fontFamily: FontFamily.mono, fontSize: 13, lineHeight: 20 }}>
+                  {formatSize(e.size)}
+                </Text>
+              ) : undefined
+            }
+            onPress={onOpenKept ? () => onOpenKept(e) : undefined}
+          />
+        ))}
+      </Group>
     </View>
   );
 }

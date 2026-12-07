@@ -23,18 +23,21 @@ type Props = {
   onZoomChange?: (zoomed: boolean) => void;
   /** A horizontal swipe on a page that holds the touch itself (images); the pager moves to the neighbour. */
   onSwipe?: (dir: SwipeDirection) => void;
+  /** A single tap on a photo, and whether the photo can take one yet. */
+  onTap?: () => void;
+  onReady?: (ready: boolean) => void;
   onText?: (path: string, text: string | null) => void;
 };
 
 const noop = () => {};
 
 /** Port of _viewerFor: the chromeless per-kind viewer for one pager page. */
-export const PreviewPage = memo(function PreviewPage({ host, entry, isCurrent, lineNumbers = false, rawMarkdown = false, follow = false, onZoomChange = noop, onSwipe, onText = noop }: Props) {
+export const PreviewPage = memo(function PreviewPage({ host, entry, isCurrent, lineNumbers = false, rawMarkdown = false, follow = false, onZoomChange = noop, onSwipe, onTap, onReady, onText = noop }: Props) {
   const reportText = useCallback((text: string | null) => onText(entry.path, text), [onText, entry.path]);
   const kind = previewKindOf(entry);
   switch (kind) {
     case 'image':
-      return <ImageViewer host={host} entry={entry} onZoomChange={isCurrent ? onZoomChange : undefined} onSwipe={isCurrent ? onSwipe : undefined} />;
+      return <ImageViewer host={host} entry={entry} onZoomChange={isCurrent ? onZoomChange : undefined} onSwipe={isCurrent ? onSwipe : undefined} onTap={isCurrent ? onTap : undefined} onReady={isCurrent ? onReady : undefined} />;
     case 'text':
       return <TextViewer host={host} entry={entry} showLineNumbers={lineNumbers} follow={follow && isCurrent} onText={reportText} />;
     case 'markdown':

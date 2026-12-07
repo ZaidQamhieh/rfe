@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Activity, Download, Folder, LayoutGrid, Link as LinkIcon, Lock, Monitor, Network, Pencil, Play, RefreshCw, ScrollText, Settings, ShieldCheck, Trash2, Upload, UserRound, type LucideIcon } from 'lucide-react-native';
+import { Activity, EllipsisVertical, RefreshCw, Settings } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,15 +9,14 @@ import { AgentApiError } from '../../../core/api/agentClient';
 import { CertPinMismatch, normalizeFingerprint } from '../../../core/api/pin';
 import { formatDate, relativeOrDate } from '../../../core/format';
 import type { Host } from '../../../core/models/host';
-import { GroupedCard, IconTile, Loading, PageHead, SectionLabel, StatePill, Text, useDialogs } from '../../../design/components';
-import { LumenSize, LumenType } from '../../../design/lumen';
+import { AppBarIconButton, Button, Emoji, Group, Loading, RingHero, Row, Text, useDialogs, type EmojiName } from '../../../design/components';
+import { LumenType } from '../../../design/lumen';
 import { Spacing } from '../../../design/tokens';
-import { useRoles, useScheme } from '../../../design/theme';
-import { MethodRow, MetaPill, PermissionRow, StackTopBar } from '../../../features/hosts/LumenRows';
+import { useScheme } from '../../../design/theme';
 import { HostGone } from '../../../features/hosts/HostGone';
 import { useHostById } from '../../../features/hosts/useHostById';
 import { useHostStatus } from '../../../features/hosts/useHostStatus';
-import { buildPermissions, type AppsProbe, identityState, PERMISSION_COPY, type IdentityState, type PermissionKey } from '../../../features/hosts/trustLogic';
+import { buildPermissions, type AppsProbe, identityState, PERMISSION_COPY, type PermissionKey } from '../../../features/hosts/trustLogic';
 import { humanizeError } from '../../../core/humanizeError';
 import { ComputerStateView } from '../../../features/hosts/ComputerStateView';
 import { GettingInBar, IdentityChangedView, TechnicalDetails } from '../../../features/pairing/GettingInViews';
@@ -25,6 +24,8 @@ import { useActiveHost } from '../../../state/activeHost';
 import { auditLabel } from '../../../features/settings/hostSettingsLogic';
 import { t } from '../../../i18n';
 import { clientForHost, hostStore } from '../../../services';
+
+const MIN_CHECK_MS = 1500;
 
 type Loaded = { status: AgentStatus; me: Device | undefined; audit: AuditEntry[] | null; apps: AppsProbe };
 type Snapshot = { pinned: boolean | null; pin: string | null; outcome: 'loading' | 'ok' | 'pinMismatch' | 'failed'; loaded: Loaded | null; error: string | null };
@@ -53,7 +54,6 @@ async function probeApps(client: { listApps: () => Promise<{ launchAllowed: bool
 
 function Trust({ host }: { host: Host }) {
   const c = useScheme();
-  const roles = useRoles();
   const router = useRouter();
   const dialogs = useDialogs();
   const insets = useSafeAreaInsets();
@@ -62,7 +62,6 @@ function Trust({ host }: { host: Host }) {
   const { lastSeen } = useHostStatus(host);
 
   const fetchAll = useCallback(async (): Promise<Snapshot> => {
-    // The saved certificate fingerprint is public, so it can be shown even when the computer does not answer.
     const pin = normalizeFingerprint(await hostStore.getPin(host.id));
     const pinned = pin !== null;
     try {
@@ -79,16 +78,22 @@ function Trust({ host }: { host: Host }) {
     }
   }, [host]);
 
+  /** The check, held on screen long enough to be read: an unreachable computer fails almost at once. */
+  const check = useCallback(
+    async () => (await Promise.all([fetchAll(), new Promise<void>((done) => setTimeout(done, MIN_CHECK_MS))]))[0],
+    [fetchAll],
+  );
+
   useEffect(() => {
     let live = true;
-    void fetchAll().then((s) => live && setSnap(s));
+    void check().then((s) => live && setSnap(s));
     return () => {
       live = false;
     };
-  }, [fetchAll]);
+  }, [check]);
   const reload = async () => {
     setSnap((s) => ({ ...s, outcome: 'loading' }));
-    setSnap(await fetchAll());
+    setSnap(await check());
   };
 
   const identity = identityState({ pinned: snap.pinned, outcome: snap.outcome });
@@ -111,16 +116,18 @@ function Trust({ host }: { host: Host }) {
     else if (picked === 'settings') goSettings();
   };
 
-  const icons: Record<PermissionKey, { icon: LucideIcon; tone: string }> = {
-    browse: { icon: Folder, tone: roles.folder },
-    download: { icon: Download, tone: roles.transfer },
-    upload: { icon: Upload, tone: roles.transfer },
-    modify: { icon: Pencil, tone: roles.doc },
-    delete: { icon: Trash2, tone: roles.warn },
-    share: { icon: LinkIcon, tone: roles.route },
-    viewApps: { icon: LayoutGrid, tone: c.primary },
-    launchApps: { icon: Play, tone: roles.transfer },
+  const icons: Record<PermissionKey, EmojiName> = {
+    browse: 'file_folder',
+    download: 'inbox_tray',
+    upload: 'outbox_tray',
+    modify: 'memo',
+    delete: 'wastebasket',
+    share: 'link',
+    viewApps: 'window',
+    launchApps: 'window',
   };
+  const thing = (name: EmojiName) => <Emoji name={name} size={40} />;
+  const value = (label: string) => <Text muted style={LumenType.meta}>{label}</Text>;
 
   /** Forget the computer after one confirmation; its saved identity, token and cached files go with it. */
   const forget = async () => {
@@ -148,24 +155,15 @@ function Trust({ host }: { host: Host }) {
         <Stack.Screen options={{ headerShown: false }} />
         <GettingInBar onClose={() => router.back()} back />
         <ComputerStateView kind="lost" name={host.label} lastSeen={lastSeen} onRetry={() => void reload()} onCheck={goConnect} />
-        <View style={{ paddingVertical: Spacing.md2, paddingHorizontal: Spacing.md }}>
-          <Text style={LumenType.meta} color={c.onSurfaceVariant}>
-            {t('trustPinned')}
-          </Text>
-          <Text style={[LumenType.meta, { marginTop: Spacing.sm }]} color={c.onSurfaceVariant}>
-            {t('aboutComputerTechFingerprint')}
-          </Text>
-          <Text style={LumenType.name} selectable>
-            {snap.pin}
-          </Text>
-        </View>
+        <Text muted style={[LumenType.note, { paddingVertical: Spacing.md2, paddingHorizontal: Spacing.md, textAlign: 'center' }]}>
+          {t('trustPinned')}
+        </Text>
         <TechnicalDetails lines={[host.address, snap.error ?? '']} />
       </View>
     );
   }
 
-  const headline = IDENTITY_COPY[identity];
-  const pill = identity === 'verified' ? <StatePill label={t('trustProtected')} icon={ShieldCheck} tone="safe" /> : <StatePill label={t('trustChecking')} tone="muted" />;
+  const verified = identity === 'verified';
   const pinnedLine =
     snap.pinned === null
       ? t('trustCheckingSaved')
@@ -175,11 +173,20 @@ function Trust({ host }: { host: Host }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ headerShown: false }} />
-      <StackTopBar context={t('trustContext', { host: host.label })} sub={t('trustIdentitySub')} right={pill} onMore={more} />
+      <Stack.Screen
+        options={{
+          headerShown: true,
+          title: t('trustTitle'),
+          headerRight: () => (
+            <AppBarIconButton label={t('moreTooltip')} onPress={() => void more()}>
+              <EllipsisVertical size={22} color={c.onSurfaceVariant} />
+            </AppBarIconButton>
+          ),
+        }}
+      />
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 28, gap: 10 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + Spacing.xl }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -191,138 +198,70 @@ function Trust({ host }: { host: Host }) {
           />
         }
       >
-        <View style={{ marginHorizontal: -18 }}>
-          <PageHead title={t('trustTitle')} subtitle={t('trustPageSubtitle')} />
-        </View>
+        <RingHero icon={<Emoji name="key" size={40} />} tone={verified ? 'go' : 'ink'} title={t(verified ? 'trustIsTrusted' : 'trustCheckingName', { name: host.label })} line={pinnedLine} />
+        {snap.outcome === 'loading' && snap.loaded === null ? <ActivityIndicator style={{ marginTop: Spacing.md }} color={c.primary} /> : null}
+        {snap.error ? (
+          <Text muted style={[LumenType.note, { paddingHorizontal: Spacing.xl, paddingTop: Spacing.sm, textAlign: 'center' }]}>
+            {snap.error}
+          </Text>
+        ) : null}
 
-        <GroupedCard style={{ gap: Spacing.md2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md2 }}>
-            <IconTile icon={ShieldCheck} color={identity === 'verified' ? roles.safe : c.onSurfaceVariant} size={46} radius={16} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={LumenType.title} numberOfLines={1}>
-                {host.label}
-              </Text>
-              <Text style={[LumenType.meta, { marginTop: 2 }]} color={c.onSurfaceVariant} numberOfLines={3}>
-                {headline.subtitle}
-              </Text>
-            </View>
-            <StatePill label={headline.pill} tone={headline.tone} />
-          </View>
-          <View style={{ padding: 14, borderRadius: LumenSize.tileRadius, backgroundColor: c.surfaceContainerHigh }}>
-            <Text style={LumenType.meta} color={c.onSurfaceVariant}>
-              {pinnedLine}
-            </Text>
-            {snap.outcome === 'loading' && snap.loaded === null ? <ActivityIndicator style={{ alignSelf: 'flex-start', marginTop: Spacing.sm }} color={c.primary} /> : null}
-          </View>
-          {snap.error ? (
-            <Text style={LumenType.meta} color={c.onSurfaceVariant}>
-              {snap.error}
-            </Text>
-          ) : null}
-        </GroupedCard>
-
-        <View style={{ marginTop: 6 }}>
-          <SectionLabel title={t('trustThisPhoneCan')} />
-        </View>
         {loaded ? (
           <>
-            <GroupedCard padded={false} style={{ paddingHorizontal: 14, paddingVertical: 2 }}>
-              {buildPermissions(loaded.status, loaded.me, loaded.apps).map((p, i, all) => {
-                const copy = PERMISSION_COPY[p.key];
-                const v = icons[p.key];
-                return (
-                  <PermissionRow
-                    key={p.key}
-                    icon={v.icon}
-                    tone={v.tone}
-                    title={copy.title}
-                    subtitle={p.note ?? copy.subtitle}
-                    last={i === all.length - 1}
-                    right={<MetaPill label={p.allowed === null ? t('trustNotReported') : p.allowed ? t('phonesAllowed') : t('trustNotAllowed')} strong={p.allowed === true} />}
-                  />
-                );
-              })}
-            </GroupedCard>
+            <Group title={t('trustThisPhoneCan')}>
+              {buildPermissions(loaded.status, loaded.me, loaded.apps).map((p) => (
+                <Row
+                  key={p.key}
+                  lead={thing(icons[p.key])}
+                  title={PERMISSION_COPY[p.key].title}
+                  subtitle={p.note ?? PERMISSION_COPY[p.key].subtitle}
+                  trailing={value(p.allowed === null ? t('trustNotReported') : p.allowed ? t('phonesAllowed') : t('trustNotAllowed'))}
+                />
+              ))}
+            </Group>
             {loaded.me?.jailRoot ? (
-              <Text style={[LumenType.meta, { paddingHorizontal: Spacing.xs }]} color={c.onSurfaceVariant}>
+              <Text muted style={[LumenType.note, { paddingHorizontal: Spacing.xl, paddingTop: Spacing.sm }]}>
                 {t('limitedTo', { path: loaded.me.jailRoot })}
               </Text>
             ) : null}
-          </>
-        ) : snap.outcome === 'loading' ? (
-          <View style={{ paddingVertical: Spacing.lg, alignItems: 'center' }}>
-            <ActivityIndicator color={c.primary} />
-          </View>
-        ) : (
-          <GroupedCard>
-            <Text style={LumenType.meta} color={c.onSurfaceVariant}>
-              {t('trustAccessShownLater')}
-            </Text>
-          </GroupedCard>
-        )}
-
-        {loaded ? (
-          <>
-            <View style={{ marginTop: 6 }}>
-              <SectionLabel title={t('trustAccessAndSafety')} />
-            </View>
-            <GroupedCard padded={false} style={{ paddingHorizontal: 14, paddingVertical: 2 }}>
-              <PermissionRow icon={Lock} tone={loaded.status.readOnly ? roles.warn : c.onSurfaceVariant} title={t('readOnlyMode')} subtitle={loaded.status.readOnly ? t('writesRejected') : t('phoneCanModify')} right={<MetaPill label={loaded.status.readOnly ? t('switchOn') : t('switchOff')} strong />} />
-              <PermissionRow icon={LinkIcon} tone={roles.route} title={t('enableShareLinks')} subtitle={loaded.status.allowSharing ? t('shareLinksEnabledHint') : t('shareLinksDisabledHint')} right={<MetaPill label={loaded.status.allowSharing ? t('switchOn') : t('switchOff')} strong />} />
-              <PermissionRow
-                icon={UserRound}
-                tone={c.primary}
-                title={t('trustSignedInWith')}
-                subtitle={loaded.me ? (loaded.me.viaLogin ? t('trustHostAccount') : t('trustOneTimeCode')) : undefined}
-                right={<MetaPill label={loaded.me ? (loaded.me.viaLogin ? t('trustAccount') : t('pairingCodeLabel')) : t('trustNotReported')} strong />}
-              />
-              <PermissionRow
-                icon={Monitor}
-                tone={c.onSurfaceVariant}
+            <Group title={t('trustAccessAndSafety')}>
+              <Row lead={thing('locked_with_key')} title={t('readOnlyMode')} subtitle={loaded.status.readOnly ? t('writesRejected') : loaded.status.fileCapabilities?.modify === false ? undefined : t('phoneCanModify')} trailing={value(loaded.status.readOnly ? t('switchOn') : t('switchOff'))} />
+              <Row lead={thing('link')} title={t('enableShareLinks')} subtitle={loaded.status.allowSharing ? t('shareLinksEnabledHint') : undefined} trailing={value(loaded.status.allowSharing ? t('switchOn') : t('switchOff'))} />
+              <Row lead={thing('bust_in_silhouette')} title={t('trustSignedInWith')} trailing={value(loaded.me ? (loaded.me.viaLogin ? t('trustAccount') : t('pairingCodeLabel')) : t('trustNotReported'))} />
+              <Row
+                lead={thing('mobile_phone')}
                 title={t('trustPaired')}
                 subtitle={loaded.me?.created ? `${formatDate(new Date(loaded.me.created))}${loaded.me.lastVersion ? ` · ${t('trustAppVersion', { version: loaded.me.lastVersion })}` : ''}` : undefined}
-                last
-                right={<MetaPill label={loaded.me?.created ? relativeOrDate(new Date(loaded.me.created)) : t('trustNotReported')} strong />}
+                trailing={value(loaded.me?.created ? relativeOrDate(new Date(loaded.me.created)) : t('trustNotReported'))}
               />
-            </GroupedCard>
+            </Group>
           </>
-        ) : null}
+        ) : snap.outcome === 'loading' ? null : (
+          <Text muted style={[LumenType.note, { paddingHorizontal: Spacing.xl, paddingTop: Spacing.md, textAlign: 'center' }]}>
+            {t('trustAccessShownLater')}
+          </Text>
+        )}
 
-        <View style={{ marginTop: 6 }}>
-          <SectionLabel title={t('trustActivityTitle')} />
-        </View>
         {loaded && owner && loaded.audit && loaded.audit.length > 0 ? (
-          <GroupedCard padded={false} style={{ paddingHorizontal: 14, paddingVertical: 2 }}>
-            {loaded.audit.slice(0, AUDIT_SHOWN).map((e, i, all) => (
-              <PermissionRow
-                key={e.id}
-                icon={ScrollText}
-                tone={c.onSurfaceVariant}
-                title={auditLabel(e.action)}
-                subtitle={[e.actor, e.target, e.detail].filter(Boolean).join(' · ') || undefined}
-                last={i === all.length - 1}
-                right={<MetaPill label={relativeOrDate(e.at)} />}
-              />
+          <Group title={t('trustActivityTitle')}>
+            {loaded.audit.slice(0, AUDIT_SHOWN).map((e) => (
+              <Row key={e.id} lead={thing('scroll')} title={auditLabel(e.action)} subtitle={[e.actor, e.target, e.detail].filter(Boolean).join(' · ') || undefined} trailing={value(relativeOrDate(e.at))} />
             ))}
-          </GroupedCard>
+          </Group>
         ) : loaded ? (
-          <Text style={[LumenType.meta, { paddingHorizontal: Spacing.xs }]} color={c.onSurfaceVariant}>
+          <Text muted style={[LumenType.note, { paddingHorizontal: Spacing.xl, paddingTop: Spacing.md, textAlign: 'center' }]}>
             {owner ? t('activityLogEmpty') : t('activityLogAdminOnly')}
           </Text>
         ) : null}
 
-        <View style={{ marginTop: 6 }}>
-          <SectionLabel title={t('trustMore')} />
+        <Group title={t('trustMore')}>
+          <Row lead={thing('satellite_antenna')} title={t('trustConnection')} subtitle={t('trustConnectionSubtitle')} onPress={goConnect} />
+          <Row lead={thing('gear')} title={t('settingsMenuItem')} subtitle={t('trustSettingsSubtitle')} onPress={goSettings} />
+        </Group>
+        <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.md }}>
+          <Button kind="neutral" destructive size="lg" label={t('forgetComputerRow')} onPress={() => void forget()} />
         </View>
-        <MethodRow icon={Network} tone={roles.route} title={t('trustConnection')} subtitle={t('trustConnectionSubtitle')} onPress={goConnect} />
-        <MethodRow icon={Settings} tone={c.primary} title={t('settingsMenuItem')} subtitle={t('trustSettingsSubtitle')} onPress={goSettings} />
       </ScrollView>
     </View>
   );
 }
-
-/** The header copy for the two states that keep the full trust page; the others have their own screens above. */
-const IDENTITY_COPY: Record<Extract<IdentityState, 'verified' | 'checking'>, { subtitle: string; pill: string; tone: 'safe' | 'muted' }> = {
-  verified: { subtitle: t('trustVerifiedSubtitle'), pill: t('trustTrusted'), tone: 'safe' },
-  checking: { subtitle: t('trustCheckingIdentity'), pill: t('trustChecking'), tone: 'muted' },
-};

@@ -3,6 +3,7 @@ package expo.modules.rfetransport
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -66,7 +67,7 @@ class TransferService : Service() {
         // Posted under the lock and only while work remains: outside it this could land after the service
         // removed its notification and leave an ongoing one nobody can dismiss (audit F-66).
         synchronized(lock) {
-          if (e.activeCount() > 0) mgr.notify(NOTIFICATION_ID, svc.build("Transferring ${e.activeCount()} file(s)", pct))
+          if (e.activeCount() > 0) mgr.notify(NOTIFICATION_ID, svc.build(if (e.activeCount() == 1) "Transferring 1 file" else "Transferring ${e.activeCount()} files", pct))
         }
       }
     }
@@ -117,12 +118,20 @@ class TransferService : Service() {
   internal fun build(title: String, progress: Int): Notification =
     NotificationCompat.Builder(this, CHANNEL)
       .setContentTitle(title)
+      .setContentIntent(openAppIntent())
       .setSmallIcon(android.R.drawable.stat_sys_download)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setProgress(100, progress.coerceIn(0, 100), progress <= 0)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
+
+  /** Tapping the notification brings the running app back to the front instead of doing nothing. */
+  private fun openAppIntent(): PendingIntent? {
+    val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return null
+    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    return PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  }
 
   private fun ensureChannel() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

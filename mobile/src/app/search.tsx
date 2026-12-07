@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 
 import type { Host } from '../core/models/host';
@@ -9,6 +9,7 @@ import { hostStore } from '../services';
 
 /** Search every paired computer. */
 export default function CrossHostSearch() {
+  const { q } = useLocalSearchParams<{ q?: string }>();
   const [hosts, setHosts] = useState<Host[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -30,7 +31,7 @@ export default function CrossHostSearch() {
   let body: React.ReactNode;
   if (error !== null) body = <ErrorRetry message={error} onRetry={retry} />;
   else if (hosts === null) body = <Loading />;
-  else body = <CrossHostSearchScreen hosts={hosts} />;
+  else body = <CrossHostSearchScreen hosts={hosts} initialQuery={q} />;
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />

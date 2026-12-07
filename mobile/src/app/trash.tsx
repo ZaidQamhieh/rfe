@@ -1,16 +1,14 @@
 import { Stack } from 'expo-router';
-import { ArchiveRestore, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
 
 import type { TrashEntry } from '../core/api/models';
 import type { Host } from '../core/models/host';
 import { formatSize, relativeOrDate } from '../core/format';
-import { Button, Emoji, ErrorRetry, Loading, OfflineBanner, Text, useDialogs, useToast } from '../design/components';
+import { Button, CardRow, Emoji, ErrorRetry, Group, Loading, OfflineBanner, Pressable, Row, SectionLabel, StatePage, Text, useDialogs, useToast } from '../design/components';
 import { LumenType } from '../design/lumen';
 import { useScheme } from '../design/theme';
 import { emojiNameFor } from '../features/explorer/entryEmoji';
-import { StatusBlock } from '../features/explorer/FolderStates';
 import { restoreOutcome } from '../features/explorer/trashRestore';
 import { folderLabel, parentPathOf } from '../features/explorer/paths';
 import { explorerFor } from '../features/explorer/useExplorer';
@@ -115,10 +113,16 @@ function HostTrash({ host, rootPath }: { host: Host; rootPath?: string }) {
 
   const hasItems = items !== null && items.length > 0;
   let body: React.ReactNode;
-  if (offline && items === null) body = <StatusBlock emoji="trash" title={offlineStatus} hint={t('trashOfflineHint', { name: host.label })} />;
+  if (offline && items === null) {
+    body = (
+      <StatePage icon={<Emoji name="monitor" size={40} off />} title={offlineStatus} line={t('trashOfflineHint', { name: host.label })}>
+        <Button size="lg" kind="filled" label={t('giTryAgain')} busy={loading} onPress={load} />
+      </StatePage>
+    );
+  }
   else if (loading && items === null) body = <Loading />;
   else if (error && items === null) body = <ErrorRetry message={error} onRetry={load} />;
-  else if (!hasItems) body = <StatusBlock emoji="trash" title={t('trashIsEmpty')} hint={t('trashEmptySubtitle')} />;
+  else if (!hasItems) body = <StatePage icon={<Emoji name="trash" size={40} />} title={t('trashIsEmpty')} />;
   else {
     body = (
       <FlatList
@@ -127,16 +131,34 @@ function HostTrash({ host, rootPath }: { host: Host; rootPath?: string }) {
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
         contentContainerStyle={{ paddingBottom: Spacing.lg }}
         ListHeaderComponent={
-          <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.xs, paddingBottom: Spacing.md2, borderBottomWidth: 1, borderBottomColor: c.rule }}>
-            <Text muted style={LumenType.meta}>
-              {t('trashKeepNote')}
-            </Text>
-            <View style={{ marginTop: Spacing.md2, alignSelf: 'flex-start' }}>
-              <Button size="s" kind="outlined" destructive label={t('emptyTrashTooltip')} renderIcon={(k) => <Trash2 size={18} color={k} />} onPress={emptyAll} />
-            </View>
+          <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
+            <SectionLabel title={host.label} />
           </View>
         }
-        renderItem={({ item }) => <TrashRow item={item} onRestore={() => restore(item)} onDelete={() => deleteForever(item)} />}
+        ListFooterComponent={
+          <View>
+            <Text muted style={[LumenType.note, { paddingHorizontal: Spacing.xl, paddingTop: Spacing.md2, textAlign: 'center' }]}>
+              {t('trashKeepNote')}
+            </Text>
+            <Group>
+              <Pressable onPress={emptyAll} accessibilityLabel={t('emptyTrashTooltip')} pressedScale={1}>
+                <View style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingHorizontal: Spacing.md }}>
+                  <View style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+                    <Emoji name="trash" size={28} />
+                  </View>
+                  <Text color={c.stop} style={LumenType.name}>
+                    {t('emptyTrashTooltip')}
+                  </Text>
+                </View>
+              </Pressable>
+            </Group>
+          </View>
+        }
+        renderItem={({ item, index }) => (
+          <CardRow index={index} count={items.length}>
+            <TrashRow item={item} onRestore={() => restore(item)} onDelete={() => deleteForever(item)} />
+          </CardRow>
+        )}
       />
     );
   }
@@ -151,11 +173,10 @@ function HostTrash({ host, rootPath }: { host: Host; rootPath?: string }) {
 }
 
 /**
- * One deleted item as a flat list row: its picture, name and where it was (with when it was deleted and its size),
+ * One deleted item in the card: its picture, name and where it was (with when it was deleted and its size),
  * and under it two short bordered buttons: Restore, and Delete forever in red.
  */
 function TrashRow({ item, onRestore, onDelete }: { item: TrashEntry; onRestore: () => void; onDelete: () => void }) {
-  const c = useScheme();
   const when = item.deletedAt ? t('deletedRelative', { relative: relativeOrDate(new Date(item.deletedAt)) }) : null;
   const size = !item.isDir && item.size != null ? formatSize(item.size) : null;
   // The folder the item came from, by its name only ("From Documents"); the full path is never shown.
@@ -163,23 +184,12 @@ function TrashRow({ item, onRestore, onDelete }: { item: TrashEntry; onRestore: 
   const from = parent && parent !== item.originalPath ? t('phKeptFrom', { computer: folderLabel(parent) }) : null;
   const subtitle = [from, when, size].filter(Boolean).join(' · ');
   return (
-    <View style={{ paddingVertical: Spacing.sm, paddingHorizontal: Spacing.md, borderBottomWidth: 1, borderBottomColor: c.rule }}>
-      <View style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
-        <View style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
-          <Emoji name={emojiNameFor({ isDir: item.isDir, name: item.name })} size={32} />
-        </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} ellipsizeMode="middle" style={LumenType.name}>
-            {item.name}
-          </Text>
-          <Text numberOfLines={2} muted style={LumenType.meta}>
-            {subtitle}
-          </Text>
-        </View>
-      </View>
-      <View style={{ flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm, marginLeft: 56 }}>
-        <Button size="s" kind="outlined" label={t('restoreButton')} renderIcon={(k) => <ArchiveRestore size={18} color={k} />} onPress={onRestore} />
-        <Button size="s" kind="outlined" destructive label={t('deleteForeverButton')} renderIcon={(k) => <Trash2 size={18} color={k} />} onPress={onDelete} />
+    <View style={{ paddingBottom: Spacing.md2 }}>
+      <Row title={item.name} subtitle={subtitle} lead={<Emoji name={emojiNameFor({ isDir: item.isDir, name: item.name })} size={28} />} />
+      {/* Under the text column: 16 side, 40 picture, 16 gap. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, paddingLeft: 72, paddingRight: Spacing.md }}>
+        <Button size="s" kind="outlined" label={t('restoreButton')} onPress={onRestore} />
+        <Button size="s" kind="outlined" destructive label={t('deleteForeverButton')} onPress={onDelete} />
       </View>
     </View>
   );

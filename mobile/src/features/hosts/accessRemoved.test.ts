@@ -16,7 +16,7 @@ describe('a computer that removed this phone', () => {
     expect(switcherRowState(st({ refused: true }), host)).toMatchObject({ kind: 'refused', action: 'pair' });
   });
   it('says so in plain words', () => {
-    expect(t('stateRefusedTitle')).toBe("This computer removed this phone's access");
+    expect(t('stateRefusedTitle')).toBe('This phone lost access');
     expect(t('stateRefusedBody').length).toBeGreaterThan(0);
   });
 });

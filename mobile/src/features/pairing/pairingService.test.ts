@@ -148,12 +148,12 @@ describe('humanizeError', () => {
   it('leaves other messages alone', () => expect(humanizeError(new Error('boom'))).toBe('boom'));
   it('explains a raw native connection failure instead of echoing the host name', () => {
     const e = Object.assign(new Error('not'), { code: 'ERR_CONNECTION' });
-    expect(humanizeError(e)).toMatch(/^Could not reach the computer\. Check the address, that RFE/);
-    expect(humanizeError(Object.assign(new Error('handshake'), { code: 'ERR_TLS' }))).toMatch(/secure connection/);
+    expect(humanizeError(e)).toMatch(/^Can’t reach it\. Check RFE/);
+    expect(humanizeError(Object.assign(new Error('handshake'), { code: 'ERR_TLS' }))).toMatch(/secure connection/i);
   });
   it('says what a bare 403 from a download means instead of showing the status', () => {
     for (const e of [statusError(403), new AgentApiError(403, 'CAPABILITY_DENIED', 'device lacks download permission')]) {
-      expect(humanizeError(e)).toMatch(/has not allowed this phone to do that/);
+      expect(humanizeError(e)).toMatch(/^Not allowed/);
     }
   });
   it('keeps the agent’s own wording for other API errors, and plain statuses for non-403', () => {
@@ -161,17 +161,19 @@ describe('humanizeError', () => {
     expect(humanizeError(statusError(500))).toBe('HTTP 500');
   });
   it('says a bare 401 means this computer no longer accepts the phone', () => {
-    expect(humanizeError(new AgentApiError(401, 'UNKNOWN', 'HTTP 401'))).toMatch(/no longer accepts this phone/);
+    expect(humanizeError(new AgentApiError(401, 'UNKNOWN', 'HTTP 401'))).toMatch(/^Phone removed/);
     // A locked pairing source is explained in plain words, not with the agent's wording.
     const locked = humanizeError(new AgentApiError(429, 'RATE_LIMITED', 'the user is still locked'));
     expect(locked).toMatch(/too many wrong codes/i);
     expect(locked).not.toMatch(/the user is still locked/);
-    expect(humanizeError(new AgentApiError(401, 'UNAUTHORIZED', 'invalid or revoked token'))).toMatch(/no longer accepts this phone/);
+    // A rate limit on a paired computer (share, Wake-on-LAN) keeps the agent's own words.
+    expect(humanizeError(new AgentApiError(429, 'RATE_LIMITED', 'too many share requests, try again later', undefined, undefined, 'host-1'))).toBe('too many share requests, try again later');
+    expect(humanizeError(new AgentApiError(401, 'UNAUTHORIZED', 'invalid or revoked token'))).toMatch(/^Phone removed/);
     expect(humanizeError(new AgentApiError(401, 'SOMETHING_ELSE', 'token expired'))).toBe('token expired');
   });
   it('explains a certificate mismatch as a changed computer identity', () => {
     const m = humanizeError(new CertPinMismatch());
-    expect(m).toMatch(/identity has changed/);
+    expect(m).toMatch(/Identity changed/);
     expect(m).not.toMatch(/fingerprint/i);
   });
 });

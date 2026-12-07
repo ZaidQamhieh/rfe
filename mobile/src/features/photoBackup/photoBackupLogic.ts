@@ -3,16 +3,68 @@ import type { KeyValueStore } from '../../core/storage/hostStore';
 
 const two = (n: number) => String(n).padStart(2, '0');
 
+/** How the folders on the computer are laid out under the device folder. */
+export type FolderLayout = 'flat' | 'year' | 'month' | 'album';
+export const FOLDER_LAYOUTS: readonly FolderLayout[] = ['flat', 'year', 'month', 'album'];
+
 /**
- * `<destRoot>/[deviceSegment/]YYYY/YYYY-MM/<name>` using the photo's capture date; `/` separators throughout and
+ * `<destRoot>/[deviceSegment/]YYYY/YYYY-MM/<name>` (the default `month` layout) using the photo's capture date; `/` separators throughout and
  * no leading double slash when [destRoot] is the filesystem root. The device segment keeps several phones that
  * back up to one shared folder from interleaving.
  */
-export function backupRemotePath(destRoot: string, created: Date, name: string, deviceSegment = ''): string {
+export function backupRemotePath(destRoot: string, created: Date, name: string, deviceSegment = '', layout: FolderLayout = 'month', album = ''): string {
   const year = String(created.getFullYear());
   const month = `${year}-${two(created.getMonth() + 1)}`;
-  const dates = deviceSegment === '' ? `${year}/${month}` : `${deviceSegment}/${year}/${month}`;
-  return `${backupRootPrefix(destRoot)}${dates}/${name}`;
+  const folders = { flat: [], year: [year], month: [year, month], album: [sanitizeSegment(album)] }[layout];
+  return `${backupRootPrefix(destRoot)}${[deviceSegment, ...folders, name].filter((s) => s !== '').join('/')}`;
+}
+
+/** A pause the owner chose: until a time, until the phone is on Wi-Fi, or until they resume. */
+export type BackupPause = { until: number } | 'wifi' | 'manual';
+export type PauseChoice = 'hour' | 'wifi' | 'tomorrow' | 'manual';
+
+const HOUR_MS = 60 * 60 * 1000;
+/** The hour "Until tomorrow" ends, on the phone's clock. */
+const MORNING_HOUR = 8;
+
+export function pauseFor(choice: PauseChoice, now: Date): BackupPause {
+  if (choice === 'hour') return { until: now.getTime() + HOUR_MS };
+  if (choice === 'tomorrow') return { until: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, MORNING_HOUR).getTime() };
+  return choice;
+}
+
+/** True while [pause] still holds the backup back. */
+export function isPauseActive(pause: BackupPause | null, now: number, onWifi: boolean): boolean {
+  if (pause === null) return false;
+  if (pause === 'manual') return true;
+  if (pause === 'wifi') return !onWifi;
+  return now < pause.until;
+}
+
+/** Videos above this size are skipped. */
+export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+/** The album Android puts screenshots in. */
+export const SCREENSHOTS_ALBUM = 'Screenshots';
+
+/** Whether an automatic run is due: [everyHours] have passed since [lastRun], with a tenth of slack for the system's timing. */
+export const isRunDue = (lastRun: number, now: number, everyHours: number): boolean => now - lastRun >= everyHours * HOUR_MS * 0.9;
+
+/** Copies that reached the computer on one day. */
+export type DayCount = { photos: number; videos: number; at: number };
+export type BackupHistory = Record<string, DayCount>;
+const HISTORY_DAYS = 62;
+const VIDEO_NAME = /\.(mp4|mov|m4v|mkv|webm|3gp|avi)$/i;
+
+export const dayKey = (d: Date): string => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+
+/** [history] with the files named by [paths] added to the day of [now]; only the newest days are kept. */
+export function addToHistory(history: BackupHistory, paths: readonly string[], now: Date): BackupHistory {
+  if (paths.length === 0) return history;
+  const key = dayKey(now);
+  const day = history[key] ?? { photos: 0, videos: 0, at: 0 };
+  const videos = paths.filter((p) => VIDEO_NAME.test(p)).length;
+  const next: BackupHistory = { ...history, [key]: { photos: day.photos + paths.length - videos, videos: day.videos + videos, at: now.getTime() } };
+  return Object.fromEntries(Object.entries(next).sort(([a], [b]) => b.localeCompare(a)).slice(0, HISTORY_DAYS));
 }
 
 /** [destRoot] without trailing slashes; the filesystem root becomes the empty string so paths never start with `//`. */
@@ -171,6 +223,9 @@ export function stagingBudget(records: readonly { id: string; state: string; err
   return Math.max(0, max - held);
 }
 
+/** Most bytes of staged copies held at once: videos are large enough that a file count alone does not bound them. */
+export const MAX_STAGED_BYTES = 2 * 1024 * 1024 * 1024;
+
 /** True when an upload record was made for [scope]: the same computer and a target path inside the same folder. */
 export const isInScope = (r: { hostId: string; remotePath: string }, scope: DoneScope) => r.hostId === scope.hostId && r.remotePath.startsWith(backupRootPrefix(scope.root));
 
@@ -217,8 +272,29 @@ export type PhotoBackupPrefs = {
   wifiOnly: boolean;
   chargingOnly: boolean;
   albumIds: string[];
-  /** Run in the background about every six hours (new in the RN app; the Flutter app only backed up on request). */
+  /** Run in the background, about every [everyHours] hours (new in the RN app; the Flutter app only backed up on request). */
   scheduled: boolean;
+  everyHours: 1 | 6 | 24;
+  /** Do not copy below this battery percentage unless charging; 0 never stops. */
+  batteryMin: 0 | 20 | 50;
+  includePhotos: boolean;
+  includeVideos: boolean;
+  skipScreenshots: boolean;
+  /** Ask the computer for a checksum first and do not send a file it already holds. */
+  skipExisting: boolean;
+  layout: FolderLayout;
+  pause: BackupPause | null;
+  notifyDone: boolean;
+  notifyFail: boolean;
+  weeklySummary: boolean;
+  /** Photos older than this many days may be removed from the phone once verified; 0 never removes. */
+  keepDays: 0 | 30 | 90;
+};
+
+export const DEFAULT_PREFS: PhotoBackupPrefs = {
+  enabled: false, hostId: null, deviceName: null, wifiOnly: true, chargingOnly: false, albumIds: [], scheduled: false,
+  everyHours: 6, batteryMin: 0, includePhotos: true, includeVideos: false, skipScreenshots: false, skipExisting: false,
+  layout: 'month', pause: null, notifyDone: false, notifyFail: false, weeklySummary: false, keepDays: 0,
 };
 
 // Same keys and JSON encoding the Flutter app wrote, so the one-time import carries the settings and the record over.
@@ -235,7 +311,22 @@ const K = {
   doneScope: 'rfe_photo_backup_done_scope',
   // Ids of the uploads the app paused itself (a Wi-Fi or charging limit stopped holding), as opposed to ones the owner paused.
   held: 'rfe_photo_backup_held_uploads',
+  // The choices added with the Ring design, as one object.
+  options: 'rfe_photo_backup_options',
+  history: 'rfe_photo_backup_history',
+  // Asset key to the path on the computer it was copied to.
+  paths: 'rfe_photo_backup_paths',
+  lastRun: 'rfe_photo_backup_last_run',
+  weekly: 'rfe_photo_backup_weekly_sent',
 } as const;
+
+const oneOf = <T>(v: unknown, allowed: readonly T[], d: T): T => (allowed.includes(v as T) ? (v as T) : d);
+const asObject = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const asPause = (v: unknown): BackupPause | null => {
+  if (v === 'wifi' || v === 'manual') return v;
+  const until = asObject(v).until;
+  return typeof until === 'number' ? { until } : null;
+};
 
 /** The computer (host id) and destination folder a set of backed-up photos reached. */
 export type DoneScope = { hostId: string; root: string };
@@ -265,6 +356,25 @@ export class PhotoBackupStore {
       chargingOnly: asBool(await get(K.chargingOnly), false),
       albumIds: asStrings(await get(K.albums)),
       scheduled: asBool(await get(K.scheduled), false),
+      ...this.options(asObject(await get(K.options))),
+    };
+  }
+
+  private options(o: Record<string, unknown>) {
+    const d = DEFAULT_PREFS;
+    return {
+      everyHours: oneOf(o.everyHours, [1, 6, 24] as const, d.everyHours),
+      batteryMin: oneOf(o.batteryMin, [0, 20, 50] as const, d.batteryMin),
+      includePhotos: asBool(o.includePhotos, d.includePhotos),
+      includeVideos: asBool(o.includeVideos, d.includeVideos),
+      skipScreenshots: asBool(o.skipScreenshots, d.skipScreenshots),
+      skipExisting: asBool(o.skipExisting, d.skipExisting),
+      layout: oneOf(o.layout, FOLDER_LAYOUTS, d.layout),
+      pause: asPause(o.pause),
+      notifyDone: asBool(o.notifyDone, d.notifyDone),
+      notifyFail: asBool(o.notifyFail, d.notifyFail),
+      weeklySummary: asBool(o.weeklySummary, d.weeklySummary),
+      keepDays: oneOf(o.keepDays, [0, 30, 90] as const, d.keepDays),
     };
   }
 
@@ -282,6 +392,7 @@ export class PhotoBackupStore {
     await set(K.chargingOnly, p.chargingOnly);
     await set(K.albums, p.albumIds);
     await set(K.scheduled, p.scheduled);
+    await set(K.options, this.options(p as unknown as Record<string, unknown>));
     if (p.hostId) await set(K.host, p.hostId);
     else await this.kv.remove(K.host);
     if (p.deviceName) await set(K.deviceName, p.deviceName);
@@ -314,7 +425,10 @@ export class PhotoBackupStore {
       const next: DoneScope = { hostId: scope.hostId, root: normalRoot(scope.root) };
       const current = await this.activeScope();
       if (current !== null && current.hostId === next.hostId && current.root === next.root) return;
-      if (current !== null) await this.kv.remove(K.done);
+      if (current !== null) {
+        await this.kv.remove(K.done);
+        await this.kv.remove(K.paths);
+      }
       await this.kv.set(K.doneScope, JSON.stringify(next));
     });
   }
@@ -338,16 +452,49 @@ export class PhotoBackupStore {
   }
 
   /** Adds [ids] to the done record, but only while [scope] is still the record's scope (a late finish for the old computer is dropped). */
-  markDone(scope: DoneScope, ids: readonly string[]): Promise<void> {
+  markDone(scope: DoneScope, ids: readonly string[], paths: Readonly<Record<string, string>> = {}, copied = true): Promise<void> {
     if (ids.length === 0) return Promise.resolve();
     return this.serial(async () => {
       const current = await this.activeScope();
       if (current === null || current.hostId !== scope.hostId || current.root !== normalRoot(scope.root)) return;
       const done = await this.doneIds();
-      const before = done.size;
-      for (const id of ids) done.add(id);
-      if (done.size !== before) await this.kv.set(K.done, JSON.stringify([...done]));
+      const fresh = ids.filter((id) => !done.has(id));
+      if (fresh.length === 0) return;
+      for (const id of fresh) done.add(id);
+      await this.kv.set(K.done, JSON.stringify([...done]));
+      const sent = fresh.flatMap((id) => (paths[id] === undefined ? [] : [[id, paths[id]] as const]));
+      if (sent.length === 0) return;
+      await this.kv.set(K.paths, JSON.stringify({ ...(await this.donePaths()), ...Object.fromEntries(sent) }));
+      // A file that was already there has a path to free up by, but nothing was copied today.
+      if (copied) await this.kv.set(K.history, JSON.stringify(addToHistory(await this.history(), sent.map(([, p]) => p), new Date())));
     });
+  }
+
+  /** Where each backed-up photo was copied to, for those copied since this was recorded. */
+  async donePaths(): Promise<Record<string, string>> {
+    return asObject(parse(await this.kv.get(K.paths))) as Record<string, string>;
+  }
+
+  async history(): Promise<BackupHistory> {
+    return asObject(parse(await this.kv.get(K.history))) as BackupHistory;
+  }
+
+  /** When a run last started, in epoch millis; 0 when never. */
+  async lastRun(): Promise<number> {
+    return Number(await this.kv.get(K.lastRun)) || 0;
+  }
+
+  setLastRun(at: number): Promise<void> {
+    return this.kv.set(K.lastRun, String(at));
+  }
+
+  /** The day the last weekly summary was sent, or null. */
+  weeklySent(): Promise<string | null> {
+    return this.kv.get(K.weekly);
+  }
+
+  setWeeklySent(day: string): Promise<void> {
+    return this.kv.set(K.weekly, day);
   }
 
   /** The ids of the uploads the app paused on its own, which a later run may resume (an owner's own pause is never in here). */
@@ -377,6 +524,9 @@ export class PhotoBackupStore {
   }
 
   clearDone(): Promise<void> {
-    return this.serial(() => this.kv.remove(K.done));
+    return this.serial(async () => {
+      await this.kv.remove(K.done);
+      await this.kv.remove(K.paths);
+    });
   }
 }

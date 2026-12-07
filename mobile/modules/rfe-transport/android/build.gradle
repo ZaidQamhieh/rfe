@@ -17,6 +17,8 @@ android {
   }
   testOptions {
     unitTests.returnDefaultValues = true
+    // Several test classes wait on real sockets and timers; run them side by side.
+    unitTests.all { maxParallelForks = 4 }
   }
 }
 

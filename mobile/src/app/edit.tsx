@@ -1,19 +1,21 @@
 import { File } from 'expo-file-system';
 import { Stack, useNavigation } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft, Check } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AgentApiError } from '../core/api/agentClient';
 import type { Entry } from '../core/api/models';
 import { Pressable, Text, useDialogs, useToast } from '../design/components';
 import { useScheme } from '../design/theme';
-import { FontFamily, Radii, Spacing } from '../design/tokens';
+import { LumenType } from '../design/lumen';
+import { Spacing } from '../design/tokens';
 import { t } from '../i18n';
 import { clientForHost } from '../services';
 import { humanizeError } from '../core/humanizeError';
 import { PreviewIconButton } from '../features/preview/PreviewChrome';
+import { useHostOffline } from '../features/hosts/useHostStatus';
 import { fetchPreviewFile, MAX_EDITABLE_BYTES } from '../features/preview/previewFile';
 import { useEditorSession } from '../features/preview/session';
 import { decodeAsText } from '../features/preview/textDecode';
@@ -43,6 +45,12 @@ export default function Editor() {
 function EditorBody() {
   const c = useScheme();
   const insets = useSafeAreaInsets();
+  // An open keyboard covers the navigation bar, so the field must not keep room for it as well.
+  const [keyboardUp, setKeyboardUp] = useState(() => Keyboard.isVisible());
+  useEffect(() => {
+    const subs = [Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true)), Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false))];
+    return () => subs.forEach((s) => s.remove());
+  }, []);
   const toast = useToast();
   const dialogs = useDialogs();
   const navigation = useNavigation();
@@ -56,6 +64,7 @@ function EditorBody() {
   const [seedText, setSeedText] = useState(waiting?.text ?? initialText);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const { offline } = useHostOffline(host);
   const guard = useRef({ dirty: false, saving: false });
   useEffect(() => {
     guard.current = { dirty, saving };
@@ -141,20 +150,24 @@ function EditorBody() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.surface }}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.surface }} behavior="padding">
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={{ paddingTop: insets.top + 6, paddingBottom: Spacing.sm, paddingHorizontal: Spacing.md2, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View style={{ paddingTop: insets.top, minHeight: 56 + insets.top, paddingHorizontal: Spacing.xs, flexDirection: 'row', alignItems: 'center' }}>
         <PreviewIconButton label={t('backLabel')} onPress={() => navigation.goBack()}>
-          <ArrowLeft size={19} color={c.onSurfaceVariant} />
+          <ArrowLeft size={24} color={c.onSurface} />
         </PreviewIconButton>
-        <Text numberOfLines={1} style={{ flex: 1, fontSize: 15.5, fontFamily: FontFamily.semibold }}>{entry.name}</Text>
-        {saving ? <ActivityIndicator /> : null}
-        <Pressable onPress={() => void save()} disabled={!dirty || saving} accessibilityLabel={t('saveButton')} pressedScale={0.96}>
-          <View style={{ paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, borderRadius: Radii.stadium, backgroundColor: dirty && !saving ? c.primary : c.surfaceContainerHighest }}>
-            <Text style={{ fontFamily: FontFamily.semibold, fontSize: 13.5 }} color={dirty && !saving ? c.onPrimary : c.onSurfaceVariant}>{t('saveButton')}</Text>
-          </View>
+        <Text numberOfLines={1} ellipsizeMode="middle" accessibilityRole="header" style={[LumenType.appbar, { flex: 1, textAlign: 'center' }]}>
+          {entry.name}
+        </Text>
+        <Pressable onPress={() => void save()} disabled={!dirty || saving} accessibilityLabel={t('saveButton')} accessibilityState={{ disabled: !dirty || saving, busy: saving }} pressedScale={0.9} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+          {saving ? <ActivityIndicator /> : <Check size={24} color={dirty ? c.onSurface : c.outline} />}
         </Pressable>
       </View>
+      {offline ? (
+        <Text muted style={[LumenType.note, { paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm, textAlign: 'center' }]}>
+          {t('editorOfflineNote')}
+        </Text>
+      ) : null}
       <TextInput
         key={generation}
         defaultValue={seedText}
@@ -169,7 +182,7 @@ function EditorBody() {
         spellCheck={false}
         textAlignVertical="top"
         accessibilityLabel={entry.name}
-        style={[MONO, { flex: 1, color: c.onSurface, paddingHorizontal: Spacing.md, paddingBottom: insets.bottom + 16 }]}
+        style={[MONO, { flex: 1, color: c.onSurface, paddingHorizontal: Spacing.md, paddingBottom: (keyboardUp ? 0 : insets.bottom) + 16 }]}
       />
     </KeyboardAvoidingView>
   );

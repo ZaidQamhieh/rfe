@@ -1186,7 +1186,9 @@ paths:
         `expiresInSeconds` above the 7-day maximum returns 400 BAD_REQUEST
         (it is not clamped). The caller needs all three of the `share`,
         `browse` and `download` grants; a missing one returns 403
-        CAPABILITY_DENIED. See docs/r1-share-link-threat-model.md.
+        CAPABILITY_DENIED. The local-owner principal (the local socket) is
+        refused with 403 FORBIDDEN: a share link belongs to a paired phone. See
+        docs/r1-share-link-threat-model.md.
       security: [{ deviceToken: [] }]
       requestBody:
         required: true

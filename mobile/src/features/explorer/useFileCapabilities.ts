@@ -30,8 +30,10 @@ export function useFileCapabilities(host: Host): Caps {
       void clientForHost(host)
         .then((c) => c.status())
         .then((s) => {
-          cache.set(host.id, s.fileCapabilities);
-          if (live) setCaps(s.fileCapabilities);
+          // Read-only overrides the grants: the agent refuses every write whatever they say.
+          const next = s.readOnly ? { browse: true, download: true, share: true, ...s.fileCapabilities, upload: false, modify: false, delete: false } : s.fileCapabilities;
+          cache.set(host.id, next);
+          if (live) setCaps(next);
         })
         .catch(ignoreError('file capabilities'));
     };

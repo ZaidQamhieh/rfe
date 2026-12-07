@@ -1,9 +1,11 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Entry } from '../../core/api/models';
+import { ignoreError } from '../../core/log';
 import type { Host } from '../../core/models/host';
 import { cachedPreviewUri } from '../preview/previewFile';
 import { transfers } from '../../core/native';
+import { askToNotify } from './askToNotify';
 import { newTransferId } from './transferId';
 import { currentAddress, toPath } from './enqueueUploads';
 import { fileNameOf } from './uploadPlan';
@@ -12,9 +14,13 @@ import { fileNameOf } from './uploadPlan';
 export async function saveFromPreviewCache(host: Host, entry: Entry): Promise<boolean> {
   const cached = cachedPreviewUri(host.id, entry);
   if (!cached) return false;
-  const own = new Directory(new Directory(Paths.document, 'downloads'), newTransferId('d'));
+  const id = newTransferId('d');
+  const own = new Directory(new Directory(Paths.document, 'downloads'), id);
   own.create({ idempotent: true, intermediates: true });
-  await new File(cached).copy(new File(own, fileNameOf(entry.path) || 'file'));
+  const dest = new File(own, fileNameOf(entry.path) || 'file');
+  await new File(cached).copy(dest);
+  // The file is saved either way; only its row in Transfers can be missing.
+  await transfers.recordDone(id, host.id, entry.path, toPath(dest.uri)).catch(ignoreError('transfers: record saved file'));
   return true;
 }
 
@@ -22,9 +28,11 @@ export async function saveFromPreviewCache(host: Host, entry: Entry): Promise<bo
  * Queues durable native downloads of [paths] into the app's downloads folder (public Downloads via
  * MediaStore is rfe-bvw.7). Uses the route the client last reached the host on.
  */
-export async function enqueueDownloads(host: Host, paths: string[]): Promise<string[]> {
-  const dir = new Directory(Paths.document, 'downloads');
+export async function enqueueDownloads(host: Host, paths: string[], folder: 'downloads' | 'relay' = 'downloads'): Promise<string[]> {
+  // The engine leaves files under "relay" in app storage instead of publishing them (TransferEngine.RELAY_DIR).
+  const dir = new Directory(Paths.document, folder);
   dir.create({ idempotent: true, intermediates: true });
+  askToNotify();
   const address = await currentAddress(host);
   const ids: string[] = [];
   for (const p of paths) {

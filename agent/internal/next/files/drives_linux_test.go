@@ -41,6 +41,18 @@ func TestRealMountPointsSkipsMountsThatCannotFillUp(t *testing.T) {
 	}
 }
 
+func TestRealMountPointsKeepsReadOnlyDisksAndUserFuseMounts(t *testing.T) {
+	table := strings.Join([]string{
+		"/dev/sdb1 /mnt/backup ext4 ro,relatime 0 0",
+		"nas:/vol /mnt/nas fuse.sshfs rw,nosuid 0 0",
+		"pool /mnt/pool fuse.mergerfs rw 0 0",
+	}, "\n")
+	got := strings.Join(realMountPoints(strings.NewReader(table)), "|")
+	if got != "/mnt/backup|/mnt/nas|/mnt/pool" {
+		t.Errorf("mount points = %q, want the backup disk and both user FUSE mounts", got)
+	}
+}
+
 func TestRealMountPointsSkipsKernelInterfaceMounts(t *testing.T) {
 	table := strings.Join([]string{
 		"/dev/nvme0n1p2 / btrfs rw 0 0",

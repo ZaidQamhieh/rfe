@@ -11,9 +11,10 @@ import { hostDisplayName, type Host } from '../../core/models/host';
 import { transfers, type TransferRecord } from '../../core/native';
 import { connectivityOf, reachabilityStore, type HostSnapshot } from '../../core/reachability';
 import { AppBarIconButton, Button, DuoIcon, Text, useDialogs, useToast } from '../../design/components';
+import { CardRow } from '../../design/components/Card';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
-import { ExplainerText, Spacing } from '../../design/tokens';
+import { Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { hostStore } from '../../services';
 import { hasAutoRetryLeft, restartAutoRetry } from './useAutoRetry';
@@ -22,16 +23,21 @@ import { PendingChangesSection } from './PendingChangesSection';
 import { pendingChanges } from './pendingStore';
 import { SpeedTracker } from './speedTracker';
 import { BackupSummaryRow, FinishedRow, MovingRow } from './TransferRows';
+import { TransfersHero } from './TransfersHero';
 import { forgetTransfers } from './forgetTransfers';
 import { applyTransferUpdate, isWaitingForComputer, markRetrying, mergeSnapshot, retryableFailures } from './transferLogic';
-import { pauseAllTarget, sectionTransfers, splitAwaitingComputer, splitBackupDone } from './transferSections';
+import { sectionTransfers, splitAwaitingComputer, splitBackupDone } from './transferSections';
 
 type Tone = 'wait' | 'stop' | 'plain';
+const TOP_BAR = 56;
+const ICON_BUTTON = 48;
+const LABEL_INSET = Spacing.md + Spacing.md;
+
 type Section = 'waiting' | 'moving' | 'awaiting' | 'failed' | 'done';
 type Item =
-  | { kind: 'head'; key: string; title: string; tone: Tone; clear?: TransferRecord[] }
-  | { kind: 'row'; key: string; section: Section; r: TransferRecord }
-  | { kind: 'backup'; key: string; count: number };
+  | { kind: 'head'; key: string; title: string; tone: Tone; clear?: TransferRecord[]; retry?: TransferRecord[] }
+  | { kind: 'row'; key: string; section: Section; r: TransferRecord; index: number; count: number }
+  | { kind: 'backup'; key: string; count: number; index: number; of: number };
 
 /** The ids of the computers whose last check got an answer, as one string so a screen redraws only when that set changes. */
 const answeringHosts = (all: Readonly<Record<string, HostSnapshot>>) =>
@@ -39,12 +45,12 @@ const answeringHosts = (all: Readonly<Record<string, HostSnapshot>>) =>
     .filter((id) => !['unknown', 'offline'].includes(connectivityOf(all[id])))
     .join('\n');
 
-/** `.sec`: a 14/500 sentence-case label; amber when something waits for the owner, red when it failed. */
+/** A group label over its card; amber when something waits for the owner, red when it failed. */
 function SectionHead({ title, tone, trailing }: { title: string; tone: Tone; trailing?: ReactNode }) {
   const c = useScheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: Spacing.md3, paddingBottom: 6, paddingHorizontal: Spacing.md }}>
-      <Text accessibilityRole="header" style={[LumenType.sectionLabel, { flex: 1 }]} color={tone === 'wait' ? c.wait : tone === 'stop' ? c.stop : c.onSurfaceVariant}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingTop: Spacing.md2, paddingBottom: Spacing.xs, paddingHorizontal: LABEL_INSET }}>
+      <Text accessibilityRole="header" style={[LumenType.groupLabel, { flex: 1 }]} color={tone === 'wait' ? c.wait : tone === 'stop' ? c.stop : c.onSurfaceVariant}>
         {title}
       </Text>
       {trailing}
@@ -52,16 +58,12 @@ function SectionHead({ title, tone, trailing }: { title: string; tone: Tone; tra
   );
 }
 
-
 /** Nothing moved yet: a short title and one plain sentence (`.empty`). */
 function EmptyMoves() {
   return (
     <View style={{ paddingTop: Spacing.md, paddingHorizontal: Spacing.lg }}>
       <Text style={LumenType.rowTitle} accessibilityRole="header">
         {t('trEmptyTitle')}
-      </Text>
-      <Text muted style={[{ ...ExplainerText, marginTop: Spacing.sm }]}>
-        {t('trEmptyBody')}
       </Text>
     </View>
   );
@@ -129,7 +131,6 @@ export function TransfersScreen() {
     return { ...all, ...splitAwaitingComputer(all.failed, (r) => paired(r.hostId) && isWaitingForComputer(r, up.has(r.hostId), hasAutoRetryLeft(r.id))) };
   }, [items, answering, hosts]);
   const hasChanges = useStore(pendingChanges.store, (s) => s.changes.length > 0);
-  const pauseAll = pauseAllTarget(sections.moving);
   const hostById = useMemo(() => new Map((hosts ?? []).map((h) => [h.id, h])), [hosts]);
   const nameOf = (id: string) => {
     const h = hostById.get(id);
@@ -143,20 +144,22 @@ export function TransfersScreen() {
 
   const data = useMemo<Item[]>(() => {
     const out: Item[] = [];
-    const add = (section: Section, title: string, tone: Tone, rows: TransferRecord[], clear?: TransferRecord[]) => {
+    const add = (section: Section, title: string, tone: Tone, rows: TransferRecord[], retry?: TransferRecord[]) => {
       if (rows.length === 0) return;
-      out.push({ kind: 'head', key: `h-${section}`, title, tone, clear });
-      for (const r of rows) out.push({ kind: 'row', key: r.id, section, r });
+      out.push({ kind: 'head', key: 'h-' + section, title, tone, retry });
+      rows.forEach((r, index) => out.push({ kind: 'row', key: r.id, section, r, index, count: rows.length }));
     };
     add('waiting', t('trWaiting'), 'wait', sections.waiting);
     add('moving', t('trMoving'), 'plain', sections.moving);
-    add('awaiting', t('trWaitingForComputer'), 'wait', sections.awaiting);
-    add('failed', t('trFailed'), 'stop', sections.failed);
+    add('awaiting', t('trWaitingGroup'), 'plain', sections.awaiting);
+    add('failed', t('trFailed'), 'stop', sections.failed, retryableFailures(sections.failed));
     if (sections.done.length > 0) {
       const finished = splitBackupDone(sections.done);
       out.push({ kind: 'head', key: 'h-done', title: t('trDone'), tone: 'plain', clear: sections.done });
-      if (finished.backups.length > 0) out.push({ kind: 'backup', key: 'backup-done', count: finished.backups.length });
-      for (const r of finished.others) out.push({ kind: 'row', key: r.id, section: 'done', r });
+      const lead = finished.backups.length > 0 ? 1 : 0;
+      const of = finished.others.length + lead;
+      if (lead) out.push({ kind: 'backup', key: 'backup-done', count: finished.backups.length, index: 0, of });
+      finished.others.forEach((r, i) => out.push({ kind: 'row', key: r.id, section: 'done', r, index: i + lead, count: of }));
     }
     return out;
   }, [sections]);
@@ -177,18 +180,11 @@ export function TransfersScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.surface }}>
-      <View style={{ paddingTop: insets.top, paddingLeft: 28, paddingRight: Spacing.xs, flexDirection: 'row', alignItems: 'center', minHeight: 56 + insets.top }}>
-        <Text style={[LumenType.appbar, { flex: 1 }]} accessibilityRole="header">
+      <View style={{ paddingTop: insets.top, paddingHorizontal: Spacing.xs, flexDirection: 'row', alignItems: 'center', minHeight: TOP_BAR + insets.top }}>
+        <View style={{ width: ICON_BUTTON }} />
+        <Text style={[LumenType.appbar, { flex: 1, textAlign: 'center' }]} accessibilityRole="header">
           {t('trTitle')}
         </Text>
-        {pauseAll.ids.length > 0 ? (
-          <Button
-            kind="text"
-            size="s"
-            label={pauseAll.resume ? t('trResumeAll') : t('trPauseAll')}
-            onPress={() => void Promise.all(pauseAll.ids.map((id) => (pauseAll.resume ? transfers.resume(id) : transfers.pause(id))))}
-          />
-        ) : null}
         <AppBarIconButton label={t('trMore')} onPress={() => void more()}>
           <DuoIcon icon={MoreVertical} size={24} />
         </AppBarIconButton>
@@ -199,16 +195,43 @@ export function TransfersScreen() {
         <FlatList
           data={data}
           keyExtractor={(i) => i.key}
-          ListHeaderComponent={<PendingChangesSection nameOf={nameOf} />}
+          ListHeaderComponent={
+            <>
+              {sections.moving.length > 0 ? (
+                <TransfersHero moving={sections.moving} unfinished={sections.moving.length + sections.waiting.length + sections.awaiting.length} speeds={speeds} />
+              ) : null}
+              <PendingChangesSection nameOf={nameOf} />
+            </>
+          }
           contentContainerStyle={{ paddingBottom: Spacing.lg }}
           renderItem={({ item }) => {
-            if (item.kind === 'head')
-              return <SectionHead title={item.title} tone={item.tone} trailing={item.clear ? <Button kind="text" size="s" label={t('trClear')} onPress={() => void forget(item.clear!)} /> : undefined} />;
-            if (item.kind === 'backup') return <BackupSummaryRow count={item.count} />;
+            if (item.kind === 'head') {
+              const { clear, retry } = item;
+              const action = clear ? (
+                <Button kind="text" size="s" label={t('trClear')} onPress={() => void forget(clear)} />
+              ) : retry && retry.length > 0 ? (
+                <Button kind="text" size="s" label={t('trRetryAll')} onPress={() => retry.forEach((r) => retryNow(r.id))} />
+              ) : undefined;
+              return <SectionHead title={item.title} tone={item.tone} trailing={action} />;
+            }
+            if (item.kind === 'backup')
+              return (
+                <CardRow index={item.index} count={item.of}>
+                  <BackupSummaryRow count={item.count} />
+                </CardRow>
+              );
             const r = item.r;
-            if (item.section === 'waiting') return <NameClashRow r={r} host={hostById.get(r.hostId)} />;
-            if (item.section === 'moving') return <MovingRow r={r} hostName={nameOf(r.hostId)} speed={speeds[r.id]} />;
-            return <FinishedRow r={r} awaiting={item.section === 'awaiting'} hostName={nameOf(r.hostId)} onForget={() => void forget([r])} onRetry={() => retryNow(r.id)} />;
+            return (
+              <CardRow index={item.index} count={item.count}>
+                {item.section === 'waiting' ? (
+                  <NameClashRow r={r} host={hostById.get(r.hostId)} />
+                ) : item.section === 'moving' ? (
+                  <MovingRow r={r} hostName={nameOf(r.hostId)} speed={speeds[r.id]} />
+                ) : (
+                  <FinishedRow r={r} awaiting={item.section === 'awaiting'} hostName={nameOf(r.hostId)} onForget={() => void forget([r])} onRetry={() => retryNow(r.id)} />
+                )}
+              </CardRow>
+            );
           }}
         />
       )}

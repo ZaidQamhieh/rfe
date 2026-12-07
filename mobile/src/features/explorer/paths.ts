@@ -134,6 +134,13 @@ export function buildPathStack(path: string): string[] {
   return stack;
 }
 
+/** Whether two spellings name one folder: trailing separators never count, and Windows ignores case and slash direction. */
+export function isSameFolder(a: string, b: string): boolean {
+  const last = (p: string) => buildPathStack(p).at(-1) ?? p;
+  const [x, y] = [last(a), last(b)];
+  return isWindowsPath(b) ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
 /** Folder that contains [entryPath] (the path itself when it has no parent). */
 export function parentPathOf(entryPath: string): string {
   const stack = buildPathStack(entryPath);

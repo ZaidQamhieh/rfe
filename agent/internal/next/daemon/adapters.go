@@ -379,18 +379,18 @@ func (s *shareAdapter) Revoke(c api.ShareCaller, tokenHash string) ([]audit.Even
 }
 
 // Resolve uses up a link and opens its file for the public fetch.
-func (s *shareAdapter) Resolve(token, ip string) (*api.ShareDownload, error) {
+func (s *shareAdapter) Resolve(token, ip string, ranged bool) (*api.ShareDownload, error) {
 	svc, err := s.service()
 	if err != nil {
 		return nil, err
 	}
-	d, err := svc.Resolve(token, ip)
+	d, err := svc.Resolve(token, ip, ranged)
 	if err != nil {
 		return nil, err
 	}
 	return &api.ShareDownload{
 		Content: d.Content, Name: d.Name, ModTime: d.ModTime,
-		Header: d.Header, RecordErr: d.RecordErr, Close: d.Close,
+		Header: d.Header, RecordErr: d.RecordErr, Close: d.Close, Claim: d.Claim,
 	}, nil
 }
 

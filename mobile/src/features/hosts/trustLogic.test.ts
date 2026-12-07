@@ -60,10 +60,10 @@ describe('identityState', () => {
 describe('English text', () => {
   it('pins the permission titles, subtitles and notes', () => {
     expect(PERMISSION_COPY.delete).toEqual({ title: 'Delete files', subtitle: 'Remove files and folders' });
-    expect(PERMISSION_COPY.viewApps.subtitle).toBe('See the computer’s app list');
+    expect(PERMISSION_COPY.viewApps.subtitle).toBe('See the app list');
     expect(PERMISSION_COPY.launchApps.title).toBe('Launch apps');
-    expect(buildPermissions(status({ accessDenied: true }), device()).find((r) => r.key === 'browse')?.note).toBe('No folder access for this phone');
-    expect(buildPermissions(status({ readOnly: true }), device()).find((r) => r.key === 'modify')?.note).toBe('This computer is in read-only mode');
-    expect(buildPermissions(status({ allowSharing: false }), device()).find((r) => r.key === 'share')?.note).toBe('Share links are turned off on this computer');
+    expect(buildPermissions(status({ accessDenied: true }), device()).find((r) => r.key === 'browse')?.note).toBe('No folder access');
+    expect(buildPermissions(status({ readOnly: true }), device()).find((r) => r.key === 'modify')?.note).toBe('Computer is read-only');
+    expect(buildPermissions(status({ allowSharing: false }), device()).find((r) => r.key === 'share')?.note).toBe('Share links are off');
   });
 });

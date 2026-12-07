@@ -74,7 +74,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           accessibilityLiveRegion="polite"
           style={{ position: 'absolute', left: Spacing.md2, right: Spacing.md2, bottom: insets.bottom + Spacing.md2, opacity }}
         >
-          <View pointerEvents={msg.retry ? 'auto' : 'none'} style={{ backgroundColor: bg, borderRadius: Radii.card - 4, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View pointerEvents={msg.retry ? 'auto' : 'none'} style={{ backgroundColor: bg, borderRadius: Radii.menu, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Icon size={20} color={fg} />
             <Text style={{ flex: 1 }} color={fg}>
               {msg.text}

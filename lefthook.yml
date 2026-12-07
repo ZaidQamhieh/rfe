@@ -27,6 +27,9 @@ pre-commit:
 pre-push:
   parallel: true
   commands:
+    no-push-to-master:
+      use_stdin: true
+      run: tools/no-push-to-master.sh {0}
     go-test:
       root: "agent/"
       glob: "*.go"

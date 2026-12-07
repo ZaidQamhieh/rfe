@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Update redesign</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>
+.up{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+.up .hd{padding:8px 20px 4px;flex:none}.up .hd h2{margin:0;font:500 24px/32px var(--sans)}.up .hd p{margin:4px 0 0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.up .btn{height:48px;border-radius:24px;display:grid;place-items:center;font:500 15px/20px var(--sans);padding:0 20px;text-align:center}.up .btn.pri{background:var(--ac);color:var(--on-ac)}.up .btn.sec{box-shadow:inset 0 0 0 1px var(--rule-2)}
+.up .lamp{display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--go);margin-right:6px}.up .lamp.w{background:var(--wait)}.up .lamp.s{background:var(--stop)}
+.up .nt{padding:4px 20px;font:400 14px/22px var(--sans);color:var(--ink-2)}.up .nt li{margin:0 0 8px;list-style:none;display:flex;gap:12px}.up .nt li:before{content:"";width:6px;height:6px;border-radius:3px;background:var(--ink-3);margin-top:8px;flex:none}
+.up .msg{font:400 14px/20px var(--sans);color:var(--ink-2)}.up .msg.bad{color:var(--stop)}
+/* 1 button morph */
+.up1 .card1{margin:12px 16px;border-radius:20px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);padding:20px}
+.up1 .act1{display:block;width:100%;position:relative;height:48px;margin-top:16px;border-radius:24px;background:var(--ac);color:var(--on-ac);overflow:hidden;transition:background-color calc(300ms*var(--k)) var(--ease)}
+.up1 .act1 .lb{position:absolute;inset:0;display:grid;place-items:center;font:500 15px/20px var(--sans);transition:opacity calc(300ms*var(--k)) var(--ease)}
+.up1 .act1 .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--go);transition:width 200ms linear}
+.rk[data-s=dl] .up1 .act1{background:var(--fill-2);color:var(--ink)}.rk[data-s=dl] .up1 .act1 .fill{opacity:.35}
+.rk[data-s=ready] .up1 .act1{background:var(--go);color:#fff}.rk[data-s=ready] .up1 .act1 .fill{width:100%!important}
+.rk[data-s=fail] .up1 .act1{background:var(--stop);color:#fff}
+/* 2 sheet */
+.up2 .bg{flex:1;min-height:0;padding:16px;opacity:.5}.up2 .scrim2{position:absolute;left:0;right:0;top:0;bottom:76px;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity calc(300ms*var(--k)) var(--ease)}.rk[data-s=sheet] .up2 .scrim2,.rk[data-s=dl] .up2 .scrim2{opacity:1}
+.up2 .sh2{position:absolute;left:0;right:0;bottom:76px;background:var(--sheet);border-radius:24px 24px 0 0;padding:12px 20px 24px;transform:translateY(110%);box-shadow:0 -8px 24px rgba(0,0,0,.25);transition:transform calc(600ms*var(--k)) var(--ease)}
+.rk[data-s=sheet] .up2 .sh2,.rk[data-s=dl] .up2 .sh2{transform:none}
+.up2 .gr{width:36px;height:4px;border-radius:2px;background:var(--ink-3);margin:0 auto 16px}
+.up2 .strip2{margin:16px;height:64px;border-radius:16px;background:var(--fill);display:flex;align-items:center;gap:12px;padding:0 12px 0 16px}
+/* 3 banner morph */
+.up3 .bn{margin:12px 16px;border-radius:16px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);overflow:hidden;height:64px;padding:0 8px 0 16px}
+.rk[data-s=open] .up3 .bn{height:232px;box-shadow:0 14px 30px rgba(0,0,0,.14),0 0 0 1px var(--rule-2)}.rk[data-s=dl] .up3 .bn{height:128px}
+.up3 .bn .top3{display:flex;align-items:center;gap:12px;height:64px}.up3 .bn .more3{opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease)}.rk[data-s=open] .up3 .more3{opacity:1}
+.up3 .pgd{opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease)}.rk[data-s=dl] .up3 .pgd{opacity:1}
+.up3 .rowx{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 20px}
+/* 4 whats new page */
+.up4 .ver{padding:4px 20px 0;font:500 36px/44px var(--mono)}.up4 .dockb{padding:8px 16px 16px;flex:none}
+.up4 .tag4{display:inline-block;height:24px;padding:0 10px;border-radius:12px;font:500 12px/24px var(--sans);box-shadow:inset 0 0 0 1px var(--rule-2);color:var(--ink-2);margin:8px 20px 0;align-self:flex-start}
+/* 5 ring */
+.up5 .rg5{width:176px;height:176px;border-radius:88px;margin:24px auto 16px;position:relative;display:grid;place-items:center;background:var(--fill)}
+.up5 .rg5 .arc{position:absolute;inset:0;border-radius:88px;background:conic-gradient(var(--go) calc(var(--p,0)*1%),transparent 0)}.up5 .rg5 .in{position:absolute;inset:10px;border-radius:78px;background:var(--paper);display:grid;place-items:center;font:500 36px/44px var(--mono);transition:transform calc(600ms*var(--k)) var(--ease)}
+.rk[data-s=ready] .up5 .rg5 .in{transform:rotate(360deg);color:var(--go)}.rk[data-s=ready] .up5 .arc{--p:100!important}
+.up5 .rg5 .arc{transition:background .2s linear}
+</style></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>
+try{(function(){
+const B=RK.B;
+const sh=(c,i)=>'<div class="up up'+i+'">'+c+'</div>';
+const hd=(h,p)=>'<div class="hd"><h2>'+h+'</h2>'+(p?'<p>'+p+'</p>':'')+'</div>';
+const notes=()=>'<ul class="nt" style="margin:0;padding:0 20px"><li>Small files saved from a preview now appear in Transfers</li><li>Faster photo backup on mobile data</li><li>Fixes for pairing with Tailscale addresses</li></ul>';
+const nav3=nav('files',2);
+const msg=s=>({avail:'Update available · v1.0.2',dl:'Downloading update… ',ready:'Ready to install · v1.0.2',fail:'Update failed: could not reach the release page',perm:'Allow this app to install updates, then tap Update again.'}[s]);
+const label=s=>({avail:'Update',dl:'Downloading',ready:'Install',fail:'Try again',perm:'Open settings'}[s]);
+const ST=[['avail','Available'],['dl','Downloading'],['ready','Ready'],['fail','Failed'],['perm','Permission']];
+const V=[];
+V.push({t:'Button becomes progress',d:'One card, one button. Update turns into a progress bar inside the same pill, then into a green Install; a failure turns it red with Try again.',time:'fill follows live value · color 300 ms',
+ states:ST,
+ html:()=>sh(hd('Update')+'<div class="card1"><div style="display:flex;gap:12px;align-items:center">'+em('package',40)+'<span><b style="display:block;font:500 17px/24px var(--sans)">RFE v1.0.2</b><small style="font:400 13px/18px var(--sans);color:var(--ink-2)">You have v1.0.1 · 38 MB</small></span></div><div class="msg" style="margin-top:12px"></div><button type="button" class="act1" data-go="dl"><span class="fill" data-prog="1.1" data-from="20"></span><span class="lb"></span></button></div><div class="scroll">'+notes()+'</div>'+nav3,1),
+ on:(r,s)=>{r.querySelector('.msg').textContent=msg(s)+(s==='dl'?'62%':'');r.querySelector('.msg').className='msg'+(s==='fail'?' bad':'');r.querySelector('.act1 .lb').textContent=label(s);r.querySelector('.act1').dataset.go={avail:'dl',dl:'ready',ready:'avail',fail:'dl',perm:'avail'}[s]}});
+V.push({t:'Sheet over the app',d:'The update comes up as a sheet over the list. The page behind dims but stays readable, and the bottom bar stays visible under the scrim edge. Swipe or tap outside to dismiss.',time:'sheet rises 600 ms · scrim 300 ms',
+ states:[['closed','Closed'],['sheet','Sheet'],['dl','Downloading']],
+ html:()=>sh('<div class="bg">'+hd('Computers')+'<div class="strip2">'+em('desktop_computer',32)+'<b style="font:500 15px/20px var(--sans)">Studio PC</b></div><div class="strip2">'+em('laptop',32)+'<b style="font:500 15px/20px var(--sans)">Laptop</b></div></div><div class="scrim2" data-go="closed"></div><div class="sh2"><div class="gr"></div><b style="display:block;font:500 18px/24px var(--sans)">Update available · v1.0.2</b><div class="msg" style="margin:4px 0 12px">You have v1.0.1 · 38 MB</div>'+notes().replace('nt"','nt" style="padding:0"')+'<div class="bar" style="margin:12px 0 16px;display:none"><i data-prog="1.1" data-from="20" style="width:20%"></i></div><div style="display:flex;gap:12px">'+B('btn sec','Later','data-go="closed" style="flex:1"')+B('btn pri','Update','data-go="dl" style="flex:2"')+'</div></div>'+nav3,2),
+ on:(r,s)=>{const b=r.querySelector('.sh2 .bar');b.style.display=s==='dl'?'block':'none';r.querySelector('.sh2 .btn.pri').textContent=s==='dl'?'Downloading…':'Update'}});
+V.push({t:'Banner that grows',d:'A slim banner sits at the top of the home list. Tap it and it grows to show the notes; Update shrinks it to a progress strip. It never pushes the list under the bar.',time:'banner height 600 ms · content fades',
+ states:[['slim','Slim'],['open','Open'],['dl','Downloading']],
+ html:()=>sh(hd('Computers')+'<div class="bn mo"><div class="top3"><span class="lamp w"></span><b style="flex:1;font:500 15px/20px var(--sans)">Update available · v1.0.2</b>'+B('btn sec','Details','data-go="open" style="height:40px"')+'</div><div class="pgd" style="padding:0 0 12px"><div class="bar"><i data-prog="1.1" data-from="20" style="width:20%"></i></div></div><div class="more3">'+notes()+'</div></div><div class="scroll"><div class="rowx">'+em('desktop_computer',40)+'<b style="font:500 15px/20px var(--sans)">Studio PC</b></div><div class="rowx">'+em('laptop',40)+'<b style="font:500 15px/20px var(--sans)">Laptop</b></div></div>'+nav3,3),
+ on:(r,s)=>{const t=r.querySelector('.top3 .btn');t.textContent=s==='open'?'Update':s==='dl'?'38%':'Details';t.dataset.go=s==='open'?'dl':s==='dl'?'slim':'open'}});
+V.push({t:'What is new',d:'A whole page for the release: version in mono, three notes, and one button docked 16 px above the bottom bar. The button states match the others.',time:'button morphs 300 ms · notes fade',
+ states:ST,
+ html:()=>sh('<div class="hd" style="display:flex;align-items:center;gap:4px;padding-left:4px">'+B('ibt',ic('back',24),'aria-label="Back"')+'<h2 style="font:500 20px/28px var(--sans)">Update</h2></div><div class="tag4">Stable</div><div class="ver">v1.0.2</div><div class="msg" style="padding:0 20px 12px"></div><div class="scroll">'+notes()+'</div><div class="dockb">'+B('btn pri','Update','style="width:100%"')+'</div>'+nav3,4),
+ on:(r,s)=>{const m=r.querySelector('.msg');m.textContent=msg(s)+(s==='dl'?'62%':'');m.className='msg'+(s==='fail'?' bad':'');const b=r.querySelector('.dockb .btn');b.textContent=label(s);b.style.background=s==='fail'?'var(--stop)':s==='ready'?'var(--go)':'';b.dataset.go={avail:'dl',dl:'ready',ready:'avail',fail:'dl',perm:'avail'}[s]}});
+V.push({t:'Ring',d:'A big ring shows the download in the middle of the page. On finishing, the number turns once and goes green, and the button changes to Install.',time:'ring follows live value · one turn on ready',
+ states:[['dl','Downloading'],['ready','Ready'],['fail','Failed']],
+ html:()=>sh(hd('Update','RFE v1.0.2 · 38 MB')+'<div class="rg5"><div class="arc" data-prog="1.1" data-from="20" data-id="r" style="--p:20"></div><div class="in"><span data-pct="r">20%</span></div></div><div class="msg" style="text-align:center;padding:0 20px 16px"></div><div style="padding:0 16px">'+B('btn pri','Cancel','style="width:100%"')+'</div><div style="flex:1"></div>'+nav3,5),
+ on:(r,s)=>{r.dataset.paused=s==='ready'?'1':'';if(s==='ready')r.querySelector('[data-pct]').textContent='100%';const m=r.querySelector('.msg');m.textContent={dl:'Downloading update…',ready:'Ready to install',fail:'Update failed: could not reach the release page'}[s];m.className='msg'+(s==='fail'?' bad':'');const b=r.querySelector('.btn.pri');b.textContent={dl:'Cancel',ready:'Install',fail:'Try again'}[s];b.style.background=s==='ready'?'var(--go)':s==='fail'?'var(--stop)':'';b.style.color=s==='dl'?'':'#fff'}});
+RK.page({title:'Update redesign: five ways',intro:'The same states as today (available, downloading with percent, ready, failed with the reason, install permission needed) in five layouts. Chips cycle every state. Nothing covers the bottom bar except the sheet variant, which dims it only while open. Motion is the player family.',variants:V});
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script></body></html>

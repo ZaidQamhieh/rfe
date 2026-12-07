@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Ten dividers for the icon row</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.g main{padding:40px 24px 80px}.g header{display:block}
+.ctl{display:flex;gap:24px;flex-wrap:wrap;padding:20px 0 32px;font-size:15px}.ctl label{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:32px}
+.g .strip{flex-wrap:wrap;overflow:visible;gap:48px 32px;padding:12px}
+@media(max-width:460px){.g main{padding:24px 4px}.g figure{zoom:.76}}
+.scr button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.scr button:disabled{cursor:default;opacity:.45}
+.scr button.hit{display:block;width:100%;flex:none}
+.scr button.btn{display:inline-flex;padding:0 14px}.scr button.btn.sec{box-shadow:inset 0 0 0 1px var(--rule-2)}.scr button.btn.pri{background:var(--ac);color:var(--on-ac)}.scr button.btn.ter{padding:0 12px}
+.scr button.ib{display:grid}
+.scr button:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
+.scr .body{overflow-y:auto;scrollbar-width:none}
+.hostacts{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px;border-bottom:1px solid var(--rule);flex:none}
+.pad{padding:0 16px 4px;flex:none}.scr .seg button{flex:1;height:40px;text-align:center;border-radius:4px;font-weight:500;color:var(--ink-2)}.scr .seg button[aria-pressed=true]{background:var(--sheet);color:var(--ink);box-shadow:0 0 0 1px var(--sel-bd),0 1px 2px rgba(0,0,0,.06)}
+.scr button.moving{display:flex;width:100%;padding:0 16px;background:var(--sheet);border-top:1px solid var(--rule)}
+.shade{position:absolute;inset:0;background:var(--scrim);z-index:5;display:flex;align-items:flex-end}.shade .sheet{position:static;width:100%;padding-bottom:32px}
+.app{position:absolute;inset:36px 0 24px;z-index:6;background:var(--paper);display:none;flex-direction:column;overflow-y:auto;scrollbar-width:none}.showapp>.app{display:flex}
+.toast2{position:absolute;left:16px;right:16px;bottom:116px;z-index:9;background:var(--ink);color:var(--paper);padding:12px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .15s ease-out}.toast2.on{opacity:1}
+.set{display:flex!important;align-items:center;gap:16px;width:100%;min-height:56px;padding:8px 16px!important}.set>span:first-child{flex:1}.set b{display:block;font-weight:500;font-size:15px}.set small{display:block;font-size:14px;color:var(--ink-2)}.val{font-size:14px;color:var(--ink-2)}
+.g main{max-width:none}.g .strip{display:grid;grid-template-columns:repeat(5,max-content);justify-content:start;gap:32px 24px}
+.g figure{zoom:.68;margin:0}
+@media(max-width:1300px){.g .strip{grid-template-columns:repeat(3,max-content)}}
+@media(max-width:800px){.g .strip{grid-template-columns:repeat(2,max-content)}.g figure{zoom:.5}}
+@media(max-width:460px){.g .strip{grid-template-columns:max-content}.g figure{zoom:.76}}
+.line{display:flex;gap:8px;padding:0 16px 8px;border-bottom:1px solid var(--rule);flex:none}
+.line.slide{overflow-x:auto;scrollbar-width:none}.line.slide>*{flex:none}
+.scr button.pic{flex:1;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:8px;font-size:13px;line-height:16px}.scr button.pic.named{height:60px}
+.scr button.half{flex:1;display:flex;align-items:center;gap:12px;height:56px;padding:0 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--rule-2)}.half b{display:block;font-weight:500;font-size:15px;line-height:20px}.half small{display:block;font-size:13px;line-height:16px;color:var(--ink-2)}
+.scr button.name{display:inline-flex;align-items:center;gap:4px;font:500 22px/28px var(--sans)}.scr button.name img{margin-right:6px}
+.top{flex:none}.top .line{border:0;padding-bottom:8px}
+.v1 .line,.v10 .line{border-bottom:1px solid var(--rule)}
+.v2 .line{border-block:1px solid var(--rule);padding-top:8px}
+.v3 .line{position:relative}.v3 .line::after{content:'';position:absolute;left:16px;right:16px;bottom:0;height:1px;background:var(--rule-2)}
+.v4{padding-bottom:8px}
+.v5{border-bottom:8px solid color-mix(in srgb,var(--ink) 9%,var(--paper))}
+.scr:has(.v6,.v7) .sb{background:var(--sheet)}
+.v6{background:var(--sheet);border-bottom:1px solid var(--rule)}
+.v7{background:var(--sheet);border-radius:0 0 16px 16px;box-shadow:0 1px 0 var(--rule),0 4px 12px rgba(0,0,0,.08);position:relative;z-index:1}
+.scr .v7 .line,.scr .v6 .line{padding-bottom:12px}
+.v8 .line{margin:0 12px;padding:4px;background:color-mix(in srgb,var(--ink) 7%,var(--paper));border-radius:16px}
+.top.v9+.body .sec:first-child,.v9~.body .sec:first-child{align-items:center;justify-content:flex-start;gap:12px}.v9~.body .sec:first-child::after{content:'';flex:1;height:1px;background:var(--rule-2)}
+.v10 .pic+.pic{position:relative}.v10 .line{gap:0}.v10 .pic+.pic::before{content:'';position:absolute;left:0;top:16px;bottom:16px;width:1px;background:var(--rule-2)}
+</style></head>
+<body class="g"><main>
+<header><h1>Ten dividers for the icon row</h1>
+<p>Version 2 forked. Only the separation changes; the first is the original. Counts are sample data.</p></header>
+<div class="ctl"><label><input type="checkbox" id="dark">Dark</label><label><input type="checkbox" id="off">Computer asleep</label><label><input type="checkbox" id="guest">Not an owner phone</label></div>
+<div class="strip" id="strip"></div>
+</main>
+<script src="screens.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const off=()=>$('off').checked,guest=()=>$('guest').checked;
+const A={apps:['Apps','7 running',true],trash:['Trash','12 items · 340 MB',true],phone:['Phones with access','2 phones',false],info:['About this computer','Version, connection',false],gear:['Computer settings','Name, folders, limits',false]};
+const keys=list=>list.filter(k=>!(k==='phone'&&guest()));
+const hit=(go,inner,attr='')=>'<button type="button" class="hit" data-go="'+go+'" data-key="'+go+'" '+attr+'>'+inner+'</button>';
+const item=k=>{const [t,s,needs]=A[k],d=needs&&off();return hit(t,row({t1:t,t2:d?'Computer is asleep':s}).replace('<div class="txt">','<div class="lead">'+em(k,32,d)+'</div><div class="txt">'),d?'disabled':'');};
+const rows=l=>keys(l).map(item).join('');
+const all=['apps','trash','phone','info','gear'];
+const head=()=>plate(pc,off()?'off':'',off()?'Asleep · seen 22:41':'Online · on this Wi-Fi','<button type="button" class="ib" data-go="Search" aria-label="Search">'+ic('search')+'</button><button type="button" class="ib" data-more data-key="more" aria-label="App settings">'+ic('more')+'</button>');
+const pc='Studio PC';
+const wake=()=>off()?'<div class="pad" style="padding-bottom:8px"><button type="button" class="btn pri s" data-go="Wake" data-key="Wake">'+ic('power',18)+'Wake it</button></div>':'';
+const cut=homeBody.lastIndexOf('<div',homeBody.indexOf('Pinned'));
+const pinCut=homeBody.indexOf('<div class="sec',homeBody.indexOf('Places')+10);
+const places=homeBody.slice(0,pinCut),rest=homeBody.slice(pinCut);
+const body=h=>'<div class="body">'+h+'</div>';
+const view={},openSheet={};
+const S={apps:'Apps',trash:'Trash',phone:'Phones',info:'About',gear:'Settings'};
+const dis=k=>A[k][2]&&off();
+const act1=(k,cls,inner)=>'<button type="button" class="'+cls+'" data-go="'+S[k]+'" data-key="'+S[k]+'" aria-label="'+S[k]+'"'+(dis(k)?' disabled':'')+'>'+inner+'</button>';
+const small=k=>act1(k,'btn sec s',em(k,20)+S[k]);
+const opener=(x,cls,inner,label)=>'<button type="button" class="'+cls+'" data-open data-key="open" aria-label="'+label+'" aria-expanded="'+!!openSheet[x]+'">'+inner+'</button>';
+const sheet=(x,list,title=pc)=>openSheet[x]?'<div class="shade" data-shut><div class="sheet" role="dialog" aria-label="'+title+'"><div class="bar"><h3 style="padding-left:12px">'+title+'</h3><button type="button" class="btn ter" data-shut data-key="shut">Close</button></div>'+rows(list)+'</div></div>':'';
+const strip=h=>'<div class="line">'+h+'</div>';
+const icons=()=>'<div class="line">'+keys(all).map(k=>act1(k,'pic named',em(k,24,dis(k))+'<span>'+S[k]+'</span>')).join('')+'</div>';
+const mk=(n,t,x)=>[t,x,()=>wake()+body(homeBody),()=>'<div class="top v'+n+'">'+head()+icons()+'</div>'];
+const V=[
+mk(1,'1 · Original','One hairline under the row.'),
+mk(2,'2 · Line above and below','The row sits in its own ruled band.'),
+mk(3,'3 · Inset line','The hairline stops at the text margins.'),
+mk(4,'4 · Space only','No line. A wider gap does the separating.'),
+mk(5,'5 · Thick band','A solid 8 high strip in the app’s fill grey.'),
+mk(6,'6 · White header','Name and row share the tab bar’s white, ending in a hairline.'),
+mk(7,'7 · Rounded header (chosen 2026-12-04)','The white header ends in the app’s sheet corners with a soft shadow.'),
+mk(8,'8 · Filled tray','The row sits in a grey tray. No line.'),
+mk(9,'9 · Line beside Places','The divider joins the first section label.'),
+mk(10,'10 · Ruled cells','Short upright rules between the actions, one hairline below.'),
+];
+const set={lock:false,folders:true,cell:false};
+const sw=(k,t,s)=>'<button type="button" class="set" role="switch" aria-checked="'+set[k]+'" data-sw="'+k+'" data-key="sw'+k+'"><span><b>'+t+'</b><small>'+s+'</small></span><span class="val">'+(set[k]?'On':'Off')+'</span></button>';
+const val=(t,v)=>'<button type="button" class="set" data-go="'+t+'" data-key="'+t+'"><span><b>'+t+'</b></span><span class="val tn">'+v+'</span></button>';
+let theme='system';
+const appPage=()=>'<div class="app" role="dialog" aria-label="App settings"><div class="bar"><button type="button" class="ib" data-back data-key="back" aria-label="Back">'+ic('back')+'</button><h3>App settings</h3></div><div class="sec">Theme</div><div class="pad"><div class="seg">'+[['system','System'],['light','Light'],['dark','Dark']].map(([k,t])=>'<button type="button" data-theme="'+k+'" data-key="th'+k+'" aria-pressed="'+(theme===k)+'">'+t+'</button>').join('')+'</div></div><div class="sec">Security</div>'+sw('lock','App lock','Ask for your screen lock when RFE opens')+'<div class="sec">Browsing</div>'+val('Density','Comfortable')+sw('folders','Folders first','List folders before files')+val('Hidden files','Hidden')+sw('cell','Previews on mobile data','Load them before you open a file')+'<div class="sec">Warnings and about</div>'+val('Low disk warning','1 GB')+val('About RFE','1.0.1')+'</div>';
+const opened=new Set();
+function draw(){
+ const dark=theme==='dark'||(theme==='system'&&$('dark').checked);
+ const scroll=[...document.querySelectorAll('.scr .body,.app')].map(e=>e.scrollTop);
+ $('strip').innerHTML=V.map(([t,d,f,h],x)=>'<figure data-x="'+x+'">'+screen((h?h(x):head())+f(x)+nav('files')+appPage()+'<div class="toast2" role="status"></div>',dark)+'<figcaption><b>'+t+'</b>'+d+'</figcaption></figure>').join('');
+ document.querySelectorAll('#strip>figure').forEach(fg=>{const s=fg.querySelector('.scr'),o=opened.has(fg.dataset.x);s.classList.toggle('showapp',o);[...s.children].forEach(ch=>{if(!ch.matches('.app,.toast'))ch.inert=o;});});
+ document.querySelectorAll('.scr .body,.app').forEach((e,i)=>e.scrollTop=scroll[i]||0);
+}
+function act(fg,key){draw();const el=document.querySelector('#strip>figure[data-x="'+fg+'"] [data-key="'+key+'"]');if(el)el.focus({preventScroll:true});}
+$('strip').addEventListener('click',ev=>{
+ const fg=ev.target.closest('figure[data-x]'),b=ev.target.closest('button');if(!fg||!b)return;const x=fg.dataset.x,d=b.dataset;
+ if('more'in d){opened.add(x);act(x,'back');}
+ else if('back'in d){opened.delete(x);act(x,'more');}
+ else if(d.view){view[x]=d.view;act(x,d.key);}
+ else if('open'in d){openSheet[x]=true;act(x,'shut');}
+ else if('shut'in d){openSheet[x]=false;act(x,'open');}
+ else if(d.theme){theme=d.theme;act(x,d.key);}
+ else if(d.sw){set[d.sw]=!set[d.sw];act(x,d.key);}
+ else if(d.go){const t=fg.querySelector('.toast2');t.textContent=d.go==='Wake'?'Wake signal sent':'Opens '+d.go;t.classList.add('on');clearTimeout(t.h);t.h=setTimeout(()=>t.classList.remove('on'),1500);}
+});
+$('strip').addEventListener('keydown',ev=>{const fg=ev.target.closest('figure[data-x]');if(ev.key==='Escape'&&fg&&opened.delete(fg.dataset.x))act(fg.dataset.x,'more');});
+document.querySelector('.ctl').addEventListener('change',ev=>{if(ev.target.id==='dark')theme='system';draw();});
+draw();
+})();
+</script></body></html>

@@ -1,5 +1,5 @@
 import { ArrowLeft, CircleAlert, File as FileIcon, MoreVertical, RefreshCw } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,6 +7,7 @@ import type { Entry } from '../../core/api/models';
 import { formatSize } from '../../core/format';
 import { DuoIcon, Pressable, Text } from '../../design/components';
 import { RetryButton } from '../../design/components/RetryButton';
+import { StatePage } from '../../design/components/StatePage';
 import { PREVIEW_BAR_HEIGHT } from './pagerChip';
 import { formatModified } from './previewFacts';
 import { mix } from '../../design/color';
@@ -28,9 +29,9 @@ export function PreviewIconButton({ label, onPress, selected, children }: { labe
 
 /**
  * Preview top bar (`.bar`): back, the file name cut in the middle with "size · modified" under it, any per-viewer
- * actions, then "…". On image/video it floats as translucent black with white foreground over the media.
+ * actions, then "…". A photo shows its name in the sheet instead ([untitled]). On video it floats as translucent black with white foreground over the media.
  */
-export function PreviewTopBar({ entry, onDark, onBack, onMore, leading }: { entry: Entry; onDark: boolean; onBack: () => void; onMore: () => void; leading?: ReactNode }) {
+export function PreviewTopBar({ entry, onDark, onBack, onMore, leading, untitled = false }: { entry: Entry; untitled?: boolean; onDark: boolean; onBack: () => void; onMore: () => void; leading?: ReactNode }) {
   const c = useScheme();
   const insets = useSafeAreaInsets();
   const fg = onDark ? ON_DARK.ink : c.onSurface;
@@ -41,10 +42,14 @@ export function PreviewTopBar({ entry, onDark, onBack, onMore, leading }: { entr
       <PreviewIconButton label={t('searchBack')} onPress={onBack}>
         <DuoIcon icon={ArrowLeft} size={24} color={fg} />
       </PreviewIconButton>
-      <View style={{ flex: 1, minWidth: 0, paddingLeft: Spacing.xs }}>
-        <Text numberOfLines={1} ellipsizeMode="middle" style={[LumenType.rowTitle, { fontSize: 17 }]} color={fg}>{entry.name}</Text>
-        {subtitle ? <Text numberOfLines={1} style={LumenType.meta} color={dim}>{subtitle}</Text> : null}
-      </View>
+      {untitled ? (
+        <View style={{ flex: 1 }} />
+      ) : (
+        <View style={{ flex: 1, minWidth: 0, paddingLeft: Spacing.xs }}>
+          <Text numberOfLines={1} ellipsizeMode="middle" style={[LumenType.rowTitle, { fontSize: 17 }]} color={fg}>{entry.name}</Text>
+          {subtitle ? <Text numberOfLines={1} style={LumenType.meta} color={dim}>{subtitle}</Text> : null}
+        </View>
+      )}
       {leading}
       <PreviewIconButton label={t('moreTooltip')} onPress={onMore}>
         <DuoIcon icon={MoreVertical} size={24} color={fg} />
@@ -62,25 +67,22 @@ export function PreviewLoading({ message, onDark }: { message?: string; onDark?:
   );
 }
 
+/** True when the computer will refuse the file however often it is asked, so no Retry is offered. */
+export const PreviewRefused = createContext(false);
+
 export function PreviewError({ message, onRetry, onDark }: { message: string; onRetry?: () => void; onDark?: boolean }) {
   const c = useScheme();
+  const refused = useContext(PreviewRefused);
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md }}>
-      <CircleAlert size={48} color={c.error} />
-      <Text style={{ textAlign: 'center' }} color={onDark ? ON_DARK.ink : undefined}>{message}</Text>
-      {onRetry ? (
+    <StatePage tone="stop" percent={100} icon={<CircleAlert size={40} color={c.error} />} title={message} ink={onDark ? ON_DARK.ink : undefined} alert>
+      {onRetry && !refused ? (
         <RetryButton kind="neutral" label={t('retryButton')} onRetry={onRetry} renderIcon={(k) => <RefreshCw size={18} color={k} />} />
       ) : null}
-    </View>
+    </StatePage>
   );
 }
 
 export function PreviewTooLarge({ size, onDark }: { size: number; onDark?: boolean }) {
   const c = useScheme();
-  return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md }}>
-      <FileIcon size={48} color={c.outline} />
-      <Text style={{ textAlign: 'center' }} color={onDark ? ON_DARK.ink : undefined}>{t('fileTooLargeToPreview', { sizeLabel: formatSize(size) })}</Text>
-    </View>
-  );
+  return <StatePage icon={<FileIcon size={40} color={c.outline} />} title={t('fileTooLargeToPreview', { sizeLabel: formatSize(size) })} ink={onDark ? ON_DARK.ink : undefined} />;
 }

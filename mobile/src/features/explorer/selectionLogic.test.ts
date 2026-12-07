@@ -35,7 +35,7 @@ describe('pathsText', () => {
 
 describe('delete subtitles', () => {
   it('names the host and, for one item, the item', () => {
-    expect(deleteOneSubtitle({ hostLabel: 'Desktop', name: 'a.txt' })).toContain('"a.txt"');
+    expect(deleteOneSubtitle({ hostLabel: 'Desktop', name: 'a.txt' })).toContain('“a.txt”');
     expect(deleteOneSubtitle({ hostLabel: 'Desktop', name: 'a.txt' })).toContain('Desktop');
     const many = deleteManySubtitle({ count: 3, hostLabel: 'Laptop' });
     expect(many).toContain('Laptop');

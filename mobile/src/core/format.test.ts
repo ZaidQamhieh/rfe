@@ -16,7 +16,7 @@ test('formatRate appends /s to the size', () => {
 });
 
 test('dates', () => {
-  expect(formatDate(new Date(2026, 8, 5))).toBe('2026-09-05');
+  expect(formatDate(new Date(2026, 8, 5))).toBe('5 Sep 2026');
   expect(calendarDaysBetween(new Date(2026, 8, 28, 23, 0), new Date(2026, 8, 29, 1, 0))).toBe(1);
   const now = new Date(2026, 8, 29, 12, 0, 0);
   expect(relativeLabel(new Date(now.getTime() - 2_000), now)).toBe('just now');

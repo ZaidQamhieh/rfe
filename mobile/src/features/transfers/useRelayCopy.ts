@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { ignoreError } from '../../core/log';
 import { useTransfers } from '../hosts/useTransfers';
-import { finishRelay, readRelayState, updateRelayJobs } from './relayCopy';
+import { discardRelayStaging, finishRelay, readRelayState, updateRelayJobs } from './relayCopy';
 import { planRelay } from './relayPlan';
 
 const TICK_MS = 4000;
@@ -21,6 +21,8 @@ export function useRelayCopy(): void {
         if (jobs.length === 0) return;
         const step = planRelay(jobs, records);
         const done = new Set(step.drop);
+        // A download the user cancelled or cleared leaves its file behind; no upload will take it.
+        for (const id of step.drop) discardRelayStaging(id, records.filter((r) => r.id !== id));
         for (const s of step.start) {
           try {
             await finishRelay(s.job, s.localPath);

@@ -3,8 +3,8 @@
 const MAX_SCALE = 5;
 const DOUBLE_TAP_SCALE = 2.5;
 /** Android's ViewConfiguration double-tap timeout. */
-const DOUBLE_TAP_MS = 300;
-const TAP_SLOP = 6;
+export const DOUBLE_TAP_MS = 300;
+export const TAP_SLOP = 6;
 const ZOOMED = 1.01;
 
 export type ZoomView = { scale: number; x: number; y: number };

@@ -22,7 +22,7 @@ const PREVIEW_CACHE_MAX_BYTES = 256 * 1024 * 1024;
 
 class TooLargeError extends Error {
   constructor(readonly size: number) {
-    super(`File too large to preview (${size} bytes)`);
+    super(t('previewTooLargeFile'));
     this.name = 'TooLargeError';
   }
 }

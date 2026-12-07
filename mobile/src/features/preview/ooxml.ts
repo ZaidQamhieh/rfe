@@ -1,4 +1,5 @@
 import { ZipError, listZip, readZipEntry, type ZipEntry } from './zip';
+import { t } from '../../i18n';
 
 // Pure readers for Office Open XML files (.xlsx, .pptx, .docx): they take the file's bytes and return plain
 // text structures for the preview. They read only what a viewer shows (cell values, slide text, paragraphs).
@@ -109,7 +110,7 @@ function openPackage(bytes: Uint8Array, totalBudget: number): Package {
     names: [...entries.keys()],
     text: (name) => {
       const e = entries.get(name);
-      if (!e) throw new ZipError(`Missing part ${name}`);
+      if (!e) throw new ZipError(t('previewDocDamaged'));
       const data = readZipEntry(bytes, e, Math.min(MAX_PART_BYTES, remaining));
       remaining -= data.length;
       return new TextDecoder('utf-8').decode(data);
@@ -293,7 +294,7 @@ function readSheet(xml: string, shared: string[]): SheetData {
  */
 export function openXlsx(bytes: Uint8Array, totalBudget = MAX_TOTAL_INFLATED_BYTES): XlsxBook {
   const pkg = openPackage(bytes, totalBudget);
-  if (!pkg.has('xl/workbook.xml')) throw new ZipError('Not an Excel workbook');
+  if (!pkg.has('xl/workbook.xml')) throw new ZipError(t('previewNotExcel'));
   const rels = readRels(pkg, 'xl/', 'workbook.xml');
   const sheets: { name: string; part: string | undefined }[] = [];
   scanXml(pkg.text('xl/workbook.xml'), (kind, tag, data) => {
@@ -310,7 +311,7 @@ export function openXlsx(bytes: Uint8Array, totalBudget = MAX_TOTAL_INFLATED_BYT
       const hit = cache.get(index);
       if (hit) return hit;
       const part = sheets[index]?.part;
-      if (!part || !pkg.has(part)) throw new ZipError('Sheet data is missing');
+      if (!part || !pkg.has(part)) throw new ZipError(t('previewSheetMissing'));
       shared ??= pkg.has('xl/sharedStrings.xml') ? readSharedStrings(pkg.text('xl/sharedStrings.xml')) : [];
       const data = readSheet(pkg.text(part), shared);
       cache.set(index, data);
@@ -413,7 +414,7 @@ function slideParts(pkg: Package): string[] {
 export function parsePptx(bytes: Uint8Array, totalBudget = MAX_TOTAL_INFLATED_BYTES): SlideText[] {
   const pkg = openPackage(bytes, totalBudget);
   const parts = slideParts(pkg).slice(0, MAX_SLIDES);
-  if (parts.length === 0) throw new ZipError('Not a PowerPoint presentation');
+  if (parts.length === 0) throw new ZipError(t('previewNotPowerPoint'));
   return parts.map((part, i) => {
     const paragraphs: string[] = [];
     scanParagraphs(pkg.text(part), (text) => {
@@ -429,7 +430,7 @@ export function parsePptx(bytes: Uint8Array, totalBudget = MAX_TOTAL_INFLATED_BY
  */
 export function parseDocx(bytes: Uint8Array, totalBudget = MAX_TOTAL_INFLATED_BYTES): DocParagraph[] {
   const pkg = openPackage(bytes, totalBudget);
-  if (!pkg.has('word/document.xml')) throw new ZipError('Not a Word document');
+  if (!pkg.has('word/document.xml')) throw new ZipError(t('previewNotWord'));
   const out: DocParagraph[] = [];
   let seen = 0;
   scanParagraphs(pkg.text('word/document.xml'), (text, style) => {

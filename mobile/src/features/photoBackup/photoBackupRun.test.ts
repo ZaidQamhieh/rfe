@@ -1,8 +1,8 @@
 import type { MemoryKeyValueStore } from '../../core/storage/hostStore';
-import { transfers } from '../../core/native';
+import { networkTransports, transfers } from '../../core/native';
 import { keyValue } from '../../services';
-import { backupTransferId } from './photoBackupLogic';
-import { listAlbums, photoBackupStore, resetPhotoBackupRecord, runPhotoBackup, watchPhotoBackup } from './photoBackupService';
+import { backupTransferId, DEFAULT_PREFS } from './photoBackupLogic';
+import { listAlbums, pauseBackup, photoBackupStore, resetPhotoBackupRecord, runPhotoBackup, watchPhotoBackup } from './photoBackupService';
 
 let mockAssets: { id: string }[] = [];
 let mockAlbums: { id: string; getTitle?: () => Promise<string> }[] = [];
@@ -92,7 +92,7 @@ const pause = transfers.pause as jest.Mock;
 const subscribe = transfers.subscribe as jest.Mock;
 
 const asset = (n: number) => ({ id: `content://media/external/images/media/${n}` });
-const prefs = (hostId: string, albumIds: string[] = []) => ({ enabled: true, hostId, deviceName: 'Zaid', wifiOnly: false, chargingOnly: false, albumIds, scheduled: false });
+const prefs = (hostId: string, albumIds: string[] = []) => ({ ...DEFAULT_PREFS, enabled: true, hostId, deviceName: 'Zaid', wifiOnly: false, albumIds });
 /** An upload record the way the transfer engine reports it, made for [hostId] under /srv/pics. */
 const rec = (n: number, state: string, error: string | null = null, hostId = 'h1', root = '/srv/pics') => ({
   id: backupTransferId(`${n}`),
@@ -105,6 +105,10 @@ const rec = (n: number, state: string, error: string | null = null, hostId = 'h1
   direction: 'UPLOAD',
 });
 
+// The app keeps one watcher, so each test lets go of its own.
+const stops: (() => void)[] = [];
+afterEach(() => stops.splice(0).forEach((stop) => stop()));
+
 beforeEach(async () => {
   jest.clearAllMocks();
   (keyValue as MemoryKeyValueStore).data.clear();
@@ -114,6 +118,7 @@ beforeEach(async () => {
   mockHosts = [{ id: 'h1', label: 'PC one', address: 'pc:8765' }, { id: 'h2', label: 'PC two', address: 'pc2:8765' }];
   mockStatus = { photoBackupRoot: '/srv/pics', photoBackupConfigured: true, photoBackupAvailable: true };
   list.mockResolvedValue([]);
+  subscribe.mockReturnValue(() => {});
   mockDialogGranted = true;
   mockHasAccess = true;
   await photoBackupStore.save(prefs('h1'));
@@ -130,7 +135,7 @@ it('reports refused photos with the reason and neither resumes nor counts them a
   list.mockResolvedValue([rec(1, 'FAILED', 'CAPABILITY_DENIED: no')]);
   const r = await runPhotoBackup();
   expect(r).toMatchObject({ kind: 'refused', count: 1 });
-  expect((r as { reason: string }).reason).toMatch(/permission/);
+  expect((r as { reason: string }).reason).toMatch(/Not allowed/);
   expect(resume).not.toHaveBeenCalled();
   expect(enqueue).not.toHaveBeenCalled();
 });
@@ -225,7 +230,7 @@ describe('photo permission', () => {
 
 describe('constraints after the photos are queued', () => {
   const watchAndEmit = async (r: ReturnType<typeof rec>) => {
-    watchPhotoBackup();
+    stops.push(watchPhotoBackup());
     const listener = subscribe.mock.calls[0][0] as (r: unknown) => void;
     listener(r);
     await new Promise((res) => setTimeout(res, 0));
@@ -292,7 +297,7 @@ describe('constraints after the photos are queued', () => {
 
   /** Subscribes, and returns an emitter that delivers one engine event and lets the listener's async work settle. */
   const subscribeAndEmitter = () => {
-    watchPhotoBackup();
+    stops.push(watchPhotoBackup());
     const listener = subscribe.mock.calls[0][0] as (r: unknown) => void;
     return async (r: ReturnType<typeof rec>) => {
       listener(r);
@@ -407,4 +412,33 @@ describe('listAlbums', () => {
     };
     expect((await listAlbums()).map((a) => a.id)).toEqual(['kept']);
   });
+});
+
+describe('copying anyway', () => {
+  it('keeps the Wi-Fi answer while charging is asked about, and drops both afterwards', async () => {
+    (networkTransports as jest.Mock).mockResolvedValue(['cellular']);
+    mockBattery = 1;
+    await photoBackupStore.save({ ...prefs('h1'), wifiOnly: true, chargingOnly: true });
+    expect(await runPhotoBackup()).toEqual({ kind: 'skipped', reason: 'wifi' });
+    expect(await runPhotoBackup({ once: 'wifi' })).toEqual({ kind: 'skipped', reason: 'charging' });
+    expect(await runPhotoBackup({ once: 'charging' })).toEqual({ kind: 'enqueued', count: 1 });
+    // Nothing left under way: the next run asks again.
+    expect(await runPhotoBackup()).toEqual({ kind: 'skipped', reason: 'wifi' });
+    (networkTransports as jest.Mock).mockResolvedValue(['wifi']);
+    mockBattery = 2;
+  });
+
+  it('does not count a run that never reached a usable computer', async () => {
+    mockStatus = {} as typeof mockStatus;
+    await runPhotoBackup();
+    expect(await photoBackupStore.lastRun()).toBeFalsy();
+  });
+});
+
+it('stops queuing when paused part way through', async () => {
+  mockAssets = [asset(1), asset(2), asset(3)];
+  enqueue.mockImplementationOnce(async () => pauseBackup('manual'));
+  expect(await runPhotoBackup()).toEqual({ kind: 'skipped', reason: 'paused' });
+  expect(enqueue).toHaveBeenCalledTimes(1);
+  expect(pause).toHaveBeenCalledWith(backupTransferId('1'));
 });

@@ -115,7 +115,7 @@ describe('parsePptx', () => {
     const filler = '<a:r><a:t>' + 'y'.repeat(2000) + '</a:t></a:r>';
     const zip = buildZip({ 'ppt/slides/slide1.xml': slide(filler), 'ppt/slides/slide2.xml': slide(filler), 'ppt/slides/slide3.xml': slide(filler) });
     expect(parsePptx(zip)).toHaveLength(3);
-    expect(() => parsePptx(zip, 4000)).toThrow(/too large/);
+    expect(() => parsePptx(zip, 4000)).toThrow(/too large/i);
   });
   it('parses 200 KB of unclosed paragraph tags in linear time', () => {
     const zip = buildZip({ 'ppt/slides/slide1.xml': `<p:sld ${A}>` + '<a:p>'.repeat(HOSTILE_BYTES / 5) + '</p:sld>' });

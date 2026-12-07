@@ -1,11 +1,11 @@
 import { useRouter } from 'expo-router';
-import { MoreVertical, Pencil, StickyNote, Plug, Plus, SlidersHorizontal, Trash2, Zap } from 'lucide-react-native';
+import { ArrowLeft, MoreVertical, Pencil, StickyNote, Plug, Plus, SlidersHorizontal, Trash2, Zap } from 'lucide-react-native';
 import { useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Host } from '../../core/models/host';
-import { AppBarIconButton, Button, DuoIcon, ErrorRetry, Loading, Text, useDialogs, useToast } from '../../design/components';
+import { AppBarIconButton, Button, CardRow, DuoIcon, ErrorRetry, Loading, SectionLabel, Text, useDialogs, useToast } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
@@ -101,38 +101,47 @@ export function WorkspacesScreen() {
         contentContainerStyle={{ paddingBottom: Spacing.md }}
         ListHeaderComponent={
           <View>
-            {selectedHost ? <WorkspaceRow host={selectedHost} selected onSelect={() => select(selectedHost)} onMore={() => setRowMenu(selectedHost)} onChanged={reload} /> : null}
+            <Text style={[LumenType.note, { textAlign: 'center', paddingBottom: Spacing.md2, paddingHorizontal: Spacing.lg }]} muted>
+              {t('chooseComputerToOpen')}
+            </Text>
+            {selectedHost ? (
+              <CardRow index={0} count={1}>
+                <WorkspaceRow host={selectedHost} selected onSelect={() => select(selectedHost)} onMore={() => setRowMenu(selectedHost)} onChanged={reload} />
+              </CardRow>
+            ) : null}
             {others.length > 0 ? (
-              <Text muted accessibilityRole="header" style={[LumenType.sectionLabel, { paddingTop: Spacing.md3, paddingBottom: 6, paddingHorizontal: Spacing.md }]}>
-                {t('otherComputersHeader')}
-              </Text>
+              <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.md2 }}>
+                <SectionLabel title={t('otherComputersHeader')} />
+              </View>
             ) : null}
           </View>
         }
-        renderItem={({ item }) => <WorkspaceRow host={item} selected={false} onSelect={() => select(item)} onMore={() => setRowMenu(item)} onChanged={reload} />}
+        renderItem={({ item, index }) => (
+          <CardRow index={index} count={others.length}>
+            <WorkspaceRow host={item} selected={false} onSelect={() => select(item)} onMore={() => setRowMenu(item)} onChanged={reload} />
+          </CardRow>
+        )}
       />
     );
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: c.surface }}>
-      <View style={{ paddingTop: insets.top, paddingLeft: Spacing.md, paddingRight: Spacing.xs, flexDirection: 'row', alignItems: 'center', minHeight: 56 + insets.top }}>
-        <View style={{ flex: 1 }}>
-          <Text style={LumenType.appbar} accessibilityRole="header">
-            {t('switcherTitle')}
-          </Text>
-          <Text style={LumenType.meta} muted>
-            {t('chooseComputerToOpen')}
-          </Text>
-        </View>
+      <View style={{ paddingTop: insets.top, paddingHorizontal: Spacing.xs, flexDirection: 'row', alignItems: 'center', minHeight: 56 + insets.top }}>
+        <AppBarIconButton label={t('backLabel')} onPress={() => router.back()}>
+          <DuoIcon icon={ArrowLeft} size={24} />
+        </AppBarIconButton>
+        <Text style={[LumenType.appbar, { flex: 1, textAlign: 'center' }]} accessibilityRole="header">
+          {t('switcherTitle')}
+        </Text>
         <AppBarIconButton label={t('moreOptionsTooltip')} onPress={() => setPageMenu(true)}>
           <DuoIcon icon={MoreVertical} size={24} />
         </AppBarIconButton>
       </View>
       <View style={{ flex: 1 }}>{body}</View>
       {hosts && hosts.length > 0 && (
-        <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.md2, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderTopColor: c.rule, backgroundColor: c.surface }}>
-          <Button kind="tonal" label={t('switcherAdd')} renderIcon={(k) => <Plus size={20} color={k} />} onPress={() => router.push(PAIR_ROUTE)} />
+        <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.md2, paddingBottom: insets.bottom + Spacing.md2, backgroundColor: c.surface }}>
+          <Button size="lg" label={t('switcherAdd')} renderIcon={(k) => <Plus size={20} color={k} />} onPress={() => router.push(PAIR_ROUTE)} />
         </View>
       )}
       <OverflowSheet visible={rowMenu !== null} title={rowMenu?.label} items={rowMenu ? rowItems(rowMenu) : []} onClose={() => setRowMenu(null)} />

@@ -12,7 +12,7 @@ describe('resolveScheme', () => {
   });
 });
 
-describe('Nameplate tokens', () => {
+describe('Ring tokens', () => {
   it('keeps the graphite accent fixed for light and dark', () => {
     expect([lightScheme.primary, lightScheme.onPrimary, lightScheme.primaryContainer]).toEqual(['#1A1A1A', '#FFFFFF', '#E6E6E2']);
     expect([darkScheme.primary, darkScheme.onPrimary, darkScheme.primaryContainer]).toEqual(['#F2F2F0', '#0E0E0E', '#2E2E2E']);
@@ -26,7 +26,7 @@ describe('Nameplate tokens', () => {
     expect(FontFamily.mono).toMatch(/^JetBrainsMono/);
   });
 
-  it('keeps radii to 16 sheet, 8 control and 4 file', () => {
-    expect([Radii.sheet, Radii.control, Radii.file]).toEqual([16, 8, 4]);
+  it('uses the Ring radii: card 28, sheet and dialog 32, menu 16', () => {
+    expect([Radii.card, Radii.sheet, Radii.lg, Radii.menu]).toEqual([28, 32, 32, 16]);
   });
 });

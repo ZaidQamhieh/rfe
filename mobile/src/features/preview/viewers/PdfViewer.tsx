@@ -62,7 +62,7 @@ function PdfDocument({ host, entry }: { host: Host; entry: Entry }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.surfaceContainer }}>
-      <Text variant="bodySmall" muted style={{ alignSelf: 'flex-end', paddingHorizontal: Spacing.md, paddingTop: Spacing.xs }}>
+      <Text variant="bodySmall" muted style={{ alignSelf: 'center', paddingTop: Spacing.sm }}>
         {t('pdfPageIndicator', { current, total: pages.count })}
       </Text>
       <FlatList

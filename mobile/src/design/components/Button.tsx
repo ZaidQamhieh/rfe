@@ -21,20 +21,21 @@ type Props = {
   destructive?: boolean;
   /** Render the icon in the button's foreground color. */
   renderIcon?: (color: string) => ReactNode;
-  /** `md` is 48 high (`.btn`), `s` is 36 (`.btn.s`); `lg` is an alias of `md` kept for old call sites. */
-  size?: 'md' | 's' | 'lg';
+  /** `md` is the 52 primary pill, `dialog` the 44 pill of dialogs and popups, `s` the 36 small pill; `lg` aliases `md`. */
+  size?: 'md' | 's' | 'lg' | 'dialog';
 };
 
 /**
- * Nameplate `.btn`: `filled` is the raised accent button (accent fill with the `--raise` edge and highlight);
- * `tonal`, `neutral` and `outlined` are transparent with a 1px hairline border; `text` is a bare label. A destructive
- * button uses the stop colour for its label and (when bordered) its border. Radius 8, 15/500 label, 40% opacity when off.
+ * Ring pill: `filled` is the flat accent pill; `tonal`, `neutral` and `outlined` are transparent with a 1px rule-2
+ * outline; `text` is a bare label. A destructive button uses the stop colour for its label and (when bordered) its
+ * outline. 16/500 label (14 when small), 18 icon with an 8 gap, 40% opacity when off.
  */
 export function Button({ label, onPress, kind = 'filled', icon, renderIcon, busy, disabled, style, destructive, size = 'md' }: Props) {
   const c = useScheme();
   const off = disabled || busy;
   const k: Kind = kind === 'gradient' ? 'filled' : kind;
   const small = size === 's';
+  const height = small ? LumenSize.actionHeightSmall : size === 'dialog' ? LumenSize.actionHeightDialog : LumenSize.actionHeight;
   const bordered = k === 'tonal' || k === 'neutral' || k === 'outlined';
   const fg = k === 'filled' ? c.onPrimary : destructive ? c.stop : c.onSurface;
   const borderColor = destructive ? withAlpha(c.stop, 0.45) : c.rule2;
@@ -50,7 +51,7 @@ export function Button({ label, onPress, kind = 'filled', icon, renderIcon, busy
       <View
         style={[
           {
-            minHeight: small ? LumenSize.actionHeightSmall : LumenSize.actionHeight,
+            minHeight: height,
             paddingHorizontal: k === 'text' ? 12 : small ? 14 : 20,
             borderRadius: LumenSize.buttonRadius,
             backgroundColor: k === 'filled' ? c.primary : 'transparent',
@@ -59,7 +60,6 @@ export function Button({ label, onPress, kind = 'filled', icon, renderIcon, busy
             justifyContent: 'center',
             gap: Spacing.sm,
           },
-          k === 'filled' && { boxShadow: c.raise },
           bordered && { borderWidth: 1, borderColor },
         ]}
       >

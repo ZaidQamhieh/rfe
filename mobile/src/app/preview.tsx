@@ -1,26 +1,29 @@
 import { Stack, useRouter } from 'expo-router';
-import { FileCode, Info, ListOrdered, Pencil, Radio } from 'lucide-react-native';
+import { FileCode, Pencil, Radio } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, StatusBar, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, FlatList, StatusBar, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { can, type Entry } from '../core/api/models';
-import { BottomSheet, DuoIcon, MockupSwitch, Row, SheetHead, Text, useDialogs, useToast } from '../design/components';
+import { LumenType } from '../design/lumen';
+import { BottomSheet, Emoji, MockupSwitch, Row, SheetHead, Text, useToast } from '../design/components';
+import { useReducedMotion } from '../design/components/useReducedMotion';
 import { useScheme } from '../design/theme';
-import { lightScheme, Radii, Spacing } from '../design/tokens';
+import { lightScheme, Motion, Radii, Spacing } from '../design/tokens';
 import { ON_DARK } from '../design/overlayPalette';
 import { t } from '../i18n';
 import { clientForHost } from '../services';
 import { humanizeError } from '../core/humanizeError';
 import { MetaSheet } from '../features/explorer/MetaSheet';
-import { PreviewIconButton, PreviewTopBar } from '../features/preview/PreviewChrome';
-import { FactsList, PreviewActions, PreviewFacts, TechnicalDetails } from '../features/preview/PreviewInfo';
+import { PreviewIconButton, PreviewRefused, PreviewTopBar } from '../features/preview/PreviewChrome';
+import { FactsList, PreviewActions, PreviewSheet, TechnicalDetails } from '../features/preview/PreviewInfo';
 import { factRows } from '../features/preview/previewFacts';
 import { networkTransports } from '../core/native';
 import { pagerChipTop, pagerChipTopClearance } from '../features/preview/pagerChip';
 import { preloadNeighbours } from '../features/preview/neighbourPreload';
 import { useHostOffline } from '../features/hosts/useHostStatus';
 import { cachedPreviewUri, fetchPreviewFile, MAX_EDITABLE_BYTES, MAX_IN_MEMORY_PREVIEW_BYTES } from '../features/preview/previewFile';
+import { useAudio } from '../features/audio/audioStore';
 import { previewKindOf } from '../features/preview/previewKind';
 import { neighbourIndex, type SwipeDirection } from '../features/preview/swipeNav';
 import { useEditorSession, usePreviewSession } from '../features/preview/session';
@@ -41,6 +44,18 @@ import { pendingChanges } from '../features/transfers/pendingStore';
 export default function Preview() {
   const session = usePreviewSession((s) => s.session);
   const router = useRouter();
+  // An audio file opens in the app-wide player, not on a screen of its own.
+  const opened = session?.entries[session.index];
+  const audio = !!opened && previewKindOf(opened) === 'audio';
+  useEffect(() => {
+    if (!audio || !session || !opened) return;
+    const queue = session.entries.filter((e) => previewKindOf(e) === 'audio');
+    useAudio.getState().play(session.host, queue, queue.indexOf(opened));
+    router.back();
+    // Once per opening: the session object changes only when another file is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
+  if (audio) return <Stack.Screen options={{ headerShown: false, animation: 'none' }} />;
   if (!session || session.entries.length === 0) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -55,7 +70,6 @@ export default function Preview() {
 function Pager({ onClose }: { onClose: () => void }) {
   const c = useScheme();
   const toast = useToast();
-  const dialogs = useDialogs();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -64,6 +78,13 @@ function Pager({ onClose }: { onClose: () => void }) {
   const [entries, setEntries] = useState<Entry[]>(session.entries);
   const [index, setIndex] = useState(Math.min(Math.max(session.index, 0), session.entries.length - 1));
   const [zoomed, setZoomed] = useState(false);
+  // A photo opens alone; a tap raises or hides its sheet.
+  const [raised, setRaised] = useState(false);
+  const [imageReady, setImageReady] = useState(false);
+  const [confirmPath, setConfirmPath] = useState<string | null>(null);
+  const toggleSheet = useCallback(() => setRaised((v) => !v), []);
+  const still = useReducedMotion();
+  const [recede] = useState(() => new Animated.Value(0));
   const [lineNumbers, setLineNumbers] = useState(false);
   const [rawMarkdown, setRawMarkdown] = useState(false);
   const [follow, setFollow] = useState(false);
@@ -82,7 +103,13 @@ function Pager({ onClose }: { onClose: () => void }) {
 
   const current = entries[index];
   const kind = previewKindOf(current);
-  const onDark = kind === 'image' || kind === 'video';
+  const photo = kind === 'image';
+  const onDark = kind === 'video';
+  const sheetShown = !photo || (!zoomed && (raised || !imageReady));
+  const receded = photo && sheetShown && imageReady;
+  useEffect(() => {
+    Animated.timing(recede, { toValue: receded ? 1 : 0, duration: still ? 0 : Motion.ms, easing: Easing.bezier(...Motion.easing), useNativeDriver: true }).start();
+  }, [recede, receded, still]);
   const loadedText = texts[current.path] as string | undefined;
   const caps = useFileCapabilities(session.host);
   const canEdit = can(caps, 'modify') && (kind === 'text' || kind === 'markdown') && loadedText !== undefined && (current.size ?? utf8Length(loadedText)) <= MAX_EDITABLE_BYTES;
@@ -137,17 +164,8 @@ function Pager({ onClose }: { onClose: () => void }) {
     }
   }
 
-  async function remove() {
-    setMoreOpen(false);
-    const choice = await dialogs.choose<'trash' | 'forever'>({
-      title: t('deleteTitle'),
-      subtitle: t('moveToTrashConfirm', { name: current.name }),
-      options: [
-        { value: 'trash', label: t('moveToTrashButton') },
-        { value: 'forever', label: t('deleteForeverButton'), tint: c.error },
-      ],
-    });
-    if (!choice) return;
+  async function remove(choice: 'trash' | 'forever') {
+    setConfirmPath(null);
     try {
       const client = await clientForHost(session.host);
       await client.delete([current.path], { permanent: choice === 'forever' });
@@ -198,7 +216,9 @@ function Pager({ onClose }: { onClose: () => void }) {
     <View style={{ flex: 1, backgroundColor: onDark ? ON_DARK.canvas : c.surface }}>
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle={onDark || c.surface !== lightScheme.surface ? 'light-content' : 'dark-content'} />
-      <PreviewTopBar entry={current} onDark={onDark} onBack={onClose} onMore={() => setMoreOpen(true)} leading={leading} />
+      <PreviewTopBar entry={current} untitled={photo} onDark={onDark} onBack={onClose} onMore={() => setMoreOpen(true)} leading={leading} />
+      <PreviewRefused.Provider value={caps !== undefined && !can(caps, 'download')}>
+      <Animated.View style={{ flex: 1, overflow: 'hidden', borderRadius: receded ? Radii.menu : 0, transform: [{ scale: recede.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] }) }] }}>
       <FlatList
         ref={list}
         data={entries}
@@ -222,35 +242,49 @@ function Pager({ onClose }: { onClose: () => void }) {
         renderItem={({ item, index: i }) => (
           // The action row below the pager already clears the gesture bar; the top clearance keeps the "n of m" chip off the page's first line.
           <View style={{ width, flex: 1, paddingTop: pagerChipTopClearance(entries.length, ['image', 'video'].includes(previewKindOf(item))) }}>
-            <PreviewPage host={session.host} entry={item} isCurrent={i === index} lineNumbers={lineNumbers} rawMarkdown={rawMarkdown} follow={follow} onZoomChange={setZoomed} onSwipe={goBy} onText={onText} />
+            <PreviewPage host={session.host} entry={item} isCurrent={i === index} lineNumbers={lineNumbers} rawMarkdown={rawMarkdown} follow={follow} onZoomChange={setZoomed} onSwipe={goBy} onTap={toggleSheet} onReady={setImageReady} onText={onText} />
           </View>
         )}
       />
-      {entries.length > 1 && (
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ON_DARK.canvas, opacity: recede.interpolate({ inputRange: [0, 1], outputRange: [0, 0.22] }) }} />
+      </Animated.View>
+      </PreviewRefused.Provider>
+      {entries.length > 1 && !photo && (
         <View pointerEvents="none" style={{ position: 'absolute', top: pagerChipTop(insets.top), left: 0, right: 0, alignItems: 'center' }}>
           <View style={{ backgroundColor: ON_DARK.pill, borderRadius: Radii.stadium, paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs }}>
             <Text variant="bodySmall" color={ON_DARK.ink}>{t('previewPageIndicator', { current: index + 1, total: entries.length })}</Text>
           </View>
         </View>
       )}
-      {/* Photos and videos show their info under the picture; every other file keeps it in the "…" sheet. */}
-      {onDark ? <PreviewFacts host={session.host} entry={current} media onDark /> : null}
-      <PreviewActions
-        onDark={onDark}
-        bytesBlocked={hostOffline && !cachedPreviewUri(session.host.id, current)}
-        bottomInset={insets.bottom}
-        onShare={() => void external.share(current)}
-        onSave={can(caps, 'download') ? () => void save() : undefined}
-        onOpen={can(caps, 'download') ? () => void external.openWith(current) : undefined}
-        onDelete={can(caps, 'delete') ? () => void remove() : undefined}
-      />
+      {sheetShown ? (
+        <PreviewSheet
+          host={session.host}
+          entry={current}
+          media={photo || onDark}
+          overlap={photo}
+          position={entries.length > 1 ? t('previewPageIndicator', { current: index + 1, total: entries.length }) : undefined}
+          bottomInset={insets.bottom}
+          confirm={confirmPath === current.path ? { onCancel: () => setConfirmPath(null), onTrash: () => void remove('trash'), onForever: () => void remove('forever') } : undefined}
+        >
+          {caps !== undefined && !can(caps, 'download') && !can(caps, 'delete') ? (
+            <Text style={LumenType.note} muted>{t('previewBrowseOnly', { host: session.host.label })}</Text>
+          ) : null}
+          <PreviewActions
+            bytesBlocked={hostOffline && !cachedPreviewUri(session.host.id, current)}
+            onShare={can(caps, 'download') ? () => void external.share(current) : undefined}
+            onSave={can(caps, 'download') ? () => void save() : undefined}
+            onOpen={can(caps, 'download') ? () => void external.openWith(current) : undefined}
+            onDelete={can(caps, 'delete') ? () => setConfirmPath(current.path) : undefined}
+          />
+        </PreviewSheet>
+      ) : null}
       <BottomSheet visible={moreOpen} onClose={() => setMoreOpen(false)}>
-        <SheetHead title={current.name} />
+        <SheetHead title={current.name} titleLines={2} />
         <View style={{ paddingBottom: Spacing.md }}>
-          {kind === 'text' ? <Row title={t('lineNumbersLabel')} lead={<DuoIcon icon={ListOrdered} />} trailing={<MockupSwitch value={lineNumbers} />} onPress={() => { setMoreOpen(false); setLineNumbers((v) => !v); }} /> : null}
-          {kind === 'text' ? <Row title={t('followButton')} lead={<DuoIcon icon={Radio} />} trailing={<MockupSwitch value={follow} />} onPress={() => { setMoreOpen(false); setFollow((v) => !v); }} /> : null}
-          <Row title={t('detailsButton')} lead={<DuoIcon icon={Info} />} onPress={() => { setMoreOpen(false); setMetaOpen(true); }} />
-          {onDark ? null : <FactsList rows={factRows(current)} />}
+          {kind === 'text' ? <Row title={t('lineNumbersLabel')} lead={<Emoji name="spiral_notepad" size={28} />} trailing={<MockupSwitch value={lineNumbers} />} onPress={() => { setMoreOpen(false); setLineNumbers((v) => !v); }} /> : null}
+          {kind === 'text' ? <Row title={t('followButton')} lead={<Emoji name="satellite_antenna" size={28} />} trailing={<MockupSwitch value={follow} />} onPress={() => { setMoreOpen(false); setFollow((v) => !v); }} /> : null}
+          <Row title={t('detailsButton')} lead={<Emoji name="info" size={28} />} onPress={() => { setMoreOpen(false); setMetaOpen(true); }} />
+          {photo || onDark ? null : <FactsList rows={factRows(current)} />}
           <TechnicalDetails path={current.path} />
         </View>
       </BottomSheet>

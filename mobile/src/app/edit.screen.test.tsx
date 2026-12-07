@@ -26,6 +26,7 @@ jest.mock('expo-router', () => ({ Stack: { Screen: () => null }, useNavigation: 
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('../features/preview/PreviewChrome', () => ({ PreviewIconButton: () => null }));
 jest.mock('../features/preview/viewers/TextViewer', () => ({ MONO: {} }));
+jest.mock('../features/hosts/useHostStatus', () => ({ useHostOffline: () => ({ offline: false }) }));
 jest.mock('../features/preview/previewFile', () => ({ fetchPreviewFile: jest.fn(), MAX_EDITABLE_BYTES: 1 }));
 
 const host = { id: 'h1', label: 'PC', address: 'pc:1' };

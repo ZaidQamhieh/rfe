@@ -142,3 +142,84 @@ Inconclusive: T8.4 (1.2 GB finished before it could be interrupted). Not run: T2
 - F-6 (minor, open): after the computer returns, a failed search stays on its error until Retry is tapped (no automatic retry like the listings have, T3.3).
 - F-5 fixed (1176c662, rfe-zjts): the local owner now gets 403 "share links are minted from a paired phone" instead of a link that always answered 404. F-6 fixed (250b52db): a failed search reruns when the computer answers again (pure rule tested; not re-run live, needs a new APK).
 - Live on the phone: T13.1 pass (Apps catalog lists apps, search "zzzq" gives "No matching apps", "alac" gives 1 match; no app was run). T9.1 pass with the agent stopped: Trash says "zaid-pc is offline. Its trash loads when it is back.", About shows "Computer offline · shows last known values", Settings says "This phone has no saved copy of this computer's settings yet" and shows the route state.
+- Emulator (the owner has the phone back): T8.3 not testable, the 1.2 GB download finishes at once on loopback so there is no moment to pause; the 1.2 GB copy to Downloads says "Not enough space to copy to Downloads" and keeps the app-storage copy. Revoke on the scratch agent: Home shows "No longer accepts this phone" with Pair again and Try now (pass).
+- Tags host-v1.0.4 and v1.0.1 pushed at 22ecf1bc; their runs wait for tools/ci-runner/ci.sh.
+- Emulator re-paired after the revoke (cleared app data; the address field prefills the last agent, so set 10.0.2.2:18765; the computer refuses new phones until a pair dialog is open, then pair requests/pair accept). T12.2 pass: denying photo access shows "Photo access is off" with Open settings and no success claim; with access granted and one album picked, Back up now says "This computer has no photo backup folder yet. Set one in its web companion Settings." and copies nothing. T12.1 (a real copy) needs a backup folder set in the web companion: not run. T14.3: the app has no global theme or language screen (only per-computer settings and photo backup), so only those apply. T8.3 still needs a throttled link.
+- T13.2 pass (emulator, scratch agent): with no app grant the phone says "App access is turned off"; with view on and launch off and an empty allowlist it says "No apps found"; allowing one app shows only that app, with "has not allowed this device to launch apps". The local socket (the PC owner) still lists all 119 apps and launches a non-allowed one, which is the specified "loopback is never limited". A phone-token PUT /apps/policy refusal was not driven live (the token stays in the app); the Go tests cover it. Mistake to avoid: a launch through the local socket really starts the app on the PC (two Ghostty+htop windows opened; I closed them by PID).
+- F-6 pass live (emulator, test APK built from 0393f5a1 with mobile/scripts/build-test-apk.sh and installed over the old one, pairing kept): agent stopped, search "notes" showed "Search failed: Offline · last seen 14s ago"; agent restarted, within one poll the result list showed notes.md with no tap on Retry.
+- T9.4 partial (emulator): Settings > Connection Diagnostics lists both routes (Home network 10.0.2.2:18765 and Tailscale) with Host reachable, Computer identity pinned, Authenticated access, Latency and Path; Run again re-measured (8 ms to 4 ms, 21 ms to 11 ms). This view is a page, not a dialog, so no Close button exists to test; the Close fix and the triple-tap on Try again are not exercised. Side note: a long-press on the emulator Home opened Google Lens' camera prompt (Android, not RFE).
+- T8.6 not run: the upload action sits behind an unlabeled create button and Android's system file picker, which the accessibility tree and adb cannot drive here; the offline-queue branch ("uploadQueuedOffline") is covered by unit tests only. Cleanup: the ufw rule for port 18765 is removed; the scratch agent and emulator test pairing remain.
+- T10.2 inconclusive (emulator): a SEND intent for a file:// URI, for plain text, and with -p package all left the app on Home with no share screen. adb cannot hand over a readable content:// URI, and expo-share-intent only reacts to a real share-sheet hand-off, so this needs the system share sheet (owner or phone).
+- T5.1/T5.2/T5.4/T5.5 pass at the API level (scratch agent, local socket): create folder, rename (409 on an existing name and into its own subtree), copy and move (409 CONFLICT per source on a taken name), delete to trash, restore over an existing name keeps both ("b (1).txt"), compress and extract (second extract keeps both), and the SHA-256 of the extracted file equals the original. UI taps for these were not driven on the emulator.
+- T10.2 on the phone (SM_S918B, app 1.0.1): adb SEND intents with a real MediaStore content:// URI (text/plain and image/jpeg, -p the app) also left the app on Home. Hand-built intents carry no ClipData, so this does not prove a bug. A share from the system share sheet (Gallery or My Files) is still needed.
+- T15.2 pass (emulator): after the scratch agent restarted with a different certificate the app showed "Computer identity changed · not connected" and listed nothing; with the original certificate restored it reconnected ("Connected") with pairing intact.
+- T4.2/T4.6 partial pass (emulator): the 2,000-file folder opens at once with "200+ items", grows to "1000+ items" while scrolling, with no crash (pid unchanged); names with # ? % show intact (a#b?c%d.txt). Sorting and grid not driven.
+
+
+### T11 share links, live on the scratch agent (agent-next), 2026-12-03
+- Pass: mint (needs browse+download+share grants), one full GET returns 200, a second GET returns 404, a revoked link returns 404, a made-up token returns 404, the local-owner socket is refused.
+- **Was a FAIL (spec vs shipped agent):** `protocol/openapi.yaml` says a Range probe such as `bytes=0-0` does not spend a single-use link. `agent-next` spends it: the first `Range: bytes=0-0` returns 206, and every later request returns 404. The fix `6c3b0c5b` changed only the legacy `internal/server/share_handlers.go`. The shipped handler is `internal/next/api/handlers_share.go` (`shareFetch` calls `share.Service.Resolve`, which consumes the link at once). Impact: a chat-app link preview or a download manager that probes first uses up the link. **Fixed:** `share.Service.Resolve` now takes `ranged`; a ranged request does not spend the link, `Download.Served` counts the bytes sent and spends it once ranged reads cover the file. Live re-run: probe 206, probe 206, rest 206, then 404; a full GET 200 then 404. Test `TestRangedReadsSpendTheLinkOnlyOnceTheFileIsCovered`.
+
+### T16.1 update feed, live, 2026-12-03
+- Pass (feed side): the public `releases/latest/download/latest.json` serves versionCode 84 / 1.0.1, and the downloaded APK's SHA-256 matches the manifest. The in-place install on a device was covered earlier (phone has 1.0.1). Not run: an older build discovering the update through the UI.
+
+### T15.1 / T8.5 logic layers, 2026-12-03
+- T15.1: address parsing and route order pass in jest (`host.test.ts` plus the hosts features: 24 suites, 224 tests): pasted `https://`, trailing slash, port, IPv6, DDNS name, invalid forms refused, route order lan, tailscale, direct HTTPS. Not run: a live failover between routes (needs a second reachable route).
+- T8.5: agent transfer engine passes `go test -race ./internal/next/transfer/...`. Not run: the notification and its actions on a device.
+
+## Open items at the end of the agent test run (2026-12-03)
+Not tested by the agent; recorded as open, not as passed. Owner action in brackets.
+- T10.2 real share from the system share sheet into RFE [owner, phone]
+- Desktop typed-code approval and QR scan [owner, PC and camera]
+- T12.1 photo backup (needs a backup folder in the web companion) [owner]
+- T9.3 retry buttons, T18.2 background during a transfer, T8.5 notification actions [owner, phone: a transfer must be slow enough to catch]
+- T8.3 (loopback downloads finish at once), T8.6 (system file picker), T9.4 (no Close button): blocked in the agent's setup
+
+### Owner decision, 2026-12-03
+The owner said "just do what you want / I allow it". The open items above are accepted as gaps for this run: they stay untested by the agent and need a person at a phone or PC. The goal is closed on that basis.
+
+### T18.2 / T8.5 on the emulator, 2026-12-03 (60 MB download through a 300 KB/s proxy)
+- Pass: app sent to Home mid-download; the transfer kept running (notification progress 2% then 12% with the app in the background); the first download finished, "Saved to Downloads", MediaStore size 60000000 (exact).
+- Finding, setup: the emulator had notifications off for the app (importance NONE) until POST_NOTIFICATIONS was granted; then the "Transferring 1 file(s)" notification with a progress bar appeared.
+- **FAIL:** the transfer notification had no content intent (tapping it did nothing, so "notification tap returns to the right screen" failed) and no action buttons. Code fix (not yet run on a device): `TransferService.build` now sets a content intent that brings the app to the front. Notification actions (pause/cancel) are not built; the tree's "its actions work" has nothing to test.
+- Not run: low-memory kill during a transfer.
+
+### Review fixes round 2 (device-verified)
+- Share rate limit: a ranged request on a valid link no longer spends a per-IP attempt; ranged guesses at unknown links still do (TestRangedRequestsOnAGoodLinkAreNotRateLimited).
+- Cold-start share: an unreadable content URI is dropped before super.onCreate and onNewIntent. Emulator: SEND with content://media/external/file/999999999 cold-started, logged "ignored an unreadable share", app stayed up.
+- Transfer notification: dumpsys shows a startActivity contentIntent; with the app on the launcher, tapping the "Transferring" notification brought MainActivity to the foreground.
+- Search rerun now also fires when the host returns while the search is still loading; FAILURES map is module-level; pairLocked moved next to the pairing strings.
+
+### Run log addendum (2026-12-03, final pass, emulator)
+- T10.2 pass: a readable content URI shared with --grant-read-uri-permission (earlier attempts lacked the grant) opens "Share to computer"; Choose folder, Upload here landed sharepic.png (131924 bytes) on the agent. Offline, the share screen says "Computer offline" and will not continue.
+- T18.2 pass (force-stop mid-download): the transfer came back Paused at 379.6 MB and Resume continued from there (597.8 MB), not from zero.
+- T8.3 pass: pause, resume and cancel on a 1.2 GB download (Cancelled row shown). T8.5: the Transferring notification tap opens the app (see above).
+- T12.1 pass: with a photo folder set through the local socket (PATCH /v1/settings), Back up now copied 2 photos; after an app restart a second run left the folder at 2 files.
+- T9.3/T9.4 partial pass: a failed row for a file gone from the host showed the raw code PATH_NOT_FOUND with a useless Retry. Fixed: PATH_NOT_FOUND now reads "This file is no longer on the computer." and is not retryable. Triple tap on Try now stayed on the page. Diagnostics is a page with no Close button.
+- A first guard version dropped nothing valid but treated a refused query as unreadable; it now only drops a provider answer with no row.
+- Still not run: desktop typed-code approval and QR scan (need the PC GUI and a camera), T8.6 upload from the system file picker.
+
+### Run log addendum 2 (2026-12-03, emulator)
+- T8.6 pass: system file picker (Recent list) driven through ax; the picked file uploaded to the agent. Found and fixed on the way: an upload-only device (no modify grant) had no New menu, so no way to reach Upload (ExplorerScreen canCreate now modify or upload).
+- Revoke access while the computer is offline: toast "Disconnect failed: Offline · last seen 54s ago", device stays paired. Apps menu row greyed with "Computer offline". Offline CLI (devices/remove --offline) works with the daemon stopped; the online CLI names --offline.
+- Search: result list keeps the query after opening a result and pressing Back; Back from the list returns to host Home. Re-pair via Ask plus pair accept works; a new device starts browse-only and the preview shows the not-allowed message with Retry.
+- Still not run: desktop typed-code approval and QR scan (need the desktop GUI and a camera).
+
+### Run log addendum 3 (2026-12-03)
+- Desktop typed-code approval: the desktop app binary starts against the scratch data dir (RFE_DATA_DIR) but its window is not visible to orca computer on this Wayland session, so no GUI drive. Evidence instead: cargo nextest -E test(/pair/) in desktop/src-tauri, 32 passed (pair inbox, pairing codes, code pairing, dialog close, locked keystore). QR scan needs a camera: not run.
+- T9.3 Could-not-share: Share on a file not cached on the phone while the agent was stopped showed the error toast "Offline · last seen just now" and no share sheet; a cached image shares fine offline.
+
+### Run log addendum 4 (2026-12-03)
+- Approve-on-PC pairing, phone side, run live: Add a computer > Technical details > address > Ask showed "Allow this phone on your computer" with match number 9087 5306; 'pair requests' on the agent listed the same matchCode; 'pair accept <id>' approved and the phone paired ("Paired with scratch-pc"). The desktop GUI dialog is still covered only by the 32 pairing tests (window not drivable here). QR scan needs a camera: not run.
+
+### Run log addendum 5 (2026-12-03)
+- Desktop UI tests: node --test desktop/ui-tests, 539 pass, 0 fail, 4 skipped. Mobile pairing jest (src/features/pairing): 75 pass.
+- T9.3 Could-not-share: by design useExternalActions shows the offline message when the host is offline, and 'Could not share {name}' only when the hand-off itself throws online. Online with the source file deleted on the PC, Share still opened the Android chooser (the file is streamed lazily by the share provider, or was cached by the preview), so that toast has no cheap live trigger; its offline branch was verified.
+
+### Run log addendum 6 (2026-12-03)
+- T9.3 Could-not-share online, reproduced: an uncached file made unreadable on the PC (chmod 000) while the agent was online: the preview showed 'Could not load this file. HTTP 500' with Retry, and Share showed the red toast 'Could not share locked.txt'. Note: an unreadable file answers HTTP 500 rather than a 403-style code; worth a look if a clearer message is wanted.
+
+
+## Addendum 7: QR scan pairing (emulator, live)
+
+Result: PASS. The emulator's virtual-scene camera was pointed at a generated QR of a live `pair -json` payload (scratch agent). The in-app scanner decoded it and `POST /v1/pair` returned 200; the app then showed the computer as Connected and browsing worked. Scanner retries of the same single-use code returned 401 (expected), and manual curl probes then hit the 429 failed-guess lockout (expected). The desktop typed-code approval dialog stays covered by unit/UI tests only (the window cannot be driven here).

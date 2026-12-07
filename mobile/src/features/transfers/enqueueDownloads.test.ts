@@ -25,7 +25,7 @@ jest.mock('expo-file-system', () => {
   }
   return { File, Directory, Paths: { document: '/doc' } };
 });
-jest.mock('../../core/native', () => ({ transfers: { enqueue: jest.fn() } }));
+jest.mock('../../core/native', () => ({ transfers: { enqueue: jest.fn(), recordDone: jest.fn(async () => undefined) } }));
 jest.mock('../../services', () => ({ clientForHost: jest.fn(async () => ({ activeAddress: 'pc:8765' })) }));
 
 const host = { id: 'h1', label: 'PC', address: 'pc:8765' };

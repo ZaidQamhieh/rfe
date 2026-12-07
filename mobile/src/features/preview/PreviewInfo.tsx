@@ -1,9 +1,11 @@
 import { ChevronDown, ChevronRight, Download, ExternalLink, Share2, Trash2, type LucideIcon } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Animated, Easing, View } from 'react-native';
 
 import type { Entry, MediaInfo } from '../../core/api/models';
-import { DuoIcon, Pressable, Text } from '../../design/components';
+import { formatSize } from '../../core/format';
+import { Button, DuoIcon, Pressable, Text } from '../../design/components';
+import { useReducedMotion } from '../../design/components/useReducedMotion';
 import { LumenType } from '../../design/lumen';
 import { ON_DARK } from '../../design/overlayPalette';
 import { useScheme } from '../../design/theme';
@@ -11,7 +13,7 @@ import { t } from '../../i18n';
 import { clientForHost } from '../../services';
 import type { Host } from '../../core/models/host';
 import { factRows, type FactRow } from './previewFacts';
-import { Spacing } from '../../design/tokens';
+import { Motion, Radii, Spacing } from '../../design/tokens';
 
 /** Width of the label column in the info block (`.facts`: 96 px labels, 12 px gap). */
 const FACT_LABEL_WIDTH = 96;
@@ -51,7 +53,7 @@ export function FactsList({ rows, onDark = false }: { rows: FactRow[]; onDark?: 
 }
 
 /** Info block for a preview: size and modified for any file, plus taken, dimensions and length for a photo or video once they load. */
-export function PreviewFacts({ host, entry, media, onDark }: { host: Host; entry: Entry; media: boolean; onDark: boolean }) {
+export function PreviewFacts({ host, entry, media, onDark = false }: { host: Host; entry: Entry; media: boolean; onDark?: boolean }) {
   const info = useMediaInfo(host, entry, media);
   return <FactsList rows={factRows(entry, info)} onDark={onDark} />;
 }
@@ -79,35 +81,90 @@ export function TechnicalDetails({ path }: { path: string }) {
   );
 }
 
-type ActionSpec = { key: string; label: string; icon: LucideIcon; onPress: () => void; danger?: boolean; disabled?: boolean };
+type ActionSpec = { key: string; label: string; icon: LucideIcon; onPress: () => void; disabled?: boolean };
 
 /**
- * The bottom action row (`.acts`): 76 high with a hairline on top and equal columns of a duo icon over a 13/500 label.
- * Delete is the only red one. Actions the device may not do are left out by the caller (pass `undefined`).
+ * The sheet's action row: Share, Open with and Delete as round icon buttons, then a wide Save. Actions the device may not
+ * do are left out by the caller (pass `undefined`); the ones that need the file's bytes are gray while there are none.
  */
-export function PreviewActions({ onShare, onSave, onOpen, onDelete, onDark, bottomInset, bytesBlocked = false }: { onShare: () => void; onSave?: () => void; onOpen?: () => void; onDelete?: () => void; onDark: boolean; bottomInset: number; bytesBlocked?: boolean }) {
+export function PreviewActions({ onShare, onSave, onOpen, onDelete, bytesBlocked = false }: { onShare?: () => void; onSave?: () => void; onOpen?: () => void; onDelete?: () => void; bytesBlocked?: boolean }) {
   const c = useScheme();
-  const actions: ActionSpec[] = [
-    // Share, Save and Open need the file's bytes: gray while they can come from neither the computer nor a copy on the phone.
-    { key: 'share', label: t('previewActionShare'), icon: Share2, onPress: onShare, disabled: bytesBlocked },
-    ...(onSave ? [{ key: 'save', label: t('previewActionSave'), icon: Download, onPress: onSave, disabled: bytesBlocked }] : []),
+  const circles: ActionSpec[] = [
+    ...(onShare ? [{ key: 'share', label: t('previewActionShare'), icon: Share2, onPress: onShare, disabled: bytesBlocked }] : []),
     ...(onOpen ? [{ key: 'open', label: t('previewActionOpen'), icon: ExternalLink, onPress: onOpen, disabled: bytesBlocked }] : []),
-    ...(onDelete ? [{ key: 'delete', label: t('deleteButton'), icon: Trash2, onPress: onDelete, danger: true }] : []),
+    ...(onDelete ? [{ key: 'delete', label: t('deleteButton'), icon: Trash2, onPress: onDelete }] : []),
   ];
-  const ink = onDark ? ON_DARK.ink : c.onSurface;
   return (
-    <View style={{ flexDirection: 'row', minHeight: 76 + bottomInset, paddingBottom: bottomInset, backgroundColor: onDark ? ON_DARK.canvas : c.surfaceContainerLowest, borderTopWidth: 1, borderColor: onDark ? ON_DARK.hairline : c.rule }}>
-      {actions.map((a) => {
-        const tone = a.danger ? c.stop : ink;
-        return (
-          <Pressable key={a.key} onPress={a.onPress} disabled={a.disabled} accessibilityLabel={a.label} accessibilityState={{ disabled: !!a.disabled }} style={{ flex: 1, opacity: a.disabled ? 0.4 : 1 }}>
-            <View style={{ flex: 1, minHeight: 76, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-              <DuoIcon icon={a.icon} size={24} color={tone} />
-              <Text numberOfLines={1} style={LumenType.dock} color={tone}>{a.label}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+      {circles.map((a) => (
+        <Pressable key={a.key} onPress={a.onPress} disabled={a.disabled} accessibilityRole="button" accessibilityLabel={a.label} accessibilityState={{ disabled: !!a.disabled }} style={{ opacity: a.disabled ? 0.4 : 1 }}>
+          <View style={{ width: 48, height: 48, borderRadius: Radii.stadium, borderWidth: 1, borderColor: c.rule2, alignItems: 'center', justifyContent: 'center' }}>
+            <DuoIcon icon={a.icon} size={20} color={c.onSurface} />
+          </View>
+        </Pressable>
+      ))}
+      {onSave ? (
+        <Pressable onPress={onSave} disabled={bytesBlocked} accessibilityRole="button" accessibilityLabel={t('previewActionSave')} accessibilityState={{ disabled: bytesBlocked }} style={{ flex: 1, marginLeft: Spacing.xs, opacity: bytesBlocked ? 0.4 : 1 }}>
+          <View style={{ height: 52, borderRadius: Radii.stadium, backgroundColor: c.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm }}>
+            <DuoIcon icon={Download} size={18} color={c.onPrimary} />
+            <Text style={LumenType.pill} color={c.onPrimary}>{t('saveButton')}</Text>
+          </View>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+type SheetProps = {
+  host: Host;
+  entry: Entry;
+  /** "3 of 12" when there are neighbours. */
+  position?: string;
+  media: boolean;
+  bottomInset: number;
+  /** Set while Delete is being confirmed: the sheet asks, so nothing covers the picture. */
+  confirm?: { onCancel: () => void; onTrash: () => void; onForever: () => void };
+  /** Only a picture may run under the sheet's rounded top; text and player controls must not. */
+  overlap?: boolean;
+  children: ReactNode;
+};
+
+/** The peeking sheet under a preview: grabber, name and size (tap for details), then the actions. */
+export function PreviewSheet({ host, entry, position, media, overlap, bottomInset, confirm, children }: SheetProps) {
+  const c = useScheme();
+  const still = useReducedMotion();
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
+  const [rise] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(rise, { toValue: 1, duration: still ? 0 : Motion.ms, easing: Easing.bezier(...Motion.easing), useNativeDriver: true }).start();
+  }, [rise, still]);
+  const details = detailsFor === entry.path;
+  const subtitle = [entry.isDir ? '' : formatSize(entry.size), position].filter(Boolean).join(' · ');
+  return (
+    <Animated.View style={{ marginTop: overlap ? -Spacing.lg : 0, backgroundColor: c.surfaceContainerLowest, borderTopLeftRadius: Radii.card, borderTopRightRadius: Radii.card, elevation: 8, paddingTop: Spacing.md2, paddingHorizontal: Spacing.md3, paddingBottom: Spacing.md + bottomInset, gap: Spacing.md2, transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [240, 0] }) }] }}>
+      <View style={{ width: 40, height: 4, borderRadius: Radii.stadium, backgroundColor: c.rule2, alignSelf: 'center' }} />
+      {confirm ? (
+        <>
+          <Text style={LumenType.title}>{t('previewDeleteQuestion', { name: entry.name })}</Text>
+          <Text style={LumenType.note} muted>{t('previewDeleteFrom', { host: host.label })}</Text>
+          <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+            <Button kind="outlined" label={t('cancelButton')} onPress={confirm.onCancel} style={{ flex: 1 }} />
+            <Button label={t('moveToTrashButton')} onPress={confirm.onTrash} style={{ flex: 1 }} />
+          </View>
+          <Button kind="text" label={t('deleteForeverButton')} onPress={confirm.onForever} />
+        </>
+      ) : (
+        <>
+          <Pressable onPress={() => setDetailsFor(details ? null : entry.path)} accessibilityRole="button" accessibilityLabel={`${entry.name}. ${t('detailsButton')}`} accessibilityState={{ expanded: details }} pressedScale={1}>
+            <View style={{ minHeight: 48, justifyContent: 'center' }}>
+              <Text numberOfLines={1} ellipsizeMode="middle" style={LumenType.rowTitle}>{entry.name}</Text>
+              {subtitle ? <Text numberOfLines={1} style={LumenType.meta} muted>{subtitle}</Text> : null}
             </View>
           </Pressable>
-        );
-      })}
-    </View>
+          {details ? <PreviewFacts host={host} entry={entry} media={media} /> : null}
+          {children}
+        </>
+      )}
+    </Animated.View>
   );
 }

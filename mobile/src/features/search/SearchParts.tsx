@@ -28,7 +28,7 @@ export function SearchBarRow({ value, onChange, onSubmit, placeholder, onClear }
       <Pressable onPress={() => router.back()} accessibilityLabel={t('searchBack')} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
         <DuoIcon icon={ArrowLeft} size={24} />
       </Pressable>
-      <View style={{ flex: 1, height: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: focused ? 11 : Spacing.md2, borderRadius: Radii.control, borderWidth: focused ? 2 : 1, borderColor: focused ? c.primary : c.rule2, backgroundColor: c.surfaceContainerLowest }}>
+      <View style={{ flex: 1, height: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: focused ? 15 : Spacing.md, borderRadius: Radii.stadium, borderWidth: focused ? 2 : 1, borderColor: focused ? c.primary : c.rule2, backgroundColor: c.surfaceContainerLowest }}>
         <Search size={20} color={c.onSurfaceVariant} />
         <TextInput
           accessibilityLabel={placeholder}

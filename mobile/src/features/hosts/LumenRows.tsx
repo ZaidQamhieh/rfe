@@ -24,36 +24,26 @@ export function StackTopBar({ context, right, onMore, onBack, sub }: { context: 
       <ArrowLeft size={24} color={c.onSurface} />
     </Pressable>
   );
-  if (sub) {
-    // Mockup `.appbar` + `.workspace-row`: back, context and overflow on top; label and state pill below.
-    return (
-      <View style={{ paddingTop: insets.top + Spacing.sm, paddingLeft: 6, paddingRight: 10, paddingBottom: Spacing.xs }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
-          {back}
-          <Text style={[LumenType.appbar, { flex: 1 }]} color={c.onSurfaceVariant} numberOfLines={1}>
-            {context}
-          </Text>
-          {onMore ? <OverflowButton onPress={onMore} /> : null}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, paddingLeft: Spacing.md2, paddingRight: Spacing.sm }}>
-          <Text style={[LumenType.appbar, { flexShrink: 1 }]} color={c.onSurfaceVariant} numberOfLines={1}>
-            {sub}
-          </Text>
+  // Ring top bar: 56, back on the left, title centred; the right side is one button or a 48 spacer.
+  return (
+    <View style={{ paddingTop: insets.top, paddingHorizontal: Spacing.xs }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56 }}>
+        {back}
+        <Text style={[LumenType.appbar, { flex: 1, textAlign: 'center' }]} color={c.onSurface} numberOfLines={1} accessibilityRole="header">
+          {context}
+        </Text>
+        {onMore ? <OverflowButton onPress={onMore} /> : <View style={{ width: 48 }} />}
+      </View>
+      {sub || right ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: sub ? 'space-between' : 'flex-end', minHeight: 48, paddingHorizontal: Spacing.md2 }}>
+          {sub ? (
+            <Text style={LumenType.appbar} color={c.onSurfaceVariant} numberOfLines={1}>
+              {sub}
+            </Text>
+          ) : null}
           {right}
         </View>
-      </View>
-    );
-  }
-  return (
-    <View style={{ paddingTop: insets.top + Spacing.sm, paddingLeft: 6, paddingRight: 10, paddingBottom: Spacing.xs, flexDirection: 'row', alignItems: 'center', minHeight: 64 + insets.top }}>
-      {back}
-      <Text style={[LumenType.appbar, { flex: 1 }]} color={c.onSurfaceVariant} numberOfLines={1}>
-        {context}
-      </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: Spacing.sm }}>
-        {right}
-        {onMore ? <OverflowButton onPress={onMore} /> : null}
-      </View>
+      ) : null}
     </View>
   );
 }

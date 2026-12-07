@@ -5,10 +5,10 @@ name: Desktop (Tauri)
 on:
   push:
     branches: [master, main]
-    paths: ['desktop/**', 'agent/**', 'protocol/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'agent/**', 'protocol/**', 'tools/ci-changed.sh', '.github/workflows/desktop.yml']
   pull_request:
     branches: [master, main]
-    paths: ['desktop/**', 'agent/**', 'protocol/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'agent/**', 'protocol/**', 'tools/ci-changed.sh', '.github/workflows/desktop.yml']
   # Callable so host-release.yml can require these gates and reuse the bundles from the same run.
   workflow_call:
     inputs:
@@ -49,10 +49,13 @@ jobs:
       # GTK pulls it in transitively today; it is named so the build does not depend on that.
       - name: System libraries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
-            libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev \
-            dbus-daemon gnome-keyring libsecret-tools
+          pkgs=(pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev
+            libssl-dev libdbus-1-dev dbus-daemon gnome-keyring libsecret-tools)
+          # The self-hosted runner image already has them; apt would spend the time upgrading them.
+          if ! dpkg -s "${pkgs[@]}" >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+          fi
 
       # A cache made by a tag run is readable by that tag only (GitHub scopes caches to the ref and the
       # default branch), so tag runs restore but never save: the 3 GB would only crowd out the caches
@@ -83,10 +86,26 @@ jobs:
       - name: clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # Everyday runs use nextest, which runs the test binaries in parallel. Tag (release) runs use cargo test.
+      - name: Install cargo-nextest
+        if: github.ref_type != 'tag'
+        env:
+          NEXTEST: 0.9.152
+          NEXTEST_SHA256: d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
+        run: |
+          if ! cargo nextest --version 2>/dev/null | grep -qF "cargo-nextest $NEXTEST "; then
+            archive="$RUNNER_TEMP/nextest.tar.gz"
+            curl -fsSL -o "$archive" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$NEXTEST/cargo-nextest-$NEXTEST-x86_64-unknown-linux-gnu.tar.gz"
+            echo "$NEXTEST_SHA256  $archive" | sha256sum -c -
+            mkdir -p "$HOME/.cargo/bin"
+            tar -xzf "$archive" -C "$HOME/.cargo/bin" cargo-nextest
+          fi
+
       - name: cargo test
         env:
           RFE_AGENT_BIN: ${{ runner.temp }}/rfe
-        run: cargo test --locked
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then cargo test --locked; else cargo nextest run --locked; fi
 
       # The window's engine, its command contract with this crate, and the window scripts in a DOM
       # (jsdom) on a stand-in for the core. Not a check of how it looks: desktop/e2e does that.
@@ -102,7 +121,20 @@ jobs:
       - name: Tests against the last stable agent release
         env:
           RFE_ALLOW_OLD_AGENT: '1'
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          # The old agent is the same for every pull request: only a change to the app or the protocol can differ.
+          if [ "$(../../tools/ci-changed.sh '^(desktop/|protocol/|\.github/workflows/desktop\.yml|tools/ci-changed\.sh)')" = false ]; then
+            echo "::notice::no change to the desktop app or the protocol, skipping"
+            exit 0
+          fi
+          # tauri-codegen writes assets named by their hash into OUT_DIR, newer than the build's own stamp, so the next
+          # cargo run rebuilds the app for nothing. Date them in the past; the name already tracks the content.
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            find target/debug/build -type f -regextype posix-extended -regex '.*/[0-9a-f]{40,}(\.[a-z0-9]+)?' \
+              -exec touch -d @946684800 {} +
+          fi
           # Agent releases are host-v* tags (agent and desktop together); agent-v* before that.
           tag=$(git tag -l 'host-v*' 'agent-v*' --sort=-creatordate | grep -v -- '-rc' | head -n 1 || true)
           if [ -z "$tag" ]; then
@@ -116,11 +148,14 @@ jobs:
           # agent/internal/server/challenge.go). A stable release without it is refused by design, so
           # against it the one thing to prove is that refusal; once a stable release has the proof,
           # the whole suite runs against it again.
+          run_tests() {
+            if [ "$GITHUB_REF_TYPE" = tag ]; then cargo test --locked "$@"; else cargo nextest run --locked "$@"; fi
+          }
           if grep -q 'proofVersion' "$RUNNER_TEMP/prev-agent/agent/internal/server/challenge.go" 2>/dev/null; then
-            RFE_AGENT_BIN="$RUNNER_TEMP/rfe-prev" cargo test --locked
+            RFE_AGENT_BIN="$RUNNER_TEMP/rfe-prev" run_tests
           else
             echo "::notice::$tag has no bound sign-in proof; the app must refuse it, testing only that"
-            RFE_AGENT_BIN="$RUNNER_TEMP/rfe-prev" cargo test --locked --test bound_proof
+            RFE_AGENT_BIN="$RUNNER_TEMP/rfe-prev" run_tests --test bound_proof
           fi
 
       # The real Secret Service, in a private D-Bus session with a throwaway empty keyring. The other
@@ -148,10 +183,32 @@ jobs:
             desktop/src-tauri/target
           key: desktop-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
 
+  # A pull request that changes only the agent or the protocol cannot change the packages (the agent goes into
+  # them only on a host release).
+  changes:
+    name: What changed
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    outputs:
+      bundle: ${{ steps.diff.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          run=$(tools/ci-changed.sh '^(desktop/|\.github/workflows/desktop\.yml|tools/ci-changed\.sh)')
+          echo "bundle=$run" | tee -a "$GITHUB_OUTPUT"
+
   # Runs beside the test job, not after it: building needs nothing from the tests, and the release job waits
   # for this whole workflow before it publishes, so a red test job still blocks a release.
   bundle:
     name: deb, rpm and AppImage
+    needs: changes
+    if: needs.changes.outputs.bundle == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -162,9 +219,13 @@ jobs:
 
       - name: System libraries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
-            libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev file xdg-utils
+          pkgs=(pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev
+            libssl-dev libdbus-1-dev file xdg-utils desktop-file-utils appstream)
+          # The self-hosted runner image already has them; apt would spend the time upgrading them.
+          if ! dpkg -s "${pkgs[@]}" >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+          fi
 
       - name: Rust toolchain
         run: rustup toolchain install
@@ -213,13 +274,20 @@ jobs:
             test "${#archives[@]}" -eq 1 && test -f "${archives[0]}"
             overlay=(--config "$(../scripts/agent-overlay.sh "${archives[0]}" "$RUNNER_TEMP/agent-stage")")
           fi
-          tauri build --ci --bundles deb,rpm,appimage "${overlay[@]}"
+          # Test packages link with thin LTO, much faster and somewhat larger. Releases keep Cargo.toml's full LTO.
+          # Not on GitHub-hosted runners: a release there restores the target/ a master push saved, and another
+          # profile would rebuild all of it.
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted && "$GITHUB_REF_TYPE" != tag && -z "$AGENT_ARTIFACT" ]]; then
+            export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          fi
+          # The bundler downloads linuxdeploy and AppRun as it goes; one dropped connection must not fail the run.
+          build() { tauri build --ci --bundles deb,rpm,appimage "${overlay[@]}"; }
+          build || { echo "::warning::bundling failed, trying once more"; sleep 30; rm -rf target/release/bundle; build; }
 
       # What a launcher and a software centre read, from the package that was just built: the
       # desktop entry, the AppStream metadata and the icon sizes.
       - name: Launcher entry and metadata
         run: |
-          sudo apt-get install -y --no-install-recommends desktop-file-utils appstream
           root=$(mktemp -d)
           dpkg-deb -x target/release/bundle/deb/*.deb "$root"
           desktop-file-validate "$root"/usr/share/applications/*.desktop

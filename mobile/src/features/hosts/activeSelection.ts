@@ -24,12 +24,16 @@ export async function selectPairedHost(kv: KeyValueStore, id: string): Promise<v
   justPairedId = id;
 }
 
+/** True when [id] was paired after [hosts] was read, so a screen holding that list must not replace or clear it. */
+export const pairedSinceListed = (hosts: readonly Host[], id: string | null | undefined): boolean =>
+  id != null && id === justPairedId && !hosts.some((h) => h.id === id);
+
 /**
  * The host Home and Workspaces treat as selected: a just-paired one, else the in-memory active host if it is still
  * paired, else the last one opened, else the first paired host. Null only when nothing is paired.
  */
 export function pickHomeHost(hosts: readonly Host[], activeId: string | null | undefined, lastId: string | null | undefined): Host | null {
   // Once the just-paired computer is active it needs no preference, and later switches must not be overridden.
-  if (activeId === justPairedId) justPairedId = null;
+  if (activeId === justPairedId && hosts.some((h) => h.id === activeId)) justPairedId = null;
   return hosts.find((h) => h.id === justPairedId) ?? hosts.find((h) => h.id === activeId) ?? hosts.find((h) => h.id === lastId) ?? hosts[0] ?? null;
 }

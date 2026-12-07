@@ -1,38 +1,34 @@
 import { Image } from 'expo-image';
-import { Stack, useRouter } from 'expo-router';
-import { Code, FileText, Globe, Monitor, Play, RefreshCw, SearchX, Settings, ShieldAlert, Terminal, type LucideIcon } from 'lucide-react-native';
+import { Stack } from 'expo-router';
+import { RefreshCw, SearchX } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native';
 
 import { AgentApiError } from '../../core/api/agentClient';
 import type { HostApp, HostAppCatalog, HostAppProcess } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
-import { AppBarIconButton, Button, ErrorRetry, GroupedCard, HintCard, PageHead, Pressable, SearchBar, StatePill, Text, TopBar, useDialogs, useToast } from '../../design/components';
-import { mix } from '../../design/color';
-import { LumenSize, LumenType } from '../../design/lumen';
-import { useRoles, useScheme } from '../../design/theme';
+import { AppBarIconButton, Button, CardRow, Emoji, ErrorRetry, HintCard, Row, SearchBar, SectionLabel, StatePage, Text, useDialogs, useToast } from '../../design/components';
+import { LumenType } from '../../design/lumen';
+import { useScheme } from '../../design/theme';
 import { Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { clientForHost } from '../../services';
 import { useHostById } from '../hosts/useHostById';
 import { humanizeError } from '../../core/humanizeError';
 import { appIcons, type AppIcon } from './appIcons';
-import { FORCE_KILL_AFTER_MS, catalogWait, closedOnComputer, cooldownSeconds, launchSuppressed, nowMs, appIconKey, appMeta, filterApps, killFailure, killPhase, launchFailure, launchOutcome, LAUNCH_CONFIRM_TIMEOUT_MS, platformKey, pruneKills, runningProcesses, type IconKey } from './appsLogic';
+import { FORCE_KILL_AFTER_MS, catalogWait, closedOnComputer, cooldownSeconds, launchSuppressed, nowMs, appMeta, filterApps, killFailure, killPhase, launchFailure, launchOutcome, LAUNCH_CONFIRM_TIMEOUT_MS, pruneKills, runningProcesses } from './appsLogic';
 import { useAppsEvents } from './useAppsEvents';
-
-const ICONS: Record<IconKey, LucideIcon> = { browser: Globe, code: Code, office: FileText, media: Play, terminal: Terminal, system: Settings, monitor: Monitor };
 
 type Failure = { kind: 'denied' | 'unsupported' | 'error'; message: string };
 type Load = { catalog: HostAppCatalog } | { failure: Failure };
 
 /**
- * Apps the computer chose to expose for one paired host (the Apps tab and the host route both render this). Launch sends
+ * Apps the computer chose to expose for one paired host. Launch sends
  * only the server-issued id and the agent re-checks it; the list is what `view_apps` allows (a 403 is the not-allowed
  * state) and the Run buttons are what `launch_apps` allows (`launchAllowed` from the same response).
  */
-export function AppsScreen({ hostId, chrome = true }: { hostId: string; chrome?: boolean }) {
+export function AppsScreen({ hostId }: { hostId: string }) {
   const c = useScheme();
-  const router = useRouter();
   const toast = useToast();
   const dialogs = useDialogs();
   const host = useHostById(hostId);
@@ -52,7 +48,7 @@ export function AppsScreen({ hostId, chrome = true }: { hostId: string; chrome?:
   const [kills, setKills] = useState<ReadonlyMap<string, number>>(new Map());
 
   const fetchCatalog = useCallback(async (): Promise<Load> => {
-    if (!host) return { failure: { kind: 'error', message: 'This computer is no longer paired.' } };
+    if (!host) return { failure: { kind: 'error', message: t('hostNoLongerPaired') } };
     try {
       return { catalog: await (await clientForHost(host)).listApps() };
     } catch (e) {
@@ -226,32 +222,23 @@ export function AppsScreen({ hostId, chrome = true }: { hostId: string; chrome?:
     }
   };
 
-  const more = async () => {
-    const pick = await dialogs.choose({
-      title: host?.label ?? t('hostAppsTitle'),
-      options: [
-        { value: 'refresh', label: t('hostAppsRefreshTooltip'), icon: <RefreshCw size={20} color={c.onSurface} /> },
-        { value: 'settings', label: t('settingsTitle'), icon: <Settings size={20} color={c.onSurface} /> },
-      ],
-    });
-    if (pick === 'refresh') reload();
-    if (pick === 'settings') router.push({ pathname: '/host/[id]/settings', params: { id: hostId } });
+  const confirmClose = async (app: HostApp) => {
+    if (!host) return;
+    const yes = await dialogs.confirm({ title: t('hostAppCloseTitle', { appName: app.name }), description: t('hostAppCloseBody', { computer: host.label }), confirmLabel: t('hostAppKillButton'), cancelLabel: t('cancelButton'), destructive: true });
+    if (yes) await killAll(app);
   };
 
-  const centered = (icon: React.ReactNode, title: string, message: string, action?: React.ReactNode) => (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.xl, gap: Spacing.md2 }}>
-      {icon}
-      <Text style={[LumenType.title, { textAlign: 'center' }]}>{title}</Text>
-      <Text style={[LumenType.meta, { textAlign: 'center' }]} color={c.onSurfaceVariant}>{message}</Text>
-      {action}
-    </View>
+  const state = (title: string, line?: string, off = false) => (
+    <StatePage icon={<Emoji name="window" size={40} off={off} />} title={title} line={line}>
+      {host ? <Button size="lg" label={t('retryButton')} onPress={reload} /> : null}
+    </StatePage>
   );
 
   let body: React.ReactNode;
   if (host === null) {
-    body = centered(<Monitor size={48} color={c.onSurfaceVariant} />, 'Computer not found', 'This computer is no longer paired.');
+    body = state(t('appsComputerNotFound'), t('hostNoLongerPaired'), true);
   } else if (failure?.kind === 'denied') {
-    body = centered(<ShieldAlert size={48} color={c.primary} />, t('hostAppsAccessDeniedTitle'), t('hostAppsAccessDeniedMessage'), <Button kind="neutral" label={t('retryButton')} onPress={reload} />);
+    body = state(t('hostAppsAccessDeniedTitle'), undefined, true);
   } else if (failure) {
     body = <ErrorRetry message={failure.message} onRetry={reload} />;
   } else if (catalog === null) {
@@ -262,7 +249,7 @@ export function AppsScreen({ hostId, chrome = true }: { hostId: string; chrome?:
       </View>
     );
   } else if (catalog.apps.length === 0) {
-    body = centered(<Monitor size={48} color={c.onSurfaceVariant} />, t('hostAppsEmptyTitle'), t('hostAppsEmptyMessage'));
+    body = state(t('hostAppsEmptyTitle'), t('hostAppsEmptyMessage'));
   } else {
     const shown = filterApps(catalog.apps, query);
     body = (
@@ -282,14 +269,12 @@ export function AppsScreen({ hostId, chrome = true }: { hostId: string; chrome?:
             }}
           />
         }
-        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: Spacing.lg, gap: 10 }}
+        contentContainerStyle={{ paddingBottom: Spacing.lg }}
         ListHeaderComponent={
-          <View style={{ gap: Spacing.md2, marginBottom: 2 }}>
+          <View style={{ gap: Spacing.sm, paddingHorizontal: Spacing.md, paddingTop: Spacing.sm, paddingBottom: Spacing.md2 }}>
             {catalog.launchAllowed ? null : <HintCard kind="warning" text={t('hostAppsLaunchPermissionOffHint')} />}
             <SearchBar value={query} onChange={setQuery} placeholder={t('hostAppsSearchHint')} />
-            {query.trim() !== '' ? (
-              <Text style={[LumenType.meta, { paddingHorizontal: Spacing.xs }]} color={c.onSurfaceVariant}>{t('hostAppsMatches', { count: shown.length })}</Text>
-            ) : null}
+            <SectionLabel title={query.trim() === '' ? t('hostAppsCount', { count: catalog.apps.length }) : t('hostAppsMatches', { count: shown.length })} />
           </View>
         }
         ListEmptyComponent={
@@ -299,41 +284,27 @@ export function AppsScreen({ hostId, chrome = true }: { hostId: string; chrome?:
             <Text style={LumenType.meta} color={c.onSurfaceVariant}>{t('hostAppsNoMatchesMessage')}</Text>
           </View>
         }
-        renderItem={({ item }) => <AppCard host={host} app={item} launching={launching.has(item.id) || opening.has(item.id)} launchAllowed={catalog.launchAllowed} kills={kills} onRun={() => void launch(item)} onKill={(p, force) => void kill(item, p, force)} onKillAll={() => void killAll(item)} />}
+        renderItem={({ item, index }) => <CardRow index={index} count={shown.length}><AppRow host={host} app={item} launching={launching.has(item.id) || opening.has(item.id)} launchAllowed={catalog.launchAllowed} kills={kills} onRun={() => void launch(item)} onKill={(p, force) => void kill(item, p, force)} onKillAll={() => void confirmClose(item)} /></CardRow>}
       />
     );
   }
 
-  const subtitle = catalog ? `${t('hostAppsCount', { count: catalog.apps.length })} · ${t(platformKey(catalog.platform))}` : undefined;
   return (
     <View style={{ flex: 1 }}>
-      {chrome ? (
-        <>
-          <TopBar
-            context={`${host?.label ?? ''}${host ? ' · ' : ''}Apps`}
-            sub="Host workspace"
-            right={catalog ? <StatePill label={catalog.launchAllowed ? 'Can launch' : 'View only'} tone={catalog.launchAllowed ? 'safe' : 'muted'} /> : undefined}
-            onMore={host ? () => void more() : undefined}
-          />
-          <PageHead title="Applications" subtitle={subtitle} />
-        </>
-      ) : (
-        <Stack.Screen
-          options={{
-            headerRight: () => (
-              <AppBarIconButton label={t('hostAppsRefreshTooltip')} onPress={reload}>
-                <RefreshCw size={19} color={c.onSurfaceVariant} />
-              </AppBarIconButton>
-            ),
-          }}
-        />
-      )}
+      <Stack.Screen
+        options={{
+          title: host ? t('hostAppsOnTitle', { computer: host.label }) : t('hostAppsTitle'),
+          headerRight: () => (
+            <AppBarIconButton label={t('hostAppsRefreshTooltip')} onPress={reload}>
+              <RefreshCw size={20} color={c.onSurfaceVariant} />
+            </AppBarIconButton>
+          ),
+        }}
+      />
       {body}
     </View>
   );
 }
-
-/** Size of the real icon inside the 46 dp tile. */
 
 /** The app's real icon once fetched (null while loading or when it has none); the request is cancelled on unmount. */
 function useAppIcon(host: Host | null | undefined, appId: string): AppIcon | null {
@@ -354,44 +325,37 @@ function useAppIcon(host: Host | null | undefined, appId: string): AppIcon | nul
   return icon;
 }
 
-/** `.app-card` + `.app-row`: a 46 dp role-tinted icon tile, name and real meta, then the Run button. */
-function AppCard({ host, app, launching, launchAllowed, kills, onRun, onKill, onKillAll }: { host: Host | null | undefined; app: HostApp; launching: boolean; launchAllowed: boolean; kills: ReadonlyMap<string, number>; onRun: () => void; onKill: (p: HostAppProcess, force: boolean) => void; onKillAll: () => void }) {
-  const c = useScheme();
-  const roles = useRoles();
-  const key = appIconKey(app);
-  const Icon = ICONS[key];
-  const tone = appTone(key, roles, c.onSurfaceVariant);
+/** One app in the card: its real icon, name and meta, then Run or Kill; a running app with several processes lists them under it. */
+function AppRow({ host, app, launching, launchAllowed, kills, onRun, onKill, onKillAll }: { host: Host | null | undefined; app: HostApp; launching: boolean; launchAllowed: boolean; kills: ReadonlyMap<string, number>; onRun: () => void; onKill: (p: HostAppProcess, force: boolean) => void; onKillAll: () => void }) {
   const canRun = launchAllowed && app.launchable;
-  const meta = appMeta(app, launchAllowed);
   const icon = useAppIcon(host, app.id);
   const running = app.running === true;
   const processes = runningProcesses(app);
   const allClosing = processes.length > 0 && processes.every((p) => kills.has(p.id));
+  const runLabel = launching ? t('hostAppStartingButton') : canRun ? t('hostAppRunButton') : t('hostAppOffButton');
   return (
-    <GroupedCard padded={false} style={{ padding: Spacing.md2 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md2 }}>
-        <View style={{ width: LumenSize.appIconTile, height: LumenSize.appIconTile, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: icon ? 'transparent' : mix(tone, c.surfaceContainerHigh, 0.19) }}>
-          {icon ? (
-            <Image source={{ uri: icon.uri }} style={{ width: LumenSize.appIconTile, height: LumenSize.appIconTile }} contentFit="contain" />
+    <View>
+      <Row
+        lead={icon ? <Image source={{ uri: icon.uri }} style={{ width: 40, height: 40 }} contentFit="contain" /> : <Emoji name="window" size={40} />}
+        title={app.name}
+        subtitle={appMeta(app, launchAllowed) || undefined}
+        trailing={
+          running ? (
+            <Button kind="neutral" size="s" destructive label={allClosing ? t('hostAppClosingButton') : t('hostAppKillButton')} disabled={allClosing} onPress={onKillAll} />
           ) : (
-            <Icon size={24} color={tone} />
-          )}
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={LumenType.name} numberOfLines={1}>{app.name}</Text>
-          {meta ? <Text style={[LumenType.meta, { marginTop: 2 }]} color={c.onSurfaceVariant} numberOfLines={2}>{meta}</Text> : null}
-        </View>
-        {running ? <Button kind="neutral" size="s" destructive label={allClosing ? t('hostAppClosingButton') : t('hostAppKillButton')} disabled={allClosing} onPress={onKillAll} /> : <RunButton label={launching ? t('hostAppStartingButton') : t('hostAppRunButton')} off={!canRun} busy={launching} onPress={onRun} />}
-      </View>
+            <Button kind="neutral" size="s" label={runLabel} disabled={!canRun || launching} busy={launching} onPress={onRun} />
+          )
+        }
+      />
       {running && processes.length > 1 ? (
-        <View style={{ marginTop: Spacing.md2, paddingTop: Spacing.sm, borderTopWidth: 1, borderTopColor: c.rule2 }}>
-          <Text style={[LumenType.meta, { minHeight: 32 }]} numberOfLines={1}>{t('hostAppProcessCount', { count: processes.length })}</Text>
+        <View style={{ paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm }}>
+          <Text muted style={LumenType.note} numberOfLines={1}>{t('hostAppProcessCount', { count: processes.length })}</Text>
           {processes.map((p) => (
             <ProcessRow key={p.id} proc={p} sentAt={kills.get(p.id)} onKill={onKill} />
           ))}
         </View>
       ) : null}
-    </GroupedCard>
+    </View>
   );
 }
 
@@ -416,33 +380,3 @@ function ProcessRow({ proc, sentAt, onKill }: { proc: HostAppProcess; sentAt: nu
   );
 }
 
-/** `.run` / `.run.off`: flat, green (`safe`) with button text, or the raised surface with muted text when it cannot run. */
-function RunButton({ label, off, busy, onPress }: { label: string; off: boolean; busy: boolean; onPress: () => void }) {
-  const c = useScheme();
-  const fg = off ? c.onSurfaceVariant : c.onPrimary;
-  return (
-    <Pressable onPress={off || busy ? undefined : onPress} disabled={off || busy} accessibilityLabel={off ? `${label} unavailable` : label} accessibilityState={{ disabled: off, busy }} hitSlop={4}>
-      <View style={{ minWidth: 76, minHeight: 48, paddingHorizontal: 14, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.xs, backgroundColor: off ? c.surfaceContainerHigh : c.primary, opacity: busy ? 0.7 : 1 }}>
-        {busy ? <ActivityIndicator size="small" color={fg} /> : off ? null : <Play size={16} color={fg} />}
-        <Text style={LumenType.pill} color={fg} numberOfLines={1}>{off ? 'Off' : label}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function appTone(key: IconKey, roles: ReturnType<typeof useRoles>, neutral: string): string {
-  switch (key) {
-    case 'code':
-      return roles.transfer;
-    case 'browser':
-      return roles.warn;
-    case 'media':
-      return roles.route;
-    case 'terminal':
-      return roles.folder;
-    case 'office':
-      return roles.doc;
-    default:
-      return neutral;
-  }
-}

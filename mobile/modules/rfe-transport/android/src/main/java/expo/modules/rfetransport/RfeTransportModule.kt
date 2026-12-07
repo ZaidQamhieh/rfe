@@ -48,9 +48,9 @@ class RfeTransportModule : Module() {
   private fun <T> pdf(block: () -> T): T = try {
     block()
   } catch (e: SecurityException) {
-    throw CodedException("ERR_PDF", "This PDF is password-protected.", e)
+    throw CodedException("ERR_PDF", "Password-protected PDF", e)
   } catch (e: Exception) {
-    throw CodedException("ERR_PDF", e.message ?: "Could not render this PDF.", e)
+    throw CodedException("ERR_PDF", e.message ?: "Can’t show this PDF", e)
   }
 
   // Plain AsyncFunction bodies share Expo's single "AsyncFunctionQueue" thread, so one slow blocking
@@ -121,12 +121,21 @@ class RfeTransportModule : Module() {
       val ctx = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "no context", null)
       ExternalFiles.share(ctx, File(path), mime)
     }
+    AsyncFunction("shareFilesExternal") { paths: List<String>, mime: String ->
+      val ctx = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "no context", null)
+      ExternalFiles.shareAll(ctx, paths.map { File(it) }, mime)
+    }
 
     AsyncFunction("transferEnqueue") { id: String, hostId: String, address: String, remotePath: String, destPath: String ->
       val ctx = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "no context", null)
       val record = TransferHost.engine(ctx).enqueue(id, hostId, address, remotePath, destPath)
       TransferHost.ensureServiceRunning(ctx)
       record.toJson().toString()
+    }
+    AsyncFunction("transferRecordDone") Coroutine { id: String, hostId: String, remotePath: String, destPath: String ->
+      val ctx = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "no context", null)
+      // Copies the file into Downloads, so off the shared module thread.
+      io { TransferHost.engine(ctx).recordDone(id, hostId, remotePath, destPath).toJson().toString() }
     }
     AsyncFunction("transferEnqueueUpload") { id: String, hostId: String, address: String, localPath: String, remotePath: String, overwrite: Boolean, deleteSource: Boolean ->
       val ctx = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "no context", null)
@@ -232,6 +241,9 @@ class RfeTransportModule : Module() {
       }
     }
     AsyncFunction("publicDownloadCancel") { id: String -> publicHttp.cancel(id) }
+    AsyncFunction("notifyUser") { title: String, text: String, kind: String ->
+      UserNotice.show(appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "no context", null), title, text, kind)
+    }
     AsyncFunction("sha256File") Coroutine { path: String ->
       withContext(Dispatchers.IO) {
         // A download published to Downloads no longer has its app-private file: hash it through its content URI.

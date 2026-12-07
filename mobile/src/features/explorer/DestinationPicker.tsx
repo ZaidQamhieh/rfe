@@ -1,17 +1,18 @@
-import { ChevronRight, Folder, FolderPlus } from 'lucide-react-native';
+import { ChevronRight, FolderPlus } from 'lucide-react-native';
 import { useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, FlatList, View } from 'react-native';
 import { useStore } from 'zustand';
 
 import type { Host } from '../../core/models/host';
-import { BottomSheet, Button, EmptyState, ErrorRetry, ListingSkeleton, Pressable, SheetHead, Text, useDialogs, useToast } from '../../design/components';
-import { mix } from '../../design/color';
+import { BottomSheet, Button, Emoji, EmptyState, ErrorRetry, GroupedCard, ListingSkeleton, Pressable, SheetHead, Text, useDialogs, useToast } from '../../design/components';
 import { LumenType } from '../../design/lumen';
-import { useRoles, useScheme } from '../../design/theme';
+import { useScheme } from '../../design/theme';
 import { Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { clientForHost } from '../../services';
 import { useResolvedVisibility } from '../../state/settings';
+import { can } from '../../core/api/models';
+import { useFileCapabilities } from './useFileCapabilities';
 import { useHostOffline } from '../hosts/useHostStatus';
 import { BreadcrumbBar } from './Breadcrumb';
 import { createDestinationPicker, destinationError, pickerPath } from './destinationPicker';
@@ -23,7 +24,6 @@ import { createDestinationPicker, destinationError, pickerPath } from './destina
  */
 export function DestinationPicker({ visible, host, originPath, startPath, title, confirmLabel, onPick, onClose }: { visible: boolean; host: Host; originPath?: string; /** Folder the browser opens in. */ startPath: string; title: string; confirmLabel: string; onPick: (dir: string) => void; onClose: () => void }) {
   const c = useScheme();
-  const roles = useRoles();
   const toast = useToast();
   const dialogs = useDialogs();
   const vis = useResolvedVisibility(host.id);
@@ -33,6 +33,7 @@ export function DestinationPicker({ visible, host, originPath, startPath, title,
   );
   const state = useStore(picker);
   const { offline, reason } = useHostOffline(host);
+  const canCreate = can(useFileCapabilities(host), 'modify');
   /** A folder name that was typed but not created, offered again by the next prompt. */
   const draft = useRef('');
 
@@ -59,9 +60,13 @@ export function DestinationPicker({ visible, host, originPath, startPath, title,
   else if (state.error && state.folders.length === 0) body = <ErrorRetry message={state.error} onRetry={() => void picker.load()} />;
   else if (state.folders.length === 0) body = <EmptyState message={t('emptyFolderMessage')} />;
   else {
+    // The sheet shares the card colour, so the card needs its outline to show.
     body = (
+      <View style={{ flex: 1, paddingHorizontal: Spacing.md, paddingTop: Spacing.md2 }}>
+      <GroupedCard padded={false} style={{ flexShrink: 1 }}>
       <FlatList
         data={state.folders}
+        ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: c.rule }} />}
         keyExtractor={(f) => f.path}
         onEndReached={() => void picker.loadMore()}
         onEndReachedThreshold={0.6}
@@ -69,15 +74,15 @@ export function DestinationPicker({ visible, host, originPath, startPath, title,
         renderItem={({ item }) => (
           <Pressable onPress={() => picker.navigate(item.path)} accessibilityLabel={item.name}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 56, paddingHorizontal: 18, paddingVertical: 6 }}>
-              <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: mix(roles.folder, c.surfaceContainerHigh, 0.17), alignItems: 'center', justifyContent: 'center' }}>
-                <Folder size={22} color={roles.folder} />
-              </View>
+              <Emoji name="folder" size={28} />
               <Text numberOfLines={1} style={[LumenType.name, { flex: 1 }]}>{item.name}</Text>
               <ChevronRight size={18} color={c.onSurfaceVariant} />
             </View>
           </Pressable>
         )}
       />
+      </GroupedCard>
+      </View>
     );
   }
 
@@ -91,7 +96,7 @@ export function DestinationPicker({ visible, host, originPath, startPath, title,
         <View style={{ flex: 1 }}>{body}</View>
         <View style={{ padding: 18, gap: 10 }}>
           {reason !== null && <Text style={LumenType.caption} color={c.wait}>{reason}</Text>}
-          <Button size="lg" kind="neutral" disabled={offline} label={t('newFolderButton')} renderIcon={(k) => <FolderPlus size={20} color={k} />} onPress={newFolder} />
+          {canCreate && <Button size="lg" kind="neutral" disabled={offline} label={t('newFolderButton')} renderIcon={(k) => <FolderPlus size={20} color={k} />} onPress={newFolder} />}
           <Button size="lg" label={confirmLabel} disabled={offline || !state.rootsKnown || state.error !== null || here === originPath} onPress={() => onPick(here)} />
         </View>
       </View>

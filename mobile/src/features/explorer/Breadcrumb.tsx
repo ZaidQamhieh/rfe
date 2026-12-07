@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { ChevronRight } from 'lucide-react-native';
 import { useRef } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { Menu, Pressable, Text, useToast } from '../../design/components';
 import { useScheme } from '../../design/theme';
@@ -45,6 +45,8 @@ export function BreadcrumbBar({ pathStack, onNavigateTo, onJumpTo, rootLabel }: 
   const c = useScheme();
   const toast = useToast();
   const copyPath = useCopyPath();
+  // A long name is cut in the middle instead of running off the screen.
+  const nameMaxWidth = useWindowDimensions().width * 0.5;
   const collapsed = collapsedCrumbIndices(pathStack.length);
   const last = pathStack.length - 1;
   const scroller = useRef<ScrollView>(null);
@@ -91,7 +93,7 @@ export function BreadcrumbBar({ pathStack, onNavigateTo, onJumpTo, rootLabel }: 
     items.push(
       <Pressable key={`c${i}`} onPress={() => onNavigateTo(i)} onLongPress={() => copyPath(pathStack[i])} accessibilityLabel={label} hitSlop={6}>
         <View style={{ paddingVertical: Spacing.xs, paddingHorizontal: 6, borderRadius: 6 }}>
-          <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 20, fontFamily: current ? FontFamily.semibold : FontFamily.regular }} color={current ? c.onSurface : c.onSurfaceVariant}>
+          <Text numberOfLines={1} ellipsizeMode="middle" style={{ maxWidth: nameMaxWidth, fontSize: 14, lineHeight: 20, fontFamily: current ? FontFamily.semibold : FontFamily.regular }} color={current ? c.onSurface : c.onSurfaceVariant}>
             {label}
           </Text>
         </View>
@@ -101,7 +103,8 @@ export function BreadcrumbBar({ pathStack, onNavigateTo, onJumpTo, rootLabel }: 
   return (
     <ScrollView
       ref={scroller}
-      onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}
+      // A frame later: at once, Android has not laid the new width out yet.
+      onContentSizeChange={() => requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false }))}
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0, height: PATH_HEIGHT }}

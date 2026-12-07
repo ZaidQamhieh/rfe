@@ -11,9 +11,9 @@ describe('planRelay', () => {
     expect(s.start[0].localPath).toBe('/d/d1/f');
     expect(s.drop).toEqual([]);
   });
-  it('drops failed, cancelled and vanished downloads', () => {
+  it('keeps a failed download for a retry and drops cancelled and removed ones', () => {
     const s = planRelay([job('a'), job('b'), job('c')], [rec('a', 'FAILED'), rec('b', 'CANCELLED')]);
-    expect(s.drop).toEqual(['a', 'b', 'c']);
+    expect(s.drop).toEqual(['b', 'c']);
     expect(s.start).toEqual([]);
   });
 });

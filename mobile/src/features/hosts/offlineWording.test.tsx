@@ -70,6 +70,6 @@ describe('one wording for a computer that does not answer', () => {
   it('the folder banner says it, and gives no last-seen time before a check has found the computer offline', async () => {
     expect(await texts(createElement(OfflineHostBanner, { host: plain }))).toContain(`${WORDING} · showing cached files`);
     mockShared.offline = false;
-    expect(await texts(createElement(OfflineHostBanner, { host: plain }))).toContain('Offline — showing cached files');
+    expect(await texts(createElement(OfflineHostBanner, { host: plain }))).toContain('Offline · showing cached files');
   });
 });

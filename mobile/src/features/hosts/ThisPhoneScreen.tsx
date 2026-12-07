@@ -4,8 +4,9 @@ import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatSize } from '../../core/format';
+import { log } from '../../core/log';
 import { hostDisplayName } from '../../core/models/host';
-import { offlineBodies, openPublicUri, type TransferRecord } from '../../core/native';
+import { offlineBodies, openFileExternal, openPublicUri, type TransferRecord } from '../../core/native';
 import { Emoji, Row, Text, useToast } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
@@ -15,7 +16,10 @@ import { useCollections } from '../../state/collections';
 import { savedStatusRow } from '../photoBackup/photoBackupStatus';
 import { photoBackupStore } from '../photoBackup/photoBackupService';
 import { emojiNameFor } from '../explorer/entryEmoji';
+import { rewindExplorers } from '../explorer/useExplorer';
+import { useActiveHost } from '../../state/activeHost';
 import { externalMime } from '../preview/externalFiles';
+import { isRelayDownload } from '../transfers/relayPlan';
 import { finishedWhen, groupTransfers, isUpload, transferName } from '../transfers/transferLogic';
 import { keptFolders } from './thisPhoneLogic';
 import { useHosts } from './useHosts';
@@ -23,7 +27,7 @@ import { useTransfers } from './useTransfers';
 
 /** Files this phone has downloaded and still has (finished downloads, newest first). */
 function savedDownloads(all: readonly TransferRecord[]): TransferRecord[] {
-  return groupTransfers([...all]).finished.filter((r) => r.state === 'DONE' && !isUpload(r));
+  return groupTransfers([...all]).finished.filter((r) => r.state === 'DONE' && !isUpload(r) && !isRelayDownload(r));
 }
 
 /** `.sec`: a 14/500 ink-2 sentence-case label with an optional figure at the end. */
@@ -102,8 +106,22 @@ export function ThisPhoneScreen() {
   }, [pins]);
 
   const open = async (r: TransferRecord) => {
-    if (!r.publicUri) return;
-    if (!(await openPublicUri(r.publicUri, externalMime({ name: transferName(r) })))) toast.info(t('phoneNoAppToOpen'));
+    const mime = externalMime({ name: transferName(r) });
+    try {
+      // A download that could not be copied to Downloads stays in app storage and is handed over from there.
+      if (!(await (r.publicUri ? openPublicUri(r.publicUri, mime) : openFileExternal(r.destPath, mime)))) toast.info(t('phoneNoAppToOpen'));
+    } catch (e) {
+      log.warn('this phone: open', e);
+      toast.info(t((e as { code?: string }).code === 'ERR_FILE_GONE' ? 'trFileGone' : 'trHandOffFailed'));
+    }
+  };
+
+  const openKeptFolder = (hostId: string, path: string) => {
+    const host = (hosts ?? []).find((h) => h.id === hostId);
+    if (!host) return;
+    rewindExplorers(hostId);
+    useActiveHost.getState().setActive({ host, health: null, initialPath: path });
+    router.navigate('/files');
   };
 
   const header = (
@@ -112,16 +130,13 @@ export function ThisPhoneScreen() {
         <Text style={LumenType.pageTitle} numberOfLines={1} accessibilityRole="header">
           {t('navThisPhone')}
         </Text>
-        <Text style={[LumenType.caption, { marginTop: 2 }]} muted numberOfLines={1}>
-          {t('thisPhoneState')}
-        </Text>
       </View>
       <Row lead={<Emoji name="image" size={28} />} title={t('phPhotoBackup')} subtitle={backupRow} onPress={() => router.push('/settings/photo-backup')} />
       <Section title={t('phKeptTitle')} figure={kept.length > 0 && keptBytes !== null ? formatSize(keptBytes) : undefined} />
       {kept.length === 0 ? (
         <Note>{t('phKeptEmpty')}</Note>
       ) : (
-        kept.map((k) => <Row key={k.key} lead={<Emoji name="file_folder" size={28} />} title={k.name} subtitle={k.computer ? t('phKeptFrom', { computer: k.computer }) : t('phKeptFolder')} />)
+        kept.map((k) => <Row key={k.key} lead={<Emoji name="file_folder" size={28} />} title={k.name} subtitle={k.computer ? t('phKeptFrom', { computer: k.computer }) : t('phKeptFolder')} onPress={k.computer ? () => openKeptFolder(k.hostId, k.path) : undefined} />)
       )}
       <Section title={t('phDownloadsTitle')} />
     </View>
@@ -138,7 +153,7 @@ export function ThisPhoneScreen() {
           const name = transferName(item);
           const when = finishedWhen(item);
           const size = item.total > 0 ? formatSize(item.total) : formatSize(item.received);
-          return <Row lead={<Emoji name={emojiNameFor({ isDir: false, name })} size={28} />} title={name} subtitle={when ? t('phoneSavedSubtitle', { size, when }) : size} onPress={item.publicUri ? () => void open(item) : undefined} />;
+          return <Row lead={<Emoji name={emojiNameFor({ isDir: false, name })} size={28} />} title={name} subtitle={when ? t('phoneSavedSubtitle', { size, when }) : size} onPress={() => void open(item)} />;
         }}
         contentContainerStyle={{ paddingBottom: Spacing.lg }}
       />

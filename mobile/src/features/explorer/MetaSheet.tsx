@@ -6,6 +6,7 @@ import { ScrollView, View } from 'react-native';
 import type { AgentClient } from '../../core/api/agentClient';
 import type { Entry } from '../../core/api/models';
 import { formatDate, formatSize } from '../../core/format';
+import { formatModified } from '../preview/previewFacts';
 import type { Host } from '../../core/models/host';
 import { BottomSheet, Disclosure, Pressable, SheetGrabber, SheetHero, Text, useDialogs, useToast } from '../../design/components';
 import { LumenSize, LumenType } from '../../design/lumen';
@@ -20,12 +21,11 @@ import { ShareLinkSheet } from '../share/ShareLinkSheet';
 import { enqueueDownloads } from '../transfers/enqueueDownloads';
 import { queueWhenOffline, seenOf, type ChangeSpec } from '../transfers/pendingChanges';
 import { pendingChanges } from '../transfers/pendingStore';
-import { useHostOffline } from '../hosts/useHostStatus';
+import { useHostOffline, useHostStatus } from '../hosts/useHostStatus';
 import { offlineGate } from '../../core/reachability';
 import { ChmodDialog } from './ChmodDialog';
-import { EntryLeading, useIconChipBg } from './EntryIcon';
 import { metaAccessNotes, sheetGates } from './metaAccessNote';
-import { hashMatches, isExtractableArchive } from './metaLogic';
+import { createdIsReal, hashMatches, isExtractableArchive } from './metaLogic';
 import { useFileCapabilities } from './useFileCapabilities';
 import { renameUndo } from './undoPlan';
 import { chooseDeleteMode } from './deleteChoice';
@@ -37,8 +37,6 @@ import { invalidNameReason } from './nameValidation';
 import { clientForHost } from '../../services';
 // Layout numbers for the file sheet. None matches a design token (Spacing, Radii, LumenSize), so each is named here.
 
-/** Icon in the sheet hero (the file's own icon). */
-const META_HERO_ICON_SIZE = 30;
 
 /** Icon on a quick-action tile (Open, Share, ...). */
 const META_QUICK_ICON_SIZE = 22;
@@ -94,9 +92,9 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
   const [shareOpen, setShareOpen] = useState(false);
   // The sheet steps aside while one of its dialogs (expiry choice, pasted hash) is on screen.
   const [dialogOpen, setDialogOpen] = useState(false);
-  const chip = useIconChipBg(entry);
   const external = useExternalActions(host);
   const { reason: offlineWhy } = useHostOffline(host);
+  const showCreated = createdIsReal(useHostStatus(host).health?.os);
 
   // Re-seed whenever a (different) entry is shown, then refresh its metadata from the agent.
   const [seenFor, setSeenFor] = useState<Entry | null>(null);
@@ -283,7 +281,7 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
       <BottomSheet visible={visible && !shareOpen && !dialogOpen} onClose={onClose}>
         {view === 'actions' ? (
           <ScrollView>
-            <SheetHero badge={<EntryLeading entry={entry} size={META_HERO_ICON_SIZE} />} badgeColor={chip} title={entry.name} subtitle={subtitle} onClose={onClose} />
+            <SheetHero title={entry.name} subtitle={subtitle} onClose={onClose} />
             <View style={{ paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xl, gap: Spacing.md }}>
               <View style={{ flexDirection: 'row' }}>
                 {quick.map((a) => (
@@ -306,7 +304,7 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
               <SheetGrabber />
               <Text style={LumenType.title} accessibilityRole="header">{t('detailsButton')}</Text>
               <View style={{ backgroundColor: c.surfaceContainerHigh, borderRadius: LumenSize.cardRadius, paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs }}>
-                <DetailRows entry={entry} checksum={checksum} checksumBusy={checksumBusy} onComputeChecksum={computeChecksum} onVerifyHash={() => void verifyHash()} onEditPermissions={() => setChmodOpen(true)} permissionsOff={offlineWhy} />
+                <DetailRows showCreated={showCreated} entry={entry} checksum={checksum} checksumBusy={checksumBusy} onComputeChecksum={computeChecksum} onVerifyHash={() => void verifyHash()} onEditPermissions={() => setChmodOpen(true)} permissionsOff={offlineWhy} />
               </View>
             </View>
           </ScrollView>
@@ -326,7 +324,7 @@ export function MetaSheet({ visible, host, entry: initial, onClose, onChanged, o
           }}
         />
       )}
-      {shareOpen && client && <ShareLinkSheet visible disabledReason={offlineWhy} client={client} path={entry.path} fileName={entry.name} computerName={host.label} onClose={() => { setShareOpen(false); onClose(); }} />}
+      {shareOpen && client && <ShareLinkSheet visible disabledReason={offlineWhy} client={client} path={entry.path} onClose={() => { setShareOpen(false); onClose(); }} />}
     </>
   );
 }
@@ -362,7 +360,7 @@ function MoreRow({ action, divider }: { action: Action; divider: boolean }) {
   );
 }
 
-function DetailRows({ entry, checksum, checksumBusy, onComputeChecksum, onVerifyHash, onEditPermissions, permissionsOff }: { permissionsOff: string | null; entry: Entry; checksum: string | null; checksumBusy: boolean; onComputeChecksum: () => void; onVerifyHash: () => void; onEditPermissions: () => void }) {
+function DetailRows({ entry, checksum, checksumBusy, onComputeChecksum, onVerifyHash, onEditPermissions, permissionsOff, showCreated }: { showCreated: boolean; permissionsOff: string | null; entry: Entry; checksum: string | null; checksumBusy: boolean; onComputeChecksum: () => void; onVerifyHash: () => void; onEditPermissions: () => void }) {
   const c = useScheme();
   const toast = useToast();
   const rows: ReactNode[] = [];
@@ -373,8 +371,8 @@ function DetailRows({ entry, checksum, checksumBusy, onComputeChecksum, onVerify
   addTechnical('path', Route, t('metaPath'), entry.path);
   if (entry.size != null && !entry.isDir) add('size', Ruler, t('metaSize'), formatSize(entry.size));
   if (entry.mimeType) add('type', Tag, t('metaType'), entry.mimeType);
-  if (entry.modified) add('mod', CalendarClock, t('metaModified'), new Date(entry.modified).toLocaleString());
-  if (entry.created) add('created', Calendar, t('metaCreated'), new Date(entry.created).toLocaleString());
+  if (entry.modified) add('mod', CalendarClock, t('metaModified'), formatModified(entry.modified));
+  if (entry.created && showCreated) add('created', Calendar, t('metaCreated'), formatModified(entry.created));
   if (entry.mode) addTechnical('mode', Lock, t('metaPermissions'), entry.mode, onEditPermissions, permissionsOff);
   addTechnical('link', LinkIcon, t('metaSymlink'), entry.isSymlink ? (entry.symlinkTarget ?? t('yesLabel')) : t('noLabel'));
   if (!entry.isDir) {

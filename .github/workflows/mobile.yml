@@ -1,14 +1,12 @@
 name: Mobile (React Native)
 
 on:
-  # A master push touching mobile/** or protocol/** runs these gates through release.yml (workflow_call), so only the
-  # agent side is listed for pushes: an agent change re-checks the mobile contract tests without building the APK.
   push:
     branches: [master, main]
-    paths: ['agent/**']
+    paths: ['mobile/**', 'agent/**', 'protocol/**', 'design/mobile-redesign/**', 'tools/ci-changed.sh', '.github/workflows/mobile.yml', '.github/actions/**']
   pull_request:
     branches: [master, main]
-    paths: ['mobile/**', 'agent/**', 'protocol/**', '.github/workflows/mobile.yml', '.github/actions/**']
+    paths: ['mobile/**', 'agent/**', 'protocol/**', 'design/mobile-redesign/**', 'tools/ci-changed.sh', '.github/workflows/mobile.yml', '.github/actions/**']
   workflow_call:
 
 permissions:
@@ -21,6 +19,8 @@ concurrency:
 jobs:
   js:
     name: Types, lint, unit tests
+    needs: changes
+    if: needs.changes.outputs.js == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     defaults:
@@ -36,15 +36,28 @@ jobs:
       - run: npm ci
       - name: Release identity (package name, versionCode)
         run: scripts/check-app-identity.sh
+      # The self-hosted runner keeps /cache between jobs. Tag (release) runs check everything from scratch.
+      # One directory per runner slot, so two jobs never write the same cache files. ESLint's cache can miss an error
+      # that a change in another file causes, so only pull requests use it; tsc still sees broken imports.
+      - name: Tool caches
+        if: runner.environment == 'self-hosted' && github.ref_type != 'tag'
+        run: |
+          dir="/cache/rfe-js/$RUNNER_NAME/${{ hashFiles('mobile/package-lock.json') }}"
+          # Caches of earlier lock files are never read again.
+          if [ -d "${dir%/*}" ]; then find "${dir%/*}" -mindepth 1 -maxdepth 1 ! -name "${dir##*/}" -exec rm -rf {} +; fi
+          echo "JS_CACHE=$dir" >> "$GITHUB_ENV"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo "ESLINT_CACHE=$dir/eslint/" >> "$GITHUB_ENV"; fi
       - name: tsc
-        run: npx tsc --noEmit
+        run: npx tsc --noEmit ${JS_CACHE:+--incremental --tsBuildInfoFile "$JS_CACHE/tsc.tsbuildinfo"}
       - name: eslint
-        run: npx eslint .
+        run: npx eslint . ${ESLINT_CACHE:+--cache --cache-strategy content --cache-location "$ESLINT_CACHE"}
       - name: jest (the live contract suite skips itself without an agent)
-        run: npx jest
+        run: npx jest ${JS_CACHE:+--cacheDirectory "$JS_CACHE/jest"}
 
   contract:
     name: Live contract test against a real agent
+    needs: changes
+    if: needs.changes.outputs.contract == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -70,8 +83,40 @@ jobs:
           RFE_AGENT_BIN: ${{ runner.temp }}/rfe
         run: npx jest contract
 
+  # On a pull request each job runs only when something it reads changed; pushes and tags run them all. A job that
+  # starts reading another folder must add it here.
+  changes:
+    name: What changed
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    outputs:
+      js: ${{ steps.diff.outputs.js }}
+      contract: ${{ steps.diff.outputs.contract }}
+      native: ${{ steps.diff.outputs.native }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          always='\.github/workflows/mobile\.yml$|\.github/actions/|tools/ci-changed\.sh$|\.gitattributes$'
+          job() {
+            local run
+            run=$(tools/ci-changed.sh "^($2|$always)")
+            echo "$1=$run" | tee -a "$GITHUB_OUTPUT"
+          }
+          # A component test reads the emoji mockups under design/.
+          job js 'mobile/|protocol/|design/mobile-redesign/'
+          job contract 'mobile/|agent/|protocol/'
+          job native 'mobile/|protocol/'
+
   native:
     name: Native module unit tests (JVM)
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:

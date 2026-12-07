@@ -8,22 +8,15 @@ export function sharedFiles(files: readonly Pick<ShareIntentFile, 'path' | 'file
   const out: Picked[] = [];
   for (const f of files ?? []) {
     if (!f.path) continue;
-    const uri = f.path.startsWith('/') ? `file://${f.path}` : f.path;
-    if (!uri.startsWith('file://')) continue;
+    // The library hands over raw file paths (with or without the scheme): '#', '?' and '%' must be encoded.
+    const path = f.path.startsWith('file://') ? f.path.slice('file://'.length) : f.path;
+    if (!path.startsWith('/')) continue;
+    const uri = `file://${path.split('/').map(encodeURIComponent).join('/')}`;
     // The sending app chooses this name: keep only a base name (no `../`, separators or control characters).
-    const name = cleanUploadName(f.fileName || safeDecode(uri.split('/').pop() ?? '') || 'file');
+    const name = cleanUploadName(f.fileName || path.split('/').pop() || 'file');
     out.push({ name, uri, size: f.size ?? undefined });
   }
   return out;
-}
-
-/** `decodeURIComponent` that keeps the raw text when it is not valid percent-encoding. */
-function safeDecode(s: string): string {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
 }
 
 /** One expiry choice: its length and its words, read from the string table when asked so they follow the language. */

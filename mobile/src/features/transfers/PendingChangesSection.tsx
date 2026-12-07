@@ -3,6 +3,7 @@ import { useStore } from 'zustand';
 
 import { humanizeError } from '../../core/humanizeError';
 import { Button, Text, useDialogs, useToast } from '../../design/components';
+import { Group } from '../../design/components/Card';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { Spacing } from '../../design/tokens';
@@ -50,13 +51,10 @@ export function PendingChangesSection({ nameOf }: { nameOf: (hostId: string) => 
   }
 
   return (
-    <View>
-      <Text accessibilityRole="header" style={[LumenType.sectionLabel, { paddingTop: Spacing.md3, paddingBottom: 6, paddingHorizontal: Spacing.md }]} color={c.wait}>
-        {t('pcSectionTitle')}
-      </Text>
+    <Group title={t('pcSectionTitle')}>
       {changes.map((p) => (
-        <View key={p.id} style={{ paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm }}>
-          <Text style={LumenType.name}>{titleOf(p)}</Text>
+        <View key={p.id} style={{ paddingHorizontal: Spacing.md, paddingVertical: Spacing.md2 }}>
+          <Text style={LumenType.rowTitle}>{titleOf(p)}</Text>
           <Text style={LumenType.meta} color={p.error ? c.stop : c.onSurfaceVariant}>
             {[nameOf(p.hostId), p.error ?? t('trWaitingForComputer')].filter(Boolean).join(' · ')}
           </Text>
@@ -73,6 +71,6 @@ export function PendingChangesSection({ nameOf }: { nameOf: (hostId: string) => 
           </View>
         </View>
       ))}
-    </View>
+    </Group>
   );
 }

@@ -28,10 +28,10 @@ const AUDIT_LABEL: Record<string, Parameters<typeof t>[0]> = {
 export const auditLabel = (action: string) => (AUDIT_LABEL[action] ? t(AUDIT_LABEL[action]) : action);
 
 /** What the settings page shows about a computer, as last loaded from it; `deviceId` is this phone's entry there. */
-export type SettingsSnapshot = { status: AgentStatus; drives: Drive[]; bandwidth: BandwidthSettings; deviceId: string | null };
+export type SettingsSnapshot = { status: AgentStatus; drives: Drive[]; bandwidth: BandwidthSettings; deviceId: string | null; pairedAt?: number };
 
 /** The text saved for later offline use: only the snapshot's own fields, whatever else the object carries. */
-export const settingsSnapshotJson = ({ status, drives, bandwidth, deviceId }: SettingsSnapshot) => JSON.stringify({ status, drives, bandwidth, deviceId });
+export const settingsSnapshotJson = ({ status, drives, bandwidth, deviceId, pairedAt }: SettingsSnapshot) => JSON.stringify({ status, drives, bandwidth, deviceId, pairedAt });
 
 /** Reads saved settings back; null when nothing was saved or the text no longer has the expected shape. */
 export function parseSettingsSnapshot(raw: string | null): SettingsSnapshot | null {

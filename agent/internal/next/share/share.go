@@ -24,6 +24,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -130,6 +133,7 @@ type Service struct {
 	now     func() time.Time
 	rand    io.Reader
 	limiter *ipLimiter
+	served  *rangeLedger
 }
 
 // New returns a Service. It panics if cfg.Set or cfg.Store is nil, which is a
@@ -146,6 +150,7 @@ func New(cfg Config) *Service {
 		s.rand = rand.Reader
 	}
 	s.limiter = newIPLimiter(RateLimitAttempts, RateLimitWindow, RateLimitMaxIPs)
+	s.served = &rangeLedger{m: map[string]int64{}}
 	return s
 }
 
@@ -350,6 +355,10 @@ type Download struct {
 
 	file     *os.File
 	closeSet func()
+
+	svc    *Service
+	hash   string
+	ranged bool
 }
 
 // Close releases the open file and the jail view it came through.
@@ -366,13 +375,21 @@ func (d *Download) Close() error {
 // live link. Only a request that passes every check consumes the link; if the
 // file then cannot be sent (deleted, no longer regular, over MaxFileSize) the
 // link stays used.
-func (s *Service) Resolve(token, ip string) (*Download, error) {
+func (s *Service) Resolve(token, ip string, ranged bool) (*Download, error) {
 	now := s.now()
-	if !s.limiter.allow(ip, now) {
+	// A ranged request on a link that checks out (a seek, a resume, parallel chunks) is not a guess, so it is
+	// not counted against the per-address budget; one that fails the checks is.
+	if !ranged && !s.limiter.allow(ip, now) {
 		return nil, api.ErrRateLimited
 	}
+	notFound := func() error {
+		if ranged && !s.limiter.allow(ip, now) {
+			return api.ErrRateLimited
+		}
+		return ErrLinkNotFound
+	}
 	if !s.enabled() {
-		return nil, ErrLinkNotFound
+		return nil, notFound()
 	}
 	hash := store.HashToken(token)
 	link, err := s.db.ShareLinkByHash(hash)
@@ -380,7 +397,7 @@ func (s *Service) Resolve(token, ip string) (*Download, error) {
 		return nil, fmt.Errorf("share: find link: %w", err)
 	}
 	if link == nil || !sameHash(link.TokenHash, hash) || link.ConsumedAt != nil || link.Expires < now.Unix() {
-		return nil, ErrLinkNotFound
+		return nil, notFound()
 	}
 	// A link older than owner tracking has no owner to re-check: it is served
 	// through the global folders, as the old agent did.
@@ -391,27 +408,31 @@ func (s *Service) Resolve(token, ip string) (*Download, error) {
 			return nil, fmt.Errorf("share: find owner: %w", err)
 		}
 		if dev == nil {
-			return nil, ErrLinkNotFound
+			return nil, notFound()
 		}
 		p := principalOf(dev)
 		if d := authz.Decide(p, authz.ActionMintShare, authz.Target{Paths: []string{link.Path}}, authz.Policy{}); !d.Allowed {
-			return nil, ErrLinkNotFound
+			return nil, notFound()
 		}
 		jail = dev.JailRoot
 	}
 	set, closeSet, err := s.setFor(jail)
 	if err != nil {
-		return nil, ErrLinkNotFound
+		return nil, notFound()
 	}
 	// The atomic update decides a race between two requests for the same link.
-	won, err := s.db.ConsumeShareLink(hash, now.Unix())
-	if err != nil {
-		closeSet()
-		return nil, fmt.Errorf("share: use link: %w", err)
-	}
-	if !won {
-		closeSet()
-		return nil, ErrLinkNotFound
+	// A ranged request (a probe such as bytes=0-0, or a resume) does not use the link up: Claim does
+	// that once the bytes reserved by ranged requests add up to the whole file.
+	if !ranged {
+		won, err := s.db.ConsumeShareLink(hash, now.Unix())
+		if err != nil {
+			closeSet()
+			return nil, fmt.Errorf("share: use link: %w", err)
+		}
+		if !won {
+			closeSet()
+			return nil, notFound()
+		}
 	}
 	of, err := openRegular(set, link.Path)
 	if err != nil {
@@ -419,7 +440,7 @@ func (s *Service) Resolve(token, ip string) (*Download, error) {
 		if errors.Is(err, api.ErrPayloadTooLarge) {
 			return nil, err
 		}
-		return nil, ErrLinkNotFound
+		return nil, notFound()
 	}
 	d := &Download{
 		// A section reader pins the length to the size checked above, so a writer
@@ -427,10 +448,106 @@ func (s *Service) Resolve(token, ip string) (*Download, error) {
 		Content: io.NewSectionReader(of.file, 0, of.info.Size()),
 		Name:    of.info.Name(), ModTime: of.info.ModTime(), Size: of.info.Size(),
 		Header: downloadHeaders(of.info.Name()),
-		file:   of.file, closeSet: closeSet,
+		file:   of.file, closeSet: closeSet, svc: s, hash: hash, ranged: ranged,
 	}
 	d.RecordErr = s.db.RecordShareServed(hash, ip, now.Unix())
 	return d, nil
+}
+
+// Claim reserves the bytes a ranged request asks for (its Range header, clamped to the file), before any
+// of them is sent. The link is used up once the reservations across ranged requests cover the file, and a
+// request that arrives after that is refused, so parallel or repeated ranges can never deliver the file more
+// than once. Overlaps count twice, which only uses the link up sooner. This is best-effort accounting of bytes
+// requested, held in memory: a dropped connection can spend bytes, and a restart or a plain GET after ranged
+// reads can deliver part of the file again. The link's expiry still applies. A full request already used it up in Resolve.
+func (d *Download) Claim(rangeHeader string) error {
+	if !d.ranged || d.svc == nil {
+		return nil
+	}
+	prev, total := d.svc.served.reserve(d.hash, rangeBytes(rangeHeader, d.Size))
+	if d.Size > 0 && prev >= d.Size {
+		return ErrLinkNotFound
+	}
+	if d.Size > 0 && total < d.Size {
+		return nil
+	}
+	won, err := d.svc.db.ConsumeShareLink(d.hash, d.svc.now().Unix())
+	if err != nil {
+		return fmt.Errorf("share: use link after ranged reads: %w", err)
+	}
+	if !won {
+		return ErrLinkNotFound
+	}
+	return nil
+}
+
+// rangeBytes is how many body bytes a Range header asks for from a file of the given size: the sum of its
+// ranges clamped to the file. A header that cannot be read as byte ranges counts as the whole file, the safe side.
+func rangeBytes(h string, size int64) int64 {
+	spec, ok := strings.CutPrefix(strings.TrimSpace(h), "bytes=")
+	if !ok {
+		return size
+	}
+	var total int64
+	for _, part := range strings.Split(spec, ",") {
+		a, b, ok := strings.Cut(strings.TrimSpace(part), "-")
+		if !ok {
+			return size
+		}
+		var first, last int64
+		switch {
+		case a == "" && b != "": // the last b bytes
+			n, err := strconv.ParseInt(b, 10, 64)
+			if err != nil || n < 0 {
+				return size
+			}
+			first, last = max(size-n, 0), size-1
+		case a != "":
+			f, err := strconv.ParseInt(a, 10, 64)
+			if err != nil || f < 0 {
+				return size
+			}
+			l := size - 1
+			if b != "" {
+				v, err := strconv.ParseInt(b, 10, 64)
+				if err != nil || v < f {
+					return size
+				}
+				l = min(v, size-1)
+			}
+			first, last = f, l
+		default:
+			return size
+		}
+		if last >= first {
+			total += last - first + 1
+		}
+	}
+	return min(total, size)
+}
+
+// rangeLedger totals the bytes reserved by ranged requests per link. It is in memory and bounded: a restart
+// or an overflow forgets older links, which only gives them more slices, never fewer; the link's expiry still applies.
+type rangeLedger struct {
+	mu sync.Mutex
+	m  map[string]int64
+}
+
+const rangeLedgerMax = 4096
+
+// reserve adds n to the link's total and returns the total before and after.
+func (l *rangeLedger) reserve(hash string, n int64) (prev, total int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, ok := l.m[hash]; !ok && len(l.m) >= rangeLedgerMax {
+		for k := range l.m { // drop one other link rather than every link's progress
+			delete(l.m, k)
+			break
+		}
+	}
+	prev = l.m[hash]
+	l.m[hash] = prev + n
+	return prev, prev + n
 }
 
 // principalOf turns a stored device into the caller description authz decides on.

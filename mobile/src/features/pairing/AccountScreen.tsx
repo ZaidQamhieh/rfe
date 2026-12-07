@@ -2,10 +2,11 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
-import { Button, PageHead, Text, useToast } from '../../design/components';
+import { Button, Text, useToast } from '../../design/components';
 import { humanizeError } from '../../core/humanizeError';
 import { t } from '../../i18n';
-import { StackTopBar } from '../hosts/LumenRows';
+import { showAdded } from './added';
+import { GettingInBar } from './GettingInViews';
 import { AccountForm } from './AccountForm';
 import { pairingDeps } from '../../services';
 import { probeAccountsOn } from './pairingService';
@@ -13,9 +14,9 @@ import { AccountServerForm } from './AccountServerForm';
 import { Spacing } from '../../design/tokens';
 
 const COPY = {
-  login: { title: () => t('loginTab'), context: t('loginContext'), subtitle: t('loginSubtitle') },
-  server: { title: () => t('accountServerTitle'), context: t('loginContext'), subtitle: t('accountServerSubtitle') },
-  register: { title: () => t('registerTab'), context: t('registerContext'), subtitle: t('registerSubtitle') },
+  login: { title: () => t('loginTab') },
+  server: { title: () => t('accountServerTitle') },
+  register: { title: () => t('registerTab') },
 } as const;
 
 /**
@@ -57,17 +58,13 @@ export function AccountScreen({ mode }: { mode: 'login' | 'register' | 'server' 
       live = false;
     };
   }, [mode, address, toast]);
-  const onPaired = (label: string) => {
-    toast.success(t('pairedWith', { name: label }));
-    router.dismissTo('/');
-  };
+  const onPaired = (label: string) => showAdded(router, label);
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{ headerShown: false, title: copy.title() }} />
-      <StackTopBar context={copy.context} />
-      <ScrollView contentContainerStyle={{ paddingBottom: Spacing.xl }} keyboardShouldPersistTaps="handled">
-        <PageHead title={copy.title()} subtitle={copy.subtitle} />
-        <View style={{ paddingHorizontal: 18 }}>
+      <GettingInBar onClose={() => router.back()} back title={copy.title()} />
+      <ScrollView contentContainerStyle={{ paddingTop: Spacing.md2, paddingBottom: Spacing.xl }} keyboardShouldPersistTaps="handled">
+        <View style={{ paddingHorizontal: Spacing.md }}>
           {accountsOffAt !== null ? (
             <AccountsOff address={accountsOffAt} />
           ) : mode === 'server' ? (

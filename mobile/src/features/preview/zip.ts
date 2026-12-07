@@ -1,3 +1,5 @@
+import { t } from '../../i18n';
+
 // Minimal read-only zip + raw-DEFLATE reader in pure JS, used to open OOXML files (docx, xlsx, pptx) offline.
 // Why hand-written: the app has no zip library and none could be added without network access; swap in
 // a maintained one (for example fflate) if a dependency is later added. Every read is bounded: entry
@@ -29,7 +31,7 @@ const MAX_BITS = 15;
 
 /** Lists the entries of a zip held in memory by reading its central directory (zip64 and multi-disk are refused). */
 export function listZip(bytes: Uint8Array): ZipEntry[] {
-  if (bytes.length < EOCD_MIN) throw new ZipError('Not a zip file');
+  if (bytes.length < EOCD_MIN) throw new ZipError(t('previewNotZip'));
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;
   for (let i = bytes.length - EOCD_MIN; i >= Math.max(0, bytes.length - EOCD_MIN - MAX_COMMENT); i--) {
@@ -38,20 +40,20 @@ export function listZip(bytes: Uint8Array): ZipEntry[] {
       break;
     }
   }
-  if (eocd < 0) throw new ZipError('Not a zip file');
+  if (eocd < 0) throw new ZipError(t('previewNotZip'));
   const count = v.getUint16(eocd + 10, true);
   const cdOffset = v.getUint32(eocd + 16, true);
-  if (count === ZIP64_MARKER_16 || cdOffset === ZIP64_MARKER_32) throw new ZipError('Zip64 archives are not supported');
-  if (count > MAX_ZIP_ENTRIES) throw new ZipError('Too many entries in the archive');
+  if (count === ZIP64_MARKER_16 || cdOffset === ZIP64_MARKER_32) throw new ZipError(t('previewZip64'));
+  if (count > MAX_ZIP_ENTRIES) throw new ZipError(t('previewZipTooMany'));
   const names = new TextDecoder('utf-8');
   const entries: ZipEntry[] = [];
   let p = cdOffset;
   for (let n = 0; n < count; n++) {
-    if (p + 46 > bytes.length || v.getUint32(p, true) !== CENTRAL_SIG) throw new ZipError('Corrupt zip directory');
+    if (p + 46 > bytes.length || v.getUint32(p, true) !== CENTRAL_SIG) throw new ZipError(t('previewZipCorrupt'));
     const nameLen = v.getUint16(p + 28, true);
     const extraLen = v.getUint16(p + 30, true);
     const commentLen = v.getUint16(p + 32, true);
-    if (p + 46 + nameLen > bytes.length) throw new ZipError('Corrupt zip directory');
+    if (p + 46 + nameLen > bytes.length) throw new ZipError(t('previewZipCorrupt'));
     entries.push({
       name: names.decode(bytes.subarray(p + 46, p + 46 + nameLen)),
       flags: v.getUint16(p + 8, true),
@@ -67,20 +69,20 @@ export function listZip(bytes: Uint8Array): ZipEntry[] {
 
 /** Bytes of one entry, inflated when needed; refuses encrypted entries and any output above [maxBytes]. */
 export function readZipEntry(bytes: Uint8Array, entry: ZipEntry, maxBytes: number): Uint8Array {
-  if (entry.flags & FLAG_ENCRYPTED) throw new ZipError('Encrypted files are not supported');
-  if (entry.size > maxBytes) throw new ZipError('Part of the file is too large to preview');
+  if (entry.flags & FLAG_ENCRYPTED) throw new ZipError(t('previewZipEncrypted'));
+  if (entry.size > maxBytes) throw new ZipError(t('previewPartTooLarge'));
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (entry.offset + 30 > bytes.length || v.getUint32(entry.offset, true) !== LOCAL_SIG) throw new ZipError('Corrupt zip entry');
+  if (entry.offset + 30 > bytes.length || v.getUint32(entry.offset, true) !== LOCAL_SIG) throw new ZipError(t('previewZipCorrupt'));
   const start = entry.offset + 30 + v.getUint16(entry.offset + 26, true) + v.getUint16(entry.offset + 28, true);
   const end = start + entry.compressedSize;
-  if (end > bytes.length) throw new ZipError('Zip file is truncated');
+  if (end > bytes.length) throw new ZipError(t('previewZipTruncated'));
   const body = bytes.subarray(start, end);
   if (entry.method === METHOD_STORED) {
-    if (body.length > maxBytes) throw new ZipError('Part of the file is too large to preview');
+    if (body.length > maxBytes) throw new ZipError(t('previewPartTooLarge'));
     return body;
   }
   if (entry.method === METHOD_DEFLATE) return inflateRaw(body, maxBytes);
-  throw new ZipError(`Unsupported compression method ${entry.method}`);
+  throw new ZipError(t('previewZipMethod', { method: entry.method }));
 }
 
 /** One entry decoded as UTF-8 text (see [readZipEntry] for the limits). */
@@ -97,7 +99,7 @@ function buildHuffman(lengths: ArrayLike<number>, n: number): Huffman {
   let left = 1;
   for (let len = 1; len <= MAX_BITS; len++) {
     left = (left << 1) - count[len];
-    if (left < 0) throw new ZipError('Corrupt compressed data');
+    if (left < 0) throw new ZipError(t('previewZipCorrupt'));
   }
   const offs = new Uint16Array(MAX_BITS + 2);
   for (let len = 1; len <= MAX_BITS; len++) offs[len + 1] = offs[len] + count[len];
@@ -134,12 +136,12 @@ export function inflateRaw(src: Uint8Array, maxOut: number): Uint8Array {
   let bitCnt = 0;
   let len = 0;
   let out = new Uint8Array(Math.max(1, Math.min(src.length * 4, maxOut, 1 << 20)));
-  const fail = (m = 'Corrupt compressed data'): never => {
+  const fail = (m = t('previewZipCorrupt')): never => {
     throw new ZipError(m);
   };
   const bits = (n: number): number => {
     while (bitCnt < n) {
-      if (pos >= src.length) fail('Unexpected end of compressed data');
+      if (pos >= src.length) fail(t('previewZipCorrupt'));
       bitBuf |= src[pos++] << bitCnt;
       bitCnt += 8;
     }
@@ -149,7 +151,7 @@ export function inflateRaw(src: Uint8Array, maxOut: number): Uint8Array {
     return value;
   };
   const room = (n: number) => {
-    if (len + n > maxOut) fail('Part of the file is too large to preview');
+    if (len + n > maxOut) fail(t('previewPartTooLarge'));
     if (len + n > out.length) {
       const grown = new Uint8Array(Math.min(maxOut, Math.max(out.length * 2, len + n)));
       grown.set(out.subarray(0, len));
@@ -198,11 +200,11 @@ export function inflateRaw(src: Uint8Array, maxOut: number): Uint8Array {
     if (type === 0) {
       bitBuf = 0;
       bitCnt = 0;
-      if (pos + 4 > src.length) fail('Unexpected end of compressed data');
+      if (pos + 4 > src.length) fail(t('previewZipCorrupt'));
       const n = src[pos] | (src[pos + 1] << 8);
       if ((n ^ 0xffff) !== (src[pos + 2] | (src[pos + 3] << 8))) fail();
       pos += 4;
-      if (pos + n > src.length) fail('Unexpected end of compressed data');
+      if (pos + n > src.length) fail(t('previewZipCorrupt'));
       room(n);
       out.set(src.subarray(pos, pos + n), len);
       len += n;

@@ -9,7 +9,7 @@ jest.mock('./updateService', () => ({
 }));
 jest.mock('../../core/native', () => ({ networkTransports: jest.fn() }));
 
-const SIGNATURE_ERROR = 'The update manifest is not signed by the project';
+const SIGNATURE_ERROR = 'Update isn’t signed by RFE';
 
 describe('sessionUpdateCheck', () => {
   it('reports no update and logs the cause when the check fails', async () => {

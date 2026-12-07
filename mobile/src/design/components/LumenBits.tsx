@@ -42,37 +42,39 @@ export function TopBar({ context, right, onMore, sub, actions }: { context: stri
       <EllipsisVertical size={22} color={c.onSurfaceVariant} />
     </Pressable>
   ) : null;
-  if (sub) {
-    // Mockup `.appbar` with a second `.workspace-row`: context + actions on top, label + state pill below.
-    return (
-      <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 18, paddingBottom: Spacing.xs }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 }}>
-          <Text style={[LumenType.appbar, { flexShrink: 1 }]} color={c.onSurfaceVariant} numberOfLines={1}>
-            {context}
-          </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {actions}
-            {more}
-          </View>
+  // Ring top bar: 56, title centred; a side without a button keeps a 48 spacer.
+  const title = (
+    <Text style={[LumenType.appbar, { flex: 1, textAlign: 'center' }]} color={c.onSurface} numberOfLines={1} accessibilityRole="header">
+      {context}
+    </Text>
+  );
+  const bar = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56 }}>
+      <View style={{ width: 48 }} />
+      {title}
+      {actions || more ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {actions}
+          {more}
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 }}>
-          <Text style={LumenType.appbar} color={c.onSurfaceVariant} numberOfLines={1}>
-            {sub}
-          </Text>
+      ) : (
+        <View style={{ width: 48 }} />
+      )}
+    </View>
+  );
+  return (
+    <View style={{ paddingTop: insets.top, paddingHorizontal: Spacing.xs }}>
+      {bar}
+      {sub || right ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: sub ? 'space-between' : 'flex-end', minHeight: 48, paddingHorizontal: Spacing.md2 }}>
+          {sub ? (
+            <Text style={LumenType.appbar} color={c.onSurfaceVariant} numberOfLines={1}>
+              {sub}
+            </Text>
+          ) : null}
           {right}
         </View>
-      </View>
-    );
-  }
-  return (
-    <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 18, paddingBottom: Spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 64 + insets.top }}>
-      <Text style={[LumenType.appbar, { flexShrink: 1 }]} color={c.onSurfaceVariant} numberOfLines={1}>
-        {context}
-      </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        {right}
-        {more}
-      </View>
+      ) : null}
     </View>
   );
 }

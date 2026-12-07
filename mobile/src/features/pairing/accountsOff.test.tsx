@@ -17,9 +17,9 @@ jest.mock('../../design/components', () => {
   const { createElement: h } = jest.requireActual<typeof import('react')>('react');
   const plain = (name: string) => (p: { children?: unknown }) => h(name, p as object, p.children as never);
   const toast = { error: jest.fn(), success: jest.fn() };
-  return { Button: plain('Button'), PageHead: plain('PageHead'), Text: plain('Text'), useToast: () => toast };
+  return { Button: plain('Button'), Text: plain('Text'), useToast: () => toast };
 });
-jest.mock('../hosts/LumenRows', () => ({ StackTopBar: () => null }));
+jest.mock('./GettingInViews', () => ({ GettingInBar: () => null }));
 jest.mock('./AccountForm', () => ({ AccountForm: 'AccountForm' }));
 jest.mock('./AccountServerForm', () => ({ AccountServerForm: 'AccountServerForm' }));
 // The phone's network is the only fake: a computer whose health says accounts are off.

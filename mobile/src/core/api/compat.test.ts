@@ -122,7 +122,7 @@ describe("UNSUPPORTED_BY_AGENT mapping", () => {
       (x) => x,
     );
     expect(isUnsupportedByAgent(e)).toBe(true);
-    expect(humanizeError(e)).toMatch(/too old/);
+    expect(humanizeError(e)).toMatch(/Update RFE/);
   });
   it("does not map other failures", async () => {
     const e = await requestPairing(

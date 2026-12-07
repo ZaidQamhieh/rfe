@@ -11,16 +11,19 @@ export const Brand = {
 } as const;
 
 /** The dim behind every modal in light mode (`--scrim`); `Scheme.scrim` holds the per-theme value. */
-export const SCRIM = 'rgba(18,19,17,0.38)';
+export const SCRIM = 'rgba(0,0,0,0.45)';
+
+/** Ring motion: one speed and one curve for every transition; with reduced motion on, everything is instant. */
+export const Motion = { ms: 300, easing: [0.65, 0, 0.35, 1] } as const;
 
 /** 4px grid. */
 export const Spacing = { xs: 4, sm: 8, md2: 12, md: 16, md3: 20, lg: 24, xl: 32 } as const;
 
 /**
- * Nameplate radii: 16 for sheets, 8 for controls (buttons, fields, chips, menus, rows), 4 for file and photo
- * thumbnails and checkboxes. The older keys stay so existing call sites compile; they now map onto those three.
+ * Ring radii (IXDESIGN A.4): cards 28, sheets, dialogs and popups 32, menus 16, checkboxes 6; pills are half their
+ * height (`stadium`). `control` and `sm` are for what sits inside a card or on the page without being a pill.
  */
-export const Radii = { file: 4, control: 8, chip: 8, sm: 8, card: 8, lg: 16, sheet: 16, stadium: 999 } as const;
+export const Radii = { file: 6, control: 12, chip: 999, sm: 8, card: 28, lg: 32, sheet: 32, menu: 16, stadium: 999 } as const;
 
 export type Scheme = {
   dark: boolean;
@@ -89,7 +92,7 @@ export const lightScheme: Scheme = {
   onSecondary: '#FFFFFF',
   secondaryContainer: '#E6E6E2',
   onSecondaryContainer: '#1C1D1A',
-  tertiary: '#3F7D32',
+  tertiary: '#3C7830',
   tertiaryContainer: '#DDE5D9',
   onTertiaryContainer: '#2A5A20',
   error: '#B3261E',
@@ -99,22 +102,22 @@ export const lightScheme: Scheme = {
   success: '#1B5E20',
   onSuccess: '#FFFFFF',
   inverseSurface: '#1C1D1A',
-  onInverseSurface: '#F3F3F0',
-  surface: '#F3F3F0',
+  onInverseSurface: '#F9F9F6',
+  surface: '#F9F9F6',
   onSurface: '#1C1D1A',
   onSurfaceVariant: '#51534C',
-  outline: '#75776F',
-  outlineVariant: '#E0E0DD',
-  surfaceContainerLowest: '#FFFFFF',
-  surfaceContainerLow: '#F3F3F0',
-  surfaceContainer: '#F0F0EC',
+  outline: '#676961',
+  outlineVariant: '#E5E5E2',
+  surfaceContainerLowest: '#EEEEEB',
+  surfaceContainerLow: '#F9F9F6',
+  surfaceContainer: '#E8E8E5',
   surfaceContainerHigh: '#E2E2DF',
   surfaceContainerHighest: '#D8D8D4',
-  go: '#3F7D32',
+  go: '#3C7830',
   wait: '#9A5B0B',
   stop: '#B3261E',
   selBd: '#BDBEB7',
-  scrim: 'rgba(18,19,17,0.38)',
+  scrim: 'rgba(0,0,0,0.45)',
   rule: 'rgba(28,29,26,0.09)',
   rule2: 'rgba(28,29,26,0.18)',
   fill2: 'rgba(28,29,26,0.08)',
@@ -129,7 +132,7 @@ export const darkScheme: Scheme = {
   primaryContainer: '#2E2E2E',
   onPrimaryContainer: '#F2F2F0',
   secondary: '#ADB0AE',
-  onSecondary: '#121413',
+  onSecondary: '#131514',
   secondaryContainer: '#2E2E2E',
   onSecondaryContainer: '#ECECEA',
   tertiary: '#8FCF7A',
@@ -142,22 +145,22 @@ export const darkScheme: Scheme = {
   success: '#2E7D32',
   onSuccess: '#FFFFFF',
   inverseSurface: '#ECECEA',
-  onInverseSurface: '#121413',
-  surface: '#121413',
+  onInverseSurface: '#131514',
+  surface: '#131514',
   onSurface: '#ECECEA',
   onSurfaceVariant: '#ADB0AE',
-  outline: '#8B8E8C',
+  outline: '#8F9290',
   outlineVariant: '#272928',
-  surfaceContainerLowest: '#1A1C1B',
-  surfaceContainerLow: '#121413',
-  surfaceContainer: '#242726',
-  surfaceContainerHigh: '#2C2F2E',
-  surfaceContainerHighest: '#353837',
+  surfaceContainerLowest: '#1F2120',
+  surfaceContainerLow: '#131514',
+  surfaceContainer: '#2A2C2B',
+  surfaceContainerHigh: '#313332',
+  surfaceContainerHighest: '#393C3B',
   go: '#8FCF7A',
   wait: '#E2A65C',
   stop: '#F0716B',
   selBd: '#4A4D4B',
-  scrim: 'rgba(0,0,0,0.55)',
+  scrim: 'rgba(0,0,0,0.45)',
   rule: 'rgba(255,255,255,0.09)',
   rule2: 'rgba(255,255,255,0.18)',
   fill2: 'rgba(255,255,255,0.08)',
@@ -171,7 +174,7 @@ export const darkScheme: Scheme = {
  */
 export type Roles = { folder: string; doc: string; photo: string; route: string; transfer: string; safe: string; warn: string };
 
-export const lightRoles: Roles = { folder: '#51534C', doc: '#51534C', photo: '#51534C', route: '#51534C', transfer: '#51534C', safe: '#3F7D32', warn: '#9A5B0B' };
+export const lightRoles: Roles = { folder: '#51534C', doc: '#51534C', photo: '#51534C', route: '#51534C', transfer: '#51534C', safe: '#3C7830', warn: '#9A5B0B' };
 export const darkRoles: Roles = { folder: '#ADB0AE', doc: '#ADB0AE', photo: '#ADB0AE', route: '#ADB0AE', transfer: '#ADB0AE', safe: '#8FCF7A', warn: '#E2A65C' };
 
 /** Figtree for everything (the mockup uses 400, 500 and 600); JetBrains Mono only for figures (codes, sizes, counts). */

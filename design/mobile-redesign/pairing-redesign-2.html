@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Pairing redesign, second set</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>.x{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+.x .top{display:flex;align-items:center;gap:4px;height:56px;padding:0 4px;flex:none}.x .top h3{flex:1;margin:0;font:500 16px/22px var(--sans);min-width:0}.x .top h3 small{display:block;font:400 12px/16px var(--sans);color:var(--ink-3)}
+.x h2{margin:0;font:500 24px/32px var(--sans)}.x .hd{padding:8px 20px 8px;flex:none}.x .hd p{margin:4px 0 0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.x .btn{height:48px;border-radius:24px;display:grid;place-items:center;font:500 15px/20px var(--sans);padding:0 20px;text-align:center}.x .btn.pri{background:var(--ac);color:var(--on-ac)}.x .btn.sec{box-shadow:inset 0 0 0 1px var(--rule-2)}
+.x .lamp{display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--go);margin-right:6px}.x .lamp.w{background:var(--wait)}.x .lamp.s{background:var(--stop)}
+.x .lift{box-shadow:0 14px 30px rgba(0,0,0,.35)}
+.q .c{padding:0 20px}.q .pcs{display:flex;flex-direction:column;gap:8px;padding:8px 16px}.q .pc{display:flex;align-items:center;gap:16px;min-height:72px;padding:12px 16px;border-radius:20px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);text-align:left;transition:box-shadow calc(300ms*var(--k)) var(--ease)}.q .pc .tx{flex:1;min-width:0}.q .pc b{display:block;font:500 15px/20px var(--sans)}.q .pc small{font:400 13px/18px var(--sans);color:var(--ink-2)}
+.q .pc .rg{width:28px;height:28px;border-radius:14px;background:conic-gradient(var(--ac) calc(var(--p,40)*1%),var(--fill-2) 0);opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease)}.rk[data-s=wait] .q .pc.pick .rg{opacity:1}.rk[data-s=wait] .q .pc.pick{box-shadow:0 0 0 2px var(--ac),0 14px 30px rgba(0,0,0,.25)}
+.q .link{display:flex;align-items:center;justify-content:center;height:48px;font:500 14px/20px var(--sans);color:var(--ink-2)}
+/* 2 code */
+.q .code{display:flex;gap:8px;justify-content:center;padding:12px 20px}.q .code i{width:44px;height:56px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--rule-2);display:grid;place-items:center;font:500 24px/32px var(--mono);font-style:normal;transition:box-shadow calc(300ms*var(--k)) var(--ease)}.q .code i.on{box-shadow:inset 0 0 0 2px var(--ink)}
+.q .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:8px 24px;margin-top:auto}.q .pad button{height:56px;border-radius:28px;font:500 22px/28px var(--mono);display:grid;place-items:center}
+.q .wt{margin:8px 20px;border-radius:20px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);padding:16px 20px;display:flex;gap:16px;align-items:center;max-height:0;opacity:0;overflow:hidden;padding-top:0;padding-bottom:0;transition:max-height calc(600ms*var(--k)) var(--ease),opacity calc(300ms*var(--k)) var(--ease),padding calc(600ms*var(--k)) var(--ease)}.rk[data-s=wait] .q .wt{max-height:90px;opacity:1;padding-top:16px;padding-bottom:16px}
+/* 3 qr */
+.q .view{margin:8px 20px;border-radius:24px;background:#161614;aspect-ratio:1;position:relative;overflow:hidden}.q .view .fr{position:absolute;inset:48px;border-radius:20px;box-shadow:0 0 0 2px #f2f2f0;transition:inset calc(600ms*var(--k)) var(--ease),box-shadow calc(300ms*var(--k)) var(--ease)}.q .view .ln{position:absolute;left:56px;right:56px;height:2px;background:var(--ac);top:56px;animation:scan calc(2400ms*var(--k)) var(--ease) infinite alternate}@keyframes scan{to{top:calc(100% - 58px)}}
+.rk[data-s=found] .q .view .fr{inset:24px;box-shadow:0 0 0 3px var(--go)}.rk[data-s=found] .q .view .ln{display:none}.q .view .tk{position:absolute;inset:0;display:grid;place-items:center;color:var(--go);opacity:0}.rk[data-s=found] .q .view .tk{opacity:1;animation:rk-turn calc(600ms*var(--k)) var(--ease)}
+/* 4 fingerprint */
+.q .fpc{margin:8px 16px;border-radius:20px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);padding:16px 20px;display:flex;flex-direction:column;gap:12px}.q .fpc .w{display:flex;gap:12px;font:500 16px/24px var(--sans);align-items:center}.q .fpc .w i{font-style:normal;font-size:24px}
+.q .same{display:flex;align-items:center;justify-content:center;gap:8px;font:500 13px/18px var(--sans);color:var(--ink-2);padding:4px}
+.q .ok1{height:48px;margin:0 16px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px;font:500 15px/20px var(--sans);background:var(--fill);color:var(--ink-2);transition:background-color calc(300ms*var(--k)) var(--ease)}.rk[data-s=match] .q .ok1{background:var(--go);color:#fff}.rk[data-s=match] .q .ok1 svg{animation:rk-turn calc(600ms*var(--k)) var(--ease)}
+/* 5 steps */
+.q .fld{margin:8px 20px;height:56px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--rule-2);display:flex;align-items:center;padding:0 16px;font:400 16px/24px var(--mono)}
+.q .ks{display:flex;gap:8px;padding:0 20px 8px;flex-wrap:wrap}.q .ks span{height:32px;border-radius:16px;padding:0 12px;font:500 12px/32px var(--sans);box-shadow:inset 0 0 0 1px var(--rule-2);color:var(--ink-2)}.q .ks span.on{background:var(--sel);box-shadow:inset 0 0 0 1px var(--sel-bd);color:var(--ink)}
+.q .stp{display:flex;gap:16px;align-items:center;padding:12px 20px;font:500 15px/22px var(--sans);color:var(--ink-3);transition:color calc(300ms*var(--k)) var(--ease)}.q .stp i{width:28px;height:28px;border-radius:14px;box-shadow:inset 0 0 0 2px var(--rule-2);display:grid;place-items:center;flex:none;transition:background-color calc(300ms*var(--k)) var(--ease),transform calc(600ms*var(--k)) var(--ease)}
+.q .stp.cur{color:var(--ink)}.q .stp.cur i{box-shadow:inset 0 0 0 2px var(--ac)}.q .stp.dn{color:var(--ink)}.q .stp.dn i{background:var(--go);color:#fff;box-shadow:none;transform:rotate(360deg)}</style></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>
+try{(function(){
+const B=RK.B;
+const sh=(c,i)=>'<div class="x q q'+i+'">'+c+'</div>';
+const hd=(h,p)=>'<div class="hd"><h2>'+h+'</h2>'+(p?'<p>'+p+'</p>':'')+'</div>';
+const bk='<div class="top">'+B('ibt',ic('back',24),'aria-label="Back"')+'</div>';
+const V=[];
+const pcs=[['Studio PC','192.168.1.20 · Windows'],['Living room','192.168.1.31 · Linux']];
+V.push({t:'Computers nearby',d:'The app lists computers it finds on the network. Tap one and a ring runs on its card while you approve on the PC. Typing an address is one line at the bottom.',time:'card lifts and ring appears 300 ms',
+ states:[['list','Found'],['wait','Waiting for PC']],
+ html:()=>sh(bk+hd('Add a computer','Computers on this network')+'<div class="pcs">'+pcs.map((p,i)=>B('pc mo'+(i?'':' pick'),ic('laptop',28)+'<span class="tx"><b>'+p[0]+'</b><small>'+p[1]+'</small></span><span class="rg" data-prog="2" data-from="20" style="--p:20"></span>',i?'':'data-go="wait"')).join('')+'</div><div style="flex:1"></div><div class="c" style="font:400 13px/18px var(--sans);color:var(--ink-2);text-align:center;padding-bottom:8px" data-t></div><button class="link">Enter an address or scan a code</button>',1),
+ on:(r,s)=>{r.querySelector('[data-t]').textContent=s==='wait'?'Approve this phone on Studio PC':'';r.querySelector('.pick').dataset.go=s==='wait'?'list':'wait'}});
+V.push({t:'Code from the PC',d:'Six boxes and a number pad, no system keyboard hiding the screen. After the last digit a card slides in saying to approve on the PC.',time:'card unfolds 600 ms',
+ states:[['type','Typing'],['wait','Waiting for PC']],
+ html:()=>sh(bk+hd('Enter the code','Shown on Studio PC in the RFE app')+'<div class="code">'+['4','8','2','9','1','7'].map((d,i)=>'<i class="'+(i===5?'on':'')+'">'+d+'</i>').join('')+'</div><div class="wt mo"><span style="width:28px;height:28px;border-radius:14px;background:conic-gradient(var(--ac) 40%,var(--fill-2) 0);flex:none"></span><span style="font:500 14px/20px var(--sans)">Approve this phone on Studio PC<br><span style="font-weight:400;color:var(--ink-2)">Waiting, up to 2 minutes</span></span></div><div class="pad">'+'1234567890'.split('').map(d=>B('',d)).join('').replace(/(<button[^>]*>0<\/button>)/,'<span></span>$1')+'</div>',2),
+ on:()=>{}});
+V.push({t:'Scan the code',d:'A camera frame with a moving line. When it reads the code the frame grows to the edge, turns green and the ticked check turns once. Typing instead is one button under it.',time:'frame 600 ms · one turn on found',
+ states:[['scan','Scanning'],['found','Code read']],
+ html:()=>sh(bk+hd('Scan the code on your PC')+'<div class="view" data-go="found"><div class="fr mo"></div><div class="ln"></div><div class="tk">'+ic('check',72,2.6)+'</div></div><div style="flex:1"></div><div style="padding:0 20px 16px"><button class="btn sec" style="width:100%">Enter a code instead</button></div>',3),
+ on:(r,s)=>{r.querySelector('.view').dataset.go=s==='found'?'scan':'found'}});
+V.push({t:'Match the words',d:'Instead of a long fingerprint, three words and three symbols appear here and on the PC. If they match, one button trusts it. If not, nothing is saved.',time:'button turns green 300 ms · one turn on match',
+ states:[['ask','Compare'],['match','Matched']],
+ html:()=>sh(bk+hd('Check it is your PC','The same words must show on Studio PC')+'<div class="fpc"><div class="w"><i>🦊</i>amber river stone</div><div class="w"><i>🌲</i>quiet harbor lamp</div></div><div class="same">'+ic('check',16,2.4)+'Not the same? Tap Cancel, nothing is saved</div><div style="flex:1"></div><div style="display:flex;flex-direction:column;gap:8px;padding-bottom:16px"><button class="ok1 mo" data-go="match">'+ic('check',20,2.4)+'They match</button><button class="btn sec" style="margin:0 16px">Cancel</button></div>',4),
+ on:(r,s)=>{r.querySelector('.ok1').dataset.go=s==='match'?'ask':'match'}});
+const stp=(t,c)=>'<div class="stp mo '+c+'"><i>'+(c==='dn'?'✓':'')+'</i>'+t+'</div>';
+V.push({t:'One field, live steps',d:'Type or paste an address. Chips say whether it is LAN, Tailscale or direct. Below it, three steps tick off by themselves: reach, trust, approve.',time:'each step turns once 600 ms',
+ states:[['1','Reaching'],['2','Trusting'],['3','Approve on PC']],
+ html:()=>sh(bk+hd('Add by address')+'<div class="fld">192.168.1.20:8765</div><div class="ks"><span class="on">LAN</span><span>Tailscale</span><span>Direct HTTPS</span></div><div id="sp"></div>',5),
+ on:(r,s)=>{const n=+s;r.querySelector('#sp').innerHTML=stp('Reach the computer',n>1?'dn':'cur')+stp('Trust its certificate',n>2?'dn':n===2?'cur':'')+stp('Approve on the PC',n===3?'cur':'')}});
+RK.page({title:'Pairing, second set: new directions',intro:'Five different ideas for adding a computer: nearby list, code pad, scanner, word match for the fingerprint, and one field with live steps. Approve-on-PC and fingerprint pinning stay as they are.',variants:V});
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script></body></html>

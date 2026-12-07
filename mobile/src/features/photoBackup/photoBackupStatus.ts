@@ -7,7 +7,7 @@ export type Msg = { key: StringKey; params?: Params };
 
 export type StatusState =
   | 'notSetUp' | 'off' | 'chooseComputer' | 'idleEmpty' | 'upToDate' | 'running' | 'stillUploading'
-  | 'pausedWifi' | 'pausedCharging' | 'unreachable' | 'notAccepted' | 'couldNotPrepare' | 'noDestination'
+  | 'pausedWifi' | 'pausedCharging' | 'pausedBattery' | 'pausedByOwner' | 'unreachable' | 'notAccepted' | 'couldNotPrepare' | 'noDestination'
   | 'permissionDenied' | 'phoneRemoved' | 'albumsGone' | 'policyBlocked' | 'waitingForComputer';
 
 /** The one action a status offers besides the page's own Back up now button. */
@@ -69,6 +69,8 @@ function fromResult(last: BackupResult, i: StatusInput): BackupStatus | null {
       const host = last.host ?? i.computer;
       if (last.reason === 'wifi') return make('pausedWifi', 'neutral', { key: 'phBackupPausedWifi' }, { key: 'backupWaitingWifi' }, { key: 'backupStatusWifiDetail' });
       if (last.reason === 'charging') return make('pausedCharging', 'neutral', { key: 'phBackupPausedCharging' }, { key: 'backupWaitingCharging' }, { key: 'backupStatusChargingDetail' });
+      if (last.reason === 'battery') return make('pausedBattery', 'neutral', { key: 'pbWaitingBattery' }, { key: 'pbWaitingBattery' }, { key: 'pbWaitingBatteryDetail' });
+      if (last.reason === 'paused') return make('pausedByOwner', 'neutral', { key: 'pbPaused' }, { key: 'pbPaused' }, { key: 'pbPauseSubtitle' });
       if (last.reason === 'refused') return make('phoneRemoved', 'attention', { key: 'phBackupAttentionRepair' }, { key: 'phoneRemovedMessage' });
       if (last.reason === 'unreachable') return make('unreachable', 'attention', { key: 'phBackupAttentionUnreachable', params: { computer: host } }, { key: 'backupStatusUnreachable', params: { computer: host } }, { key: 'backupStatusUnreachableDetail' }, 'tryAgain');
       return make('policyBlocked', 'attention', { key: 'phBackupAttentionPolicy' }, { key: 'backupPolicyBlocked', params: { host } });
@@ -113,8 +115,8 @@ export function backupStatus(i: StatusInput): BackupStatus {
   if (problem) return problem;
   if (pending > 0) {
     const count = { count: pending };
-    if (last?.kind === 'waiting') return make('stillUploading', 'neutral', { key: 'backupStillUploading', params: count }, { key: 'backupStillUploading', params: count }, { key: 'backupStatusRunningDetail' });
-    return make('running', 'neutral', { key: 'backingUpPhotos', params: count }, { key: 'backingUpPhotos', params: count }, { key: 'backupStatusRunningDetail' });
+    if (last?.kind === 'waiting') return make('stillUploading', 'neutral', { key: 'backupStillUploading', params: count }, { key: 'backupStillUploading', params: count });
+    return make('running', 'neutral', { key: 'backingUpPhotos', params: count }, { key: 'backingUpPhotos', params: count });
   }
   const resting = restingStatus(i);
   if (resting.state === 'idleEmpty' && i.reached === false) {

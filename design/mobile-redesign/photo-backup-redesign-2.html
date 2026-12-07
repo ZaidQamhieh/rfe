@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Photo backup redesign</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>
+.pb{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+.pb .hd{padding:8px 20px 4px;flex:none}.pb .hd h2{margin:0;font:500 24px/32px var(--sans)}.pb .hd p{margin:4px 0 0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.pb .btn{height:48px;border-radius:24px;display:grid;place-items:center;font:500 15px/20px var(--sans);padding:0 20px;text-align:center}.pb .btn.pri{background:var(--ac);color:var(--on-ac)}.pb .btn.sec{box-shadow:inset 0 0 0 1px var(--rule-2)}
+.pb .lamp{display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--go);margin-right:6px}.pb .lamp.w{background:var(--wait)}.pb .lamp.s{background:var(--stop)}
+.pb .grp{padding:16px 20px 8px;font:500 13px/16px var(--sans);color:var(--ink-3)}
+.pb .al{display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 20px;width:100%}.pb .al .tx{flex:1;min-width:0}.pb .al b{display:block;font:500 15px/20px var(--sans)}.pb .al small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2)}
+.pb .ck{width:24px;height:24px;border-radius:6px;box-shadow:inset 0 0 0 2px var(--ink-3);display:grid;place-items:center;color:transparent;flex:none;transition:background-color calc(300ms*var(--k)) var(--ease)}.pb .ck.on{background:var(--ac);color:var(--on-ac);box-shadow:none}
+.pb .sw3{width:52px;height:32px;border-radius:16px;background:var(--fill-2);position:relative;flex:none;transition:background-color calc(300ms*var(--k)) var(--ease)}.pb .sw3:after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:12px;background:#f2f2f0;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform calc(600ms*var(--k)) var(--ease)}.pb .sw3.on{background:var(--ac)}.pb .sw3.on:after{transform:translateX(20px)}
+.pb .ph{width:48px;height:48px;border-radius:10px;overflow:hidden;flex:none}
+/* v2 */
+.q .card{margin:8px 16px;border-radius:20px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);overflow:hidden}
+.q .chips2{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px}.q .ch{height:48px;border-radius:24px;padding:0 16px;display:flex;align-items:center;gap:8px;box-shadow:inset 0 0 0 1px var(--rule-2);font:500 14px/20px var(--sans);transition:background-color calc(300ms*var(--k)) var(--ease)}.q .ch.on{background:var(--sel);box-shadow:inset 0 0 0 1px var(--sel-bd)}
+.q .cta2{margin:8px 16px 16px;height:56px;border-radius:28px;background:var(--ac);color:var(--on-ac);display:flex;align-items:center;justify-content:center;gap:12px;font:500 16px/20px var(--sans);overflow:hidden;position:relative;transition:box-shadow calc(300ms*var(--k)) var(--ease)}
+.q .cta2 .fillb{position:absolute;left:0;top:0;bottom:0;background:rgba(255,255,255,.18);width:0}
+.rk[data-s=run] .q .cta2{box-shadow:0 14px 30px rgba(0,0,0,.35)}
+.rk[data-s=idle] .q .cta2 .fillb{display:none}.rk[data-s=run] .q .l-i{display:none}.rk[data-s=idle] .q .l-r{display:none}
+.q .wall{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px 16px}.q .wall i{aspect-ratio:1;border-radius:8px;position:relative;overflow:hidden;display:block}.q .wall i b{position:absolute;right:4px;bottom:4px;width:18px;height:18px;border-radius:9px;background:var(--go);color:#fff;display:grid;place-items:center}.q .wall i.w b{background:var(--wait)}
+.q .big{width:176px;height:176px;border-radius:88px;margin:16px auto;display:grid;place-items:center;text-align:center;font:500 16px/22px var(--sans);background:var(--ac);color:var(--on-ac);position:relative;transition:box-shadow calc(600ms*var(--k)) var(--ease)}
+.q .big .arc{position:absolute;inset:0;border-radius:88px;background:conic-gradient(var(--go) calc(var(--p,40)*1%),transparent 0);-webkit-mask:radial-gradient(circle,transparent 76px,#000 77px);mask:radial-gradient(circle,transparent 76px,#000 77px);opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease)}
+.rk[data-s=run] .q .big{box-shadow:0 14px 30px rgba(0,0,0,.35)}.rk[data-s=run] .q .big .arc{opacity:1}
+.q .days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:8px 16px}.q .days button{height:48px;border-radius:12px;font:500 14px/20px var(--mono);display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--rule);transition:background-color calc(300ms*var(--k)) var(--ease)}.q .days .g{background:var(--sel)}.q .days .a{box-shadow:inset 0 0 0 2px var(--wait)}.q .days .r{box-shadow:inset 0 0 0 2px var(--stop)}.q .days .on{box-shadow:inset 0 0 0 2px var(--ink)}
+.q .qi{display:flex;align-items:center;gap:12px;min-height:56px;padding:4px 20px}.q .qi .th{width:44px;height:44px;border-radius:8px;overflow:hidden;flex:none}.q .qi .tx{flex:1;min-width:0}.q .qi b{display:block;font:500 14px/20px var(--sans)}.q .qi small{font:400 12px/16px var(--sans);color:var(--ink-2)}
+.q .qi.done{opacity:.6}.q .qi .st{width:24px;height:24px;display:grid;place-items:center;color:var(--go);transition:transform calc(600ms*var(--k)) var(--ease)}.q .qi.done .st{transform:rotate(360deg)}
+</style></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>
+try{(function(){
+const B=RK.B;
+const sh=c=>'<div class="pb q">'+c+'</div>';
+const hd=(h,p)=>'<div class="hd"><h2>'+h+'</h2>'+(p?'<p>'+p+'</p>':'')+'</div>';
+const SC=(a,b)=>'<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice" width="100%" height="100%"><rect width="200" height="120" fill="'+a+'"/><path d="M0 80 L50 40 L90 76 L130 36 L200 90 V120 H0Z" fill="'+b+'"/></svg>';
+const cols=[['#c9d6dc','#7d8f8a'],['#d8cdbf','#6b5a4e'],['#cfd6c4','#6b7a5e'],['#d6cbd6','#6e5e70']];
+const sw=on=>'<span class="sw3'+(on?' on':'')+'"></span>';
+const row=(t,s,end)=>B('al','<span class="tx"><b>'+t+'</b><small>'+s+'</small></span>'+(end||ic('right',20)));
+const nav3=nav('phone',2);
+const V=[];
+V.push({t:'One page',d:'Every setting of today on one screen: computer, albums as toggle chips, automatic switch, and a Back up now button that fills with progress. History is the last line, not a separate trip.',time:'button fills 600 ms · chips fade 300 ms',
+ states:[['idle','Idle'],['run','Copying']],
+ html:()=>sh(hd('Photo backup')+'<div class="scroll"><div class="card">'+row('Back up to','Studio PC · Pictures/Phone')+'</div><div class="grp">Albums</div><div class="chips2">'+['Camera','Screenshots','Downloads','WhatsApp'].map((a,i)=>B('ch mo'+(i<2?' on':''),(i<2?ic('check',16,2.4):'')+a,'data-tg="c'+i+'"')).join('')+'</div><div class="card">'+B('al','<span class="tx"><b>Back up automatically</b><small>About every 6 hours</small></span>'+sw(true))+row('History','Today: 46 copied')+'</div></div><div class="cta2 mo"><i class="fillb" data-prog="1" data-from="38" style="width:38%"></i><span class="l-i">Back up now</span><span class="l-r">Copying 46 of 120</span></div>'+nav3)});
+V.push({t:'Photo wall',d:'Your newest photos as a grid, each with a lamp: green backed up, amber waiting. The wall is the status; one count above it and one button below.',time:'lamps turn green 300 ms',
+ states:[['idle','Idle'],['run','Copying']],
+ html:()=>sh(hd('Photo backup','46 waiting · 1,204 backed up')+'<div class="scroll"><div class="wall">'+Array.from({length:16},(_,i)=>'<i class="'+(i<6?'w':'')+'">'+SC(cols[i%4][0],cols[i%4][1])+'<b>'+(i<6?'':ic('check',12,2.6))+'</b></i>').join('')+'</div></div><div class="cta2 mo" style="margin-top:8px"><i class="fillb" data-prog="1" data-from="38" style="width:38%"></i><span class="l-i">Back up 46 photos</span><span class="l-r">Copying</span></div>'+nav3),
+ on:(r,s)=>r.querySelectorAll('.wall i.w').forEach((e,i)=>{e.classList.toggle('w',s==='idle'&&true)})});
+V.push({t:'Big button',d:'One large button is the whole screen: tap to back up, a ring wraps it while it copies. Computer, albums and automatic sit below as three short rows.',time:'ring draws 300 ms · lifts while running',
+ states:[['idle','Idle'],['run','Copying']],
+ html:()=>sh(hd('Photo backup')+'<div class="scroll"><button type="button" class="big mo" data-go="run" aria-label="Back up now"><span class="arc" data-prog="1" data-from="38" style="--p:38"></span><span class="l-i">Back up<br>46 new</span><span class="l-r">Copying<br><span data-pct="p">38%</span></span></button>'+row('Back up to','Studio PC')+row('Albums','Camera, Screenshots')+B('al','<span class="tx"><b>Automatic</b><small>About every 6 hours</small></span>'+sw(true))+'</div>'+nav3)});
+V.push({t:'Calendar',d:'A month of days: filled green for a finished backup, amber outline for waiting, red for failed. Tap a day for its count. Settings are one row above.',time:'day fills 300 ms',
+ states:[['idle','Month'],['day','Day chosen']],
+ html:()=>sh(hd('Photo backup','December')+'<div class="scroll"><div class="days">'+Array.from({length:28},(_,i)=>B('mo '+(i===25?'a':i===22?'r':i<26?'g':'')+(i===3?' on':''),i+1,'data-tg="d'+i+'"')).join('')+'</div><div class="card" style="margin-top:8px">'+B('al','<span class="tx"><b class="dt">Today</b><small class="ds">46 photos copied · 14:02</small></span>')+row('Back up to','Studio PC')+B('al','<span class="tx"><b>Automatic</b><small>About every 6 hours</small></span>'+sw(true))+'</div></div>'+nav3),
+ on:(r,s)=>{r.querySelector('.dt').textContent=s==='day'?'4 December':'Today';r.querySelector('.ds').textContent=s==='day'?'88 photos copied · 08:00':'46 photos copied · 14:02'}});
+const qi=(n,i,c)=>'<div class="qi mo '+c+'"><span class="th">'+SC(cols[i%4][0],cols[i%4][1])+'</span><span class="tx"><b>IMG_'+n+'.jpg</b><small>3.2 MB · Camera</small></span><span class="st">'+(c==='done'?ic('check',20,2.4):'')+'</span></div>';
+V.push({t:'Queue',d:'The screen is the queue: each photo waiting or done, with Pause on top. Settings move behind the gear so the list gets the room.',time:'row turns green 600 ms · one turn on done',
+ states:[['run','Copying'],['idle','Paused']],
+ html:()=>sh('<div class="hd" style="display:flex;align-items:center"><div style="flex:1"><h2>Copying</h2><p><span data-pct="p">38%</span> to Studio PC</p></div>'+B('ibt',ic('pause',24),'aria-label="Pause"')+B('ibt',ic('more',24),'aria-label="Backup settings"')+'</div><div class="bar" style="margin:8px 20px"><i data-prog="1" data-from="38" data-id="p" style="width:38%"></i></div><div class="scroll">'+qi(4021,0,'done')+qi(4022,1,'done')+qi(4023,2,'')+qi(4024,3,'')+qi(4025,0,'')+qi(4026,1,'')+'</div>'+nav3)});
+document.addEventListener('click',e=>{const s=e.target.closest('.sw3');if(s)s.classList.toggle('on');const c=e.target.closest('.ch');if(c)c.classList.toggle('on');const d=e.target.closest('.days button');if(d){d.closest('.days').querySelectorAll('.on').forEach(x=>x.classList.remove('on'));d.classList.add('on')}});
+RK.page({title:'Photo backup, second set: whole screens',intro:'The first set split features across screens. These five are complete replacements: each holds computer, albums, automatic and history, with the status always visible and nothing over the bottom bar.',variants:V});
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script></body></html>

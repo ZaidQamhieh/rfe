@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Preview redesign, second set</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>.x{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+.x .top{display:flex;align-items:center;gap:4px;height:56px;padding:0 4px;flex:none}.x .top h3{flex:1;margin:0;font:500 16px/22px var(--sans);min-width:0}.x .top h3 small{display:block;font:400 12px/16px var(--sans);color:var(--ink-3)}
+.x h2{margin:0;font:500 24px/32px var(--sans)}.x .hd{padding:8px 20px 8px;flex:none}.x .hd p{margin:4px 0 0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.x .btn{height:48px;border-radius:24px;display:grid;place-items:center;font:500 15px/20px var(--sans);padding:0 20px;text-align:center}.x .btn.pri{background:var(--ac);color:var(--on-ac)}.x .btn.sec{box-shadow:inset 0 0 0 1px var(--rule-2)}
+.x .lamp{display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--go);margin-right:6px}.x .lamp.w{background:var(--wait)}.x .lamp.s{background:var(--stop)}
+.x .lift{box-shadow:0 14px 30px rgba(0,0,0,.35)}
+.pv{background:#161614;color:#f2f2f0;--ink:#f2f2f0;--ink-2:#c9c9c4;--ink-3:#8f8f8a}
+.pv .stage{flex:1;min-height:0;position:relative;overflow:hidden}.pv .im{position:absolute;inset:0;transition:transform calc(600ms*var(--k)) var(--ease),inset calc(600ms*var(--k)) var(--ease),border-radius calc(600ms*var(--k)) var(--ease)}
+.pv .top{background:rgba(22,22,20,.72);position:absolute;left:0;right:0;top:0;z-index:3}
+/* 1 pill */
+.pv1 .pill{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);height:56px;border-radius:28px;background:#2b2b28;display:flex;align-items:center;overflow:hidden;width:176px;transition:width calc(600ms*var(--k)) var(--ease),box-shadow calc(300ms*var(--k)) var(--ease);z-index:3}
+.pv1 .pill button{width:56px;height:56px;display:grid;place-items:center;flex:none;color:#f2f2f0}.pv1 .pill .sv{width:120px;font:500 14px/20px var(--sans);border-radius:28px;background:#f2f2f0;color:#161614;margin:0}
+.rk[data-s=open] .pv1 .pill{width:344px;box-shadow:0 14px 30px rgba(0,0,0,.4)}.pv1 .pill .more{transition:transform calc(600ms*var(--k)) var(--ease)}.rk[data-s=open] .pv1 .pill .more{transform:rotate(180deg)}
+.pv1 .pill .ex{display:flex;opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease)}.rk[data-s=open] .pv1 .pill .ex{opacity:1;transition-delay:calc(300ms*var(--k))}
+/* 2 zoom */
+.rk[data-s=zoom] .pv2 .im{transform:scale(2.2) translate(-8%,6%)}.pv2 .mini{position:absolute;right:12px;top:68px;width:84px;height:62px;border-radius:8px;overflow:hidden;box-shadow:0 0 0 2px #f2f2f0;opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease);z-index:3}.rk[data-s=zoom] .pv2 .mini{opacity:1}.pv2 .mini i{position:absolute;left:34%;top:30%;width:34%;height:40%;box-shadow:0 0 0 2px var(--ac);display:block}
+.pv2 .reset{position:absolute;left:50%;bottom:16px;transform:translate(-50%,24px);height:48px;padding:0 20px;border-radius:24px;background:#f2f2f0;color:#161614;font:500 14px/48px var(--sans);opacity:0;pointer-events:none;transition:opacity calc(300ms*var(--k)) var(--ease),transform calc(600ms*var(--k)) var(--ease);z-index:3}.rk[data-s=zoom] .pv2 .reset{opacity:1;transform:translateX(-50%);pointer-events:auto}
+.pv2 .acts{display:flex;justify-content:space-around;padding:8px 8px 16px;flex:none;transition:opacity calc(300ms*var(--k)) var(--ease)}.rk[data-s=zoom] .pv2 .acts{opacity:0;pointer-events:none}.pv2 .acts button{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:72px;height:56px;justify-content:center;font:500 12px/16px var(--sans);color:var(--ink-2)}
+/* 3 split */
+.pv3 .stage{transition:flex-basis calc(600ms*var(--k)) var(--ease)}.pv3 .info{background:#232321;border-radius:24px 24px 0 0;flex:none;height:0;overflow:hidden;transition:height calc(600ms*var(--k)) var(--ease);box-shadow:0 -8px 24px rgba(0,0,0,.35)}.rk[data-s=info] .pv3 .info{height:300px}
+.pv3 .info .c{padding:20px;opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease)}.rk[data-s=info] .pv3 .info .c{opacity:1;transition-delay:calc(300ms*var(--k))}.pv3 .kv{display:grid;grid-template-columns:96px 1fr;row-gap:8px;font:400 14px/20px var(--sans);color:var(--ink-2);margin:12px 0 16px}.pv3 .kv b{font-weight:400;color:var(--ink-3)}
+.pv3 .im{inset:0 0 0 0}.rk[data-s=info] .pv3 .im{inset:56px 24px 0 24px;border-radius:12px;overflow:hidden}
+.pv3 .row3{display:flex;gap:8px}.pv3 .row3 .btn{flex:1;padding:0}
+/* 4 save ring */
+.pv4 .fab{position:absolute;right:16px;bottom:16px;width:64px;height:64px;border-radius:32px;background:#f2f2f0;color:#161614;display:grid;place-items:center;z-index:3;transition:box-shadow calc(300ms*var(--k)) var(--ease),background-color calc(300ms*var(--k)) var(--ease)}
+.pv4 .fab .arc{position:absolute;inset:-4px;border-radius:36px;background:conic-gradient(var(--ac) calc(var(--p,40)*1%),transparent 0);-webkit-mask:radial-gradient(circle,transparent 31px,#000 32px);mask:radial-gradient(circle,transparent 31px,#000 32px);opacity:0;transition:opacity calc(300ms*var(--k)) var(--ease)}
+.rk[data-s=run] .pv4 .fab .arc{opacity:1}.rk[data-s=run] .pv4 .fab{box-shadow:0 14px 30px rgba(0,0,0,.4)}.rk[data-s=done] .pv4 .fab{background:var(--go);color:#fff}.pv4 .fab .ck{position:absolute;opacity:0}.rk[data-s=done] .pv4 .fab .ck{opacity:1;animation:rk-turn calc(600ms*var(--k)) var(--ease)}.rk[data-s=done] .pv4 .fab .dl,.rk[data-s=run] .pv4 .fab .dl{opacity:0}
+.pv4 .snk{position:absolute;left:16px;right:96px;bottom:16px;height:56px;border-radius:28px;background:#2b2b28;display:flex;align-items:center;padding:0 20px;font:500 14px/20px var(--sans);opacity:0;transform:translateY(16px);transition:opacity calc(300ms*var(--k)) var(--ease),transform calc(600ms*var(--k)) var(--ease);z-index:3}.rk[data-s=done] .pv4 .snk{opacity:1;transform:none}
+.pv4 .dots{display:flex;gap:8px;justify-content:center;padding:12px;flex:none}.pv4 .dots i{width:8px;height:8px;border-radius:4px;background:#5a5a56}.pv4 .dots i.on{background:#f2f2f0;width:20px}
+/* 5 document */
+.pv5 .page{position:absolute;left:50%;top:16px;width:236px;height:310px;margin-left:-118px;background:#f2f2f0;border-radius:6px;padding:20px;color:#222;font:400 9px/13px var(--sans);transition:transform calc(600ms*var(--k)) var(--ease),opacity calc(300ms*var(--k)) var(--ease)}.pv5 .page i{display:block;height:5px;border-radius:2px;background:#bdbdb8;margin-bottom:8px}
+.rk[data-s="1"] .pv5 .p2{transform:translateX(120%);opacity:0}.rk[data-s="2"] .pv5 .p1{transform:translateX(-120%);opacity:0}
+.pv5 .jump{display:flex;align-items:center;gap:8px;justify-content:center;padding:8px 16px 16px;flex:none}.pv5 .jump button{height:48px;min-width:48px;border-radius:24px;background:#2b2b28;color:#f2f2f0;display:grid;place-items:center;padding:0 16px;font:500 14px/20px var(--mono)}
+.pv5 .bar{margin:0 20px 8px}</style></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>
+try{(function(){
+const B=RK.B;
+const SC='<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;display:block"><rect width="400" height="300" fill="#c9d6dc"/><circle cx="300" cy="80" r="34" fill="#efe3c2"/><path d="M0 210 L90 130 L170 200 L250 120 L400 230 V300 H0Z" fill="#7d8f8a"/></svg>';
+const top=(t,s)=>'<div class="top">'+B('ibt',ic('back',24),'aria-label="Back"')+'<h3>'+t+'<small>'+s+'</small></h3>'+B('ibt',ic('more',24),'aria-label="More"')+'</div>';
+const A=(l,i)=>B('',ic(i,24)+l);
+const sh=(c,i)=>'<div class="x pv pv'+i+'">'+c+'</div>';
+const V=[];
+V.push({t:'Pill that opens',d:'One pill rests at the bottom with Save and a more button. It widens in place to show Share, Open with and Delete. The photo is never covered except by the pill, which clears the edge by 16 px.',time:'pill widens 600 ms · icons fade in after 300 ms · one turn on the arrow',
+ states:[['rest','Resting'],['open','Open']],
+ html:()=>sh(top('IMG_4021.jpg','402 KB · 3 of 12')+'<div class="stage"><div class="im">'+SC+'</div><div class="pill mo"><button class="sv" data-go="open">Save</button><span class="ex"><button aria-label="Share">'+ic('link',24)+'</button><button aria-label="Open with">'+ic('open',24)+'</button><button aria-label="Delete">'+ic('trash',24)+'</button></span><button class="more" data-go="rest" aria-label="More actions">'+ic('right',24)+'</button></div></div>',1),
+ on:(r,s)=>{const m=r.querySelector('.more'),sv=r.querySelector('.sv');m.dataset.go=s==='open'?'rest':'open';sv.dataset.go=s==='open'?'rest':'open'}});
+V.push({t:'Zoom with a map',d:'Pinch in and the actions step aside so nothing sits on the picture. A small map shows where you are and one Fit button brings it back.',time:'zoom 600 ms · actions fade 300 ms · map fades in',
+ states:[['fit','Fit'],['zoom','Zoomed']],
+ html:()=>sh(top('IMG_4021.jpg','402 KB')+'<div class="stage" data-go="zoom" role="button" aria-label="Zoom in"><div class="im mo">'+SC+'</div><div class="mini">'+SC+'<i></i></div><button class="reset mo" data-go="fit">Fit to screen</button></div><div class="acts mo">'+A('Save','save')+A('Share','link')+A('Open with','open')+A('Delete','trash')+'</div>',2),
+ on:(r,s)=>{r.querySelector('.stage').dataset.go=s==='zoom'?'fit':'zoom'}});
+V.push({t:'Photo makes room',d:'Details are not a sheet on top: the photo shrinks into the space above and the panel grows beneath it, so you still see all of it. Size, date, folder and four actions.',time:'photo and panel resize together 600 ms',
+ states:[['full','Photo'],['info','Details']],
+ html:()=>sh(top('IMG_4021.jpg','3 of 12')+'<div class="stage" data-go="info"><div class="im mo">'+SC+'</div></div><div class="info"><div class="c"><b style="font:500 17px/24px var(--sans)">IMG_4021.jpg</b><div class="kv"><b>Size</b><span>402 KB</span><b>Modified</b><span>4 Dec 2026, 09:12</span><b>Folder</b><span>Pictures / Trip</span></div><div class="row3"><button class="btn pri">Save</button><button class="btn sec">Share</button><button class="btn sec">Open with</button></div></div></div>',3),
+ on:(r,s)=>{r.querySelector('.stage').dataset.go=s==='info'?'full':'info'}});
+V.push({t:'Save ring',d:'One round Save button in the corner. It becomes a ring while the file saves and a green tick after, with a bar that says it is in Transfers. Small files now show there too.',time:'ring 300 ms · tick turns once 600 ms',
+ states:[['idle','Ready'],['run','Saving'],['done','Saved']],
+ html:()=>sh(top('IMG_4021.jpg','402 KB')+'<div class="stage"><div class="im">'+SC+'</div><button class="fab mo" data-go="run" aria-label="Save"><span class="arc" data-prog="2" data-from="20" style="--p:20"></span><span class="dl">'+ic('save',28)+'</span><span class="ck">'+ic('check',28,2.6)+'</span></button><div class="snk"><span style="flex:1">Saved to Downloads</span><b style="font-weight:500;text-decoration:underline">Transfers</b></div></div><div class="dots"><i></i><i></i><i class="on"></i><i></i><i></i></div>',4),
+ on:(r,s)=>{r.querySelector('.fab').dataset.go=s==='idle'?'run':s==='run'?'done':'idle'}});
+const pg=n=>'<div class="page p'+n+' mo"><b style="font-size:12px">Invoice 0412</b><br><br>'+Array.from({length:14},()=>'<i></i>').join('')+'</div>';
+V.push({t:'Document pages',d:'For PDFs: the page slides sideways, with previous, page number and next in one row under it. Tapping the number jumps to a page. Save stays in the top bar.',time:'page slides 600 ms',
+ states:[['1','Page 1'],['2','Page 2']],
+ html:()=>sh('<div class="top">'+B('ibt',ic('back',24),'aria-label="Back"')+'<h3>Invoice 0412.pdf<small>96 KB · 2 pages</small></h3>'+B('ibt',ic('save',24),'aria-label="Save"')+'</div><div class="stage">'+pg(1)+pg(2)+'</div><div class="jump"><button data-go="1" aria-label="Previous page">'+ic('back',24)+'</button><button class="pn">1 / 2</button><button data-go="2" aria-label="Next page">'+ic('right',24)+'</button></div>',5),
+ on:(r,s)=>{r.querySelector('.pn').textContent=s+' / 2'}});
+RK.page({title:'Preview, second set: new directions',intro:'Five different ideas for the viewer: a pill that opens, zoom with a map, a photo that makes room for details, a save ring, and PDF pages. Nothing covers the picture except the control you are using, and each control clears the edge by 16 px.',variants:V});
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script></body></html>

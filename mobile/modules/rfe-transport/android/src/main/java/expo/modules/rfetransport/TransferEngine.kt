@@ -86,6 +86,9 @@ interface Credentials {
   fun token(hostId: String): String?
 }
 
+/** Staging folder of the downloads that feed a copy between computers; see enqueueDownloads.ts. */
+private const val RELAY_DIR = "relay"
+
 /**
  * Durable, resumable download engine. Independent of the JS runtime and of any
  * Android UI so a foreground service can keep it alive when the app is
@@ -160,6 +163,24 @@ class TransferEngine(
     return r
   }
 
+  /**
+   * Journals a download that is already complete at [destPath] (saved from a preview copy), so it shows in the list like
+   * any other: same publish to shared Downloads, state DONE, nothing is fetched.
+   */
+  fun recordDone(id: String, hostId: String, remotePath: String, destPath: String): TransferRecord {
+    require(id.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "invalid transfer id" }
+    requireIdFree(id)
+    val dest = File(destPath)
+    require(dest.isFile) { "no file to record" }
+    val size = dest.length()
+    val publication = publisher?.let { p -> runCatching { p(dest) } }
+    val published = publication?.getOrNull()
+    val publishError = publication?.exceptionOrNull()?.let { if (isNoSpace(it)) "ERR_STORAGE_FULL" else it.message ?: it.javaClass.simpleName }
+    if (published != null) { dest.delete(); dropStagingDir(dest, id) }
+    val savedName = published?.let { u -> publishedName?.let { f -> runCatching { f(u) }.getOrNull() } }
+    return update(TransferRecord(id, hostId, "", remotePath, destPath, TransferState.DONE, size, size, null, publicUri = published, savedName = savedName, publishError = publishError, enqueuedAt = System.currentTimeMillis()))
+  }
+
   /** A live transfer's id is not reused: a second one would overwrite its future and share its partial file (audit F-116). */
   private fun requireIdFree(id: String) {
     val cur = records[id] ?: return
@@ -227,7 +248,8 @@ class TransferEngine(
     val f = File(r.destPath)
     f.delete()
     // Each staged upload lives in its own folder named after the transfer; drop it with the file.
-    f.parentFile?.takeIf { it.name == r.id }?.delete()
+    // A relayed copy sits in the folder of the download that fetched it. delete() removes only an empty folder.
+    f.parentFile?.takeIf { it.name == r.id || it.parentFile?.name == RELAY_DIR }?.delete()
   }
 
   private fun runUpload(id: String, attempt: Attempt) {
@@ -346,7 +368,8 @@ class TransferEngine(
         if (!part.renameTo(dest)) throw IOException("could not finalize download")
         val size = dest.length()
         // Publishing is best effort: if it fails the download stays in app storage and the record says why.
-        val publication = publisher?.let { p -> runCatching { p(dest) } }
+        // A copy between computers is uploaded from this file next: publishing would move it away.
+        val publication = publisher?.takeIf { dest.parentFile?.parentFile?.name != RELAY_DIR }?.let { p -> runCatching { p(dest) } }
         val published = publication?.getOrNull()
         val publishError = publication?.exceptionOrNull()?.let { if (isNoSpace(it)) "ERR_STORAGE_FULL" else it.message ?: it.javaClass.simpleName }
         if (published != null) { dest.delete(); dropStagingDir(dest, id) }

@@ -4,6 +4,7 @@ import { FlatList, ScrollView, View } from 'react-native';
 import type { Entry } from '../../../core/api/models';
 import type { Host } from '../../../core/models/host';
 import { Text } from '../../../design/components';
+import { LumenSize } from '../../../design/lumen';
 import { useScheme } from '../../../design/theme';
 import { FontFamily, Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
@@ -29,19 +30,19 @@ export function CsvViewer({ host, entry }: { host: Host; entry: Entry }) {
   );
   return (
     <View style={{ flex: 1 }}>
-      <Text variant="bodySmall" muted style={{ alignSelf: 'flex-end', paddingHorizontal: Spacing.md, paddingTop: Spacing.xs }}>
+      <Text variant="bodySmall" muted style={{ alignSelf: 'center', paddingTop: Spacing.sm }}>
         {t('csvRowCount', { count: data.totalRows })}
       </Text>
-      <ScrollView horizontal contentContainerStyle={{ padding: Spacing.md }}>
+      <ScrollView horizontal style={{ margin: Spacing.md, borderRadius: LumenSize.cardRadius, backgroundColor: c.surfaceContainerLowest }} contentContainerStyle={{ padding: Spacing.md }}>
         <View style={{ width }}>
-          <View style={{ flexDirection: 'row', backgroundColor: c.surfaceContainerHighest }}>{data.headers.map((h, i) => cell(h, true, i))}</View>
+          <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: c.rule }}>{data.headers.map((h, i) => cell(h, true, i))}</View>
           <FlatList
             data={data.rows}
             keyExtractor={(_, i) => String(i)}
             style={{ width }}
             initialNumToRender={40}
             renderItem={({ item }) => (
-              <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: c.outlineVariant }}>{Array.from({ length: cols }, (_, i) => cell(item[i] ?? '', false, i))}</View>
+              <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: c.rule }}>{Array.from({ length: cols }, (_, i) => cell(item[i] ?? '', false, i))}</View>
             )}
           />
         </View>

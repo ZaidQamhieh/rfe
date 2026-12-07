@@ -3,7 +3,7 @@ import { create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { patchSnapshot, reachabilityStore } from '../../core/reachability';
 import { t } from '../../i18n';
-import { BrowseHeader, SelectionBar, SelectionTools } from './Bars';
+import { BrowseHeader, SelectionBar } from './Bars';
 import { BatchRenameSheet } from './BatchRenameSheet';
 import { ChmodDialog } from './ChmodDialog';
 import { CreateMenu } from './CreateMenu';
@@ -26,6 +26,7 @@ jest.mock('./destinationPicker', () => {
   return { createDestinationPicker: () => Object.assign(createStore(() => mockPicker), mockPicker), destinationError: String, pickerPath: () => '/d' };
 });
 jest.mock('./Breadcrumb', () => ({ BreadcrumbBar: () => null }));
+jest.mock('./useFileCapabilities', () => ({ useFileCapabilities: () => undefined }));
 jest.mock('../../design/theme', () => ({ useScheme: () => ({}), useRoles: () => ({}) }));
 jest.mock('../../design/components', () => {
   const { createElement: h } = jest.requireActual('react');
@@ -54,15 +55,10 @@ beforeEach(() => {
 });
 afterEach(() => act(async () => tree.unmount()));
 
-it('grays cut, copy, compress and extract while offline, and leaves the queued download and delete', async () => {
-  await mount(createElement(SelectionBar, { count: 1, offline: true, onCut: noop, onCopy: noop, onCompress: noop, onExtract: noop, onDownload: noop, onDelete: noop }));
-  for (const k of ['cutButton', 'copyButton', 'compressButton', 'extractButton'] as const) expect(one('Pressable', t(k)).props.disabled).toBe(true);
+it('grays cut, copy and compress while offline, and leaves the queued download and delete', async () => {
+  await mount(createElement(SelectionBar, { count: 1, offline: true, onCut: noop, onCopy: noop, onCompress: noop, onDownload: noop, onDelete: noop }));
+  for (const k of ['cutButton', 'copyButton', 'compressButton'] as const) expect(one('Pressable', t(k)).props.disabled).toBe(true);
   for (const k of ['downloadButton', 'deleteButton'] as const) expect(one('Pressable', t(k)).props.disabled).toBe(false);
-});
-
-it('hands a disabled selection tool on to its chip', async () => {
-  await mount(createElement(SelectionTools, { count: 1, canModify: true, extras: [{ key: 'dup', label: 'Dup', icon: (() => null) as never, onPress: noop, disabled: true }], onInvertSelection: noop, onRename: noop, onBatchRename: noop, onBookmark: noop, onDetails: noop }));
-  expect(one('Chip', 'Dup').props.disabled).toBe(true);
 });
 
 it('grays the folder Search while offline', async () => {

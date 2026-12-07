@@ -341,7 +341,7 @@ describe('operations', () => {
   it('undo reports a move that the host refused, so it is never shown as undone', async () => {
     const move = jest.fn().mockResolvedValue({ results: [{ path: '/d/x', ok: false, errorCode: 'CONFLICT' }], failed: [{ path: '/d/x', ok: false, errorCode: 'CONFLICT' }] });
     const { ex } = setup({ list: jest.fn().mockResolvedValue({ path: '/r', entries: [] }), move });
-    await expect(ex.undo({ kind: 'move', groups: [{ paths: ['/d/x'], destDir: '/a' }] })).rejects.toThrow(/already exists|could not/i);
+    await expect(ex.undo({ kind: 'move', groups: [{ paths: ['/d/x'], destDir: '/a' }] })).rejects.toThrow(/not undone/);
   });
 
   it('selectRange extends from the last toggled item to the target, on the list as displayed', async () => {

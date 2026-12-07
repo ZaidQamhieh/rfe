@@ -1,15 +1,17 @@
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
-import { Check, Music, Pause, Play, Settings, Video as VideoIcon } from 'lucide-react-native';
+import { ChevronDown, Video as VideoIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import type { Entry, Health } from '../../../core/api/models';
 import type { Host } from '../../../core/models/host';
 import { mediaProxy } from '../../../core/native';
-import { Menu, Pressable, Text, useToast } from '../../../design/components';
-import { useScheme } from '../../../design/theme';
-import { FontFamily, Radii, Spacing } from '../../../design/tokens';
+import { BottomSheet, Button, Pressable, RadioCard, SheetHead, Text, useToast } from '../../../design/components';
+import { LumenType } from '../../../design/lumen';
+import { ON_DARK } from '../../../design/overlayPalette';
+import { Radii, Spacing } from '../../../design/tokens';
+import { useAudio } from '../../audio/audioStore';
+import { CoverArt } from '../../audio/CoverArt';
 import { t } from '../../../i18n';
 import { clientForHost } from '../../../services';
 import { hashKey } from '../../../core/hash';
@@ -17,8 +19,7 @@ import { humanizeError } from '../../../core/humanizeError';
 import { ignoreError } from '../../../core/log';
 import { fullscreenOrientationFor, type VideoSize } from '../fullscreenOrientation';
 import { leaseMediaProxy } from '../mediaProxyLease';
-import { PreviewError, PreviewLoading, PreviewTooLarge } from '../PreviewChrome';
-import { MAX_AUDIO_PREVIEW_BYTES, usePreviewFile } from '../previewFile';
+import { PreviewError, PreviewLoading } from '../PreviewChrome';
 import { qualityChoices, resumePosition, transcodeErrorMessage, type VideoQualityChoice } from '../videoQuality';
 
 /**
@@ -28,8 +29,8 @@ import { qualityChoices, resumePosition, transcodeErrorMessage, type VideoQualit
 export function VideoViewer({ host, entry, isCurrent }: { host: Host; entry: Entry; isCurrent: boolean }) {
   if (!isCurrent) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#000' }}>
-        <VideoIcon size={48} color="rgba(255,255,255,0.6)" />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: ON_DARK.canvas }}>
+        <VideoIcon size={48} color={ON_DARK.inkDim} />
       </View>
     );
   }
@@ -124,6 +125,7 @@ function VideoStream({ host, entry }: { host: Host; entry: Entry }) {
     <VideoSurface
       uri={src.uri}
       startAt={startAt}
+      computer={host.label}
       quality={quality}
       choices={qualityChoices(health)}
       onPickQuality={pickQuality}
@@ -141,6 +143,7 @@ const seekTo = (p: VideoPlayer, seconds: number) => {
 function VideoSurface({
   uri,
   startAt,
+  computer,
   quality,
   choices,
   onPickQuality,
@@ -148,6 +151,7 @@ function VideoSurface({
 }: {
   uri: string;
   startAt: number;
+  computer: string;
   quality: VideoQualityChoice;
   choices: VideoQualityChoice[];
   onPickQuality: (choice: VideoQualityChoice, position: number) => void;
@@ -155,6 +159,7 @@ function VideoSurface({
 }) {
   const player = useVideoPlayer(uri, (p) => {
     p.loop = false;
+    useAudio.getState().pause();
     p.play();
   });
   // Continue from the position the previous source reached, once the new one can seek.
@@ -179,6 +184,8 @@ function VideoSurface({
     });
     return () => sub.remove();
   }, [player, quality, startAt, onStreamError]);
+  const [picking, setPicking] = useState(false);
+  const qualityName = (choice: VideoQualityChoice) => (choice === 'original' ? t('qualityOriginal') : choice);
   const [size, setSize] = useState<VideoSize | null>(player.videoTrack?.size ?? null);
   useEffect(() => {
     const sub = player.addListener('videoTrackChange', ({ videoTrack }) => setSize(videoTrack?.size ?? null));
@@ -186,85 +193,49 @@ function VideoSurface({
   }, [player]);
   return (
     <View style={{ flex: 1 }}>
-      <VideoView player={player} style={{ flex: 1, backgroundColor: '#000' }} nativeControls contentFit="contain" fullscreenOptions={{ enable: true, orientation: fullscreenOrientationFor(size) }} />
+      <VideoView player={player} style={{ flex: 1, backgroundColor: ON_DARK.canvas }} nativeControls contentFit="contain" fullscreenOptions={{ enable: true, orientation: fullscreenOrientationFor(size) }} />
       {choices.length > 1 && (
-        <View style={{ position: 'absolute', top: Spacing.sm, right: Spacing.sm, borderRadius: Radii.lg, backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <Menu
-            accessibilityLabel={t('videoQuality')}
-            trigger={<Settings size={22} color="#fff" />}
-            items={choices.map((choice) => ({
-              label: choice === 'original' ? t('qualityOriginal') : choice,
-              icon: choice === quality ? <Check size={18} color="#888" /> : <View style={{ width: 18 }} />,
-              onPress: () => onPickQuality(choice, player.currentTime),
+        <Pressable onPress={() => setPicking(true)} accessibilityLabel={t('videoQuality')} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.xs }}>
+          <Text color={ON_DARK.inkSoft} style={LumenType.note}>
+            {t('videoQualityChip', { quality: qualityName(quality) })}
+          </Text>
+          <ChevronDown size={18} color={ON_DARK.inkSoft} />
+        </Pressable>
+      )}
+      <BottomSheet visible={picking} onClose={() => setPicking(false)}>
+        <SheetHead title={t('videoQuality')} />
+        <View style={{ paddingHorizontal: Spacing.md, paddingBottom: Spacing.md }}>
+          <RadioCard
+            options={choices.map((choice) => ({
+              label: qualityName(choice),
+              note: choice === 'original' ? t('qualityOriginalNote', { computer }) : choice === '480p' ? t('qualityLowNote') : t('qualityMediumNote'),
             }))}
+            selectedIndex={choices.indexOf(quality)}
+            onChange={(i) => {
+              setPicking(false);
+              onPickQuality(choices[i], player.currentTime);
+            }}
           />
         </View>
-      )}
+      </BottomSheet>
     </View>
   );
 }
 
-const clock = (s: number) => {
-  if (!Number.isFinite(s) || s < 0) s = 0;
-  const m = Math.floor(s / 60);
-  const sec = Math.floor(s % 60);
-  return `${m}:${sec.toString().padStart(2, '0')}`;
-};
-
-/** Port of AudioPreviewScreen: downloads (≤100 MB) to the preview cache, then plays locally. */
+/** An audio page met while swiping: its name and one button that hands it to the app-wide player. */
 export function AudioViewer({ host, entry, isCurrent }: { host: Host; entry: Entry; isCurrent: boolean }) {
-  const { state, retry } = usePreviewFile(host, entry, MAX_AUDIO_PREVIEW_BYTES);
-  if (state.status === 'loading') return <PreviewLoading message={t('loadingAudio')} />;
-  if (state.status === 'tooLarge') return <PreviewTooLarge size={state.size} />;
-  if (state.status === 'error') return <PreviewError message={t('couldNotLoadAudio', { error: humanizeError(state.error) })} onRetry={retry} />;
-  return <AudioPlayerView uri={state.uri} name={entry.name} isCurrent={isCurrent} />;
-}
-
-function AudioPlayerView({ uri, name, isCurrent }: { uri: string; name: string; isCurrent: boolean }) {
-  const c = useScheme();
-  const player = useAudioPlayer({ uri });
-  const status = useAudioPlayerStatus(player);
-  const [trackWidth, setTrackWidth] = useState(1);
-  useEffect(() => {
-    if (!isCurrent) player.pause();
-  }, [isCurrent, player]);
-  const duration = status.duration || 0;
-  const progress = duration > 0 ? Math.min(status.currentTime / duration, 1) : 0;
-  const toggle = () => {
-    if (status.playing) return player.pause();
-    if (status.didJustFinish || (duration > 0 && status.currentTime >= duration - 0.25)) void player.seekTo(0);
-    player.play();
+  const mine = useAudio((s) => s.host?.id === host.id && s.queue[s.index]?.path === entry.path && s.mode !== 'closed');
+  const playing = useAudio((s) => s.playing) && mine;
+  const cover = useAudio((s) => s.cover);
+  const press = () => {
+    if (mine) useAudio.getState().toggle();
+    else useAudio.getState().play(host, [entry], 0);
   };
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.lg }}>
-      <View style={{ width: 160, height: 160, borderRadius: Radii.lg, backgroundColor: `${c.primary}24`, alignItems: 'center', justifyContent: 'center' }}>
-        <Music size={64} color={c.primary} />
-      </View>
-      <Text numberOfLines={2} style={{ fontSize: 17, fontFamily: FontFamily.semibold, textAlign: 'center' }}>{name}</Text>
-      <View style={{ alignSelf: 'stretch', gap: 6 }}>
-        <Pressable
-          accessibilityLabel={t('seekLabel')}
-          accessibilityRole="adjustable"
-          onLayout={(e) => setTrackWidth(Math.max(e.nativeEvent.layout.width, 1))}
-          onPress={(e) => duration > 0 && void player.seekTo((e.nativeEvent.locationX / trackWidth) * duration)}
-          pressedScale={1}
-        >
-          <View style={{ height: 24, justifyContent: 'center' }}>
-            <View style={{ height: 4, borderRadius: 2, backgroundColor: c.surfaceContainerHighest }}>
-              <View style={{ width: `${progress * 100}%`, height: 4, borderRadius: 2, backgroundColor: c.primary }} />
-            </View>
-          </View>
-        </Pressable>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text variant="bodySmall" muted>{clock(status.currentTime)}</Text>
-          <Text variant="bodySmall" muted>{clock(duration)}</Text>
-        </View>
-      </View>
-      <Pressable onPress={toggle} accessibilityLabel={status.playing ? t('trPause') : t('playLabel')} pressedScale={0.92}>
-        <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' }}>
-          {status.playing ? <Pause size={28} color={c.onPrimary} /> : <Play size={28} color={c.onPrimary} />}
-        </View>
-      </Pressable>
+      <CoverArt uri={mine ? cover : null} size={168} radius={Radii.card} />
+      <Text numberOfLines={2} style={[LumenType.title, { textAlign: 'center' }]}>{entry.name}</Text>
+      <Button label={playing ? t('trPause') : t('playLabel')} onPress={press} disabled={!isCurrent} />
     </View>
   );
 }

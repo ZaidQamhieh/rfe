@@ -1,9 +1,9 @@
-import { ChevronRight, type LucideIcon } from 'lucide-react-native';
+import { ChevronRight } from 'lucide-react-native';
 import { Children, isValidElement, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DuoIcon, MockupSwitch, Pressable, Text } from '../../design/components';
+import { Emoji, MockupSwitch, Pressable, Text, type EmojiName } from '../../design/components';
 import { LumenSize, LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { Spacing } from '../../design/tokens';
@@ -28,7 +28,7 @@ export function SectionHeading({ text }: { text: string }) {
   return <Text accessibilityRole="header" style={[LumenType.sectionLabel, { paddingHorizontal: Spacing.md, paddingTop: Spacing.md3, paddingBottom: 6 }]} muted>{text}</Text>;
 }
 
-type RowBase = { icon: LucideIcon; title: string; subtitle?: string };
+type RowBase = { thing: EmojiName; title: string; subtitle?: string };
 
 const DISABLED_OPACITY = 0.5;
 
@@ -36,15 +36,14 @@ const DISABLED_OPACITY = 0.5;
 type RowDisable = { disabledReason?: string | null };
 
 /**
- * `.row` of the mockup: at least 64 high, 16 side padding, 16 gap, a 40x40 lead holding a quiet line icon, then the
+ * `.row` of the mockup: at least 64 high, 16 side padding, 16 gap, a 40x40 lead holding a coloured thing, then the
  * 16/22 title with a 14/20 quiet subtitle (wrapping, since these hints are sentences) and the trailing part.
  */
-function RowBody({ icon, title, subtitle, trailing }: RowBase & { trailing?: ReactNode }) {
-  const c = useScheme();
+function RowBody({ thing, title, subtitle, trailing }: RowBase & { trailing?: ReactNode }) {
   return (
     <View style={{ minHeight: LumenSize.rowMinHeight, flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.md }}>
       <View style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
-        <DuoIcon icon={icon} size={24} color={c.onSurfaceVariant} />
+        <Emoji name={thing} size={28} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={LumenType.name}>{title}</Text>

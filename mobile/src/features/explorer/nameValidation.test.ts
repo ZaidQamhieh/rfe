@@ -23,9 +23,9 @@ describe('invalidNameReason', () => {
 
   it('keeps the English wording of each reason', () => {
     expect(invalidNameReason('')).toBe('A name cannot be empty');
-    expect(invalidNameReason('..')).toBe('".." is not a usable name');
-    expect(invalidNameReason('a/b')).toBe("A name can't contain / or \\ (that would move the item)");
-    expect(invalidNameReason('a\u0000b')).toBe("A name can't contain control characters");
+    expect(invalidNameReason('..')).toBe('“..” is not a usable name');
+    expect(invalidNameReason('a/b')).toBe("A name can’t contain / or \\");
+    expect(invalidNameReason('a\u0000b')).toBe("A name can’t contain control characters");
   });
 });
 
@@ -38,7 +38,7 @@ describe('rename never turns a name into a path', () => {
   it('single rename refuses "a/b" without calling the host', async () => {
     const client = { rename: jest.fn(), list: jest.fn().mockResolvedValue({ path: '/r', entries: [] }) };
     const ex = setup(client);
-    await expect(ex.rename('/r/x', 'a/b')).rejects.toThrow(/separator|can't contain/i);
+    await expect(ex.rename('/r/x', 'a/b')).rejects.toThrow(/separator|can’t contain/i);
     expect(client.rename).not.toHaveBeenCalled();
   });
 

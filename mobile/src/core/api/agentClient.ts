@@ -61,7 +61,7 @@ const DEFAULT_LIST_LIMIT = 200;
 
 /** An error named AbortError, what a cancelled request rejects with (the browser's own class is not in React Native). */
 export function abortError(): Error {
-  return Object.assign(new Error('The request was cancelled.'), { name: 'AbortError' });
+  return Object.assign(new Error(t('requestCancelled')), { name: 'AbortError' });
 }
 
 /** True for the error a cancelled request rejects with. */

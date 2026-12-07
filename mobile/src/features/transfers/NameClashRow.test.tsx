@@ -13,6 +13,7 @@ jest.mock('lucide-react-native', () => ({}));
 jest.mock('expo-file-system', () => ({ File: class { exists = false; } }));
 jest.mock('../../services', () => ({ clientForHost: jest.fn(async () => ({ meta: async () => ({ size: 1 }) })) }));
 jest.mock('./resolveClash', () => ({ resolveClash: jest.fn(), fileUriOf: (p: string) => `file://${p}` }));
+jest.mock('../../design/components/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('../../design/theme', () => ({ useScheme: () => ({ rule2: '#000', wait: '#000' }) }));
 jest.mock('../../design/components', () => ({
   Text: ({ children }: { children?: ReactNode }) => children ?? null,

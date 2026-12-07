@@ -11,7 +11,6 @@ import { pairingDeps } from '../../services';
 import { AddressField, CodeBoxRow, LumenField } from './fields';
 import { humanizeError } from '../../core/humanizeError';
 import { AccountsOffError, checkKnownPin, loginWithAccount, probeTarget, registerAccount, type PairingTarget } from './pairingService';
-import { groupFingerprint } from './identity';
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -25,7 +24,7 @@ export function AccountForm({ mode, prefillAddress, prefillCode, onPaired, onAcc
     dialogs.confirm({
       title: t('confirmFingerprintTitle'),
       description: t('confirmTrustBody'),
-      details: t('confirmTrustDetails', { address: target.address, fingerprint: groupFingerprint(target.fingerprint) }),
+      details: t('confirmTrustDetails', { address: target.address }),
       detailsLabel: t('metaTechnicalDetails'),
       confirmLabel: t('confirmTrustButton'),
       cancelLabel: t('cancelButton'),

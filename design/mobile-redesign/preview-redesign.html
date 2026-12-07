@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Preview redesign</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>
+.pv{background:#161614;color:#f2f2f0;--ink:#f2f2f0;--ink-2:#c9c9c4;--ink-3:#8f8f8a}
+.pv .top{position:absolute;left:0;right:0;top:0;z-index:3;display:flex;align-items:center;gap:4px;height:56px;padding:0 4px;background:rgba(22,22,20,.86)}
+.pv .top h3{flex:1;margin:0;font:500 16px/22px var(--sans);min-width:0}.pv .top h3 small{display:block;font:400 12px/16px var(--sans);color:var(--ink-3)}
+.pv .stage{flex:1;min-height:0;position:relative;overflow:hidden}.pv .stage .img{position:absolute;inset:0}
+.pv .acts{display:flex;justify-content:space-around;padding:8px 8px 16px;flex:none;background:#161614}
+.pv .acts button{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:72px;height:56px;justify-content:center;border-radius:12px;font:500 12px/16px var(--sans);color:var(--ink-2)}
+.pv .acts.hide{max-height:0;padding:0;overflow:hidden}
+/* 1 immersive */
+.pv1 .top,.pv1 .acts{transition:opacity calc(300ms*var(--k)) var(--ease),transform calc(600ms*var(--k)) var(--ease),max-height calc(600ms*var(--k)) var(--ease)}
+.rk[data-s=clean] .pv1 .top{opacity:0;transform:translateY(-24px);pointer-events:none}.rk[data-s=clean] .pv1 .acts{opacity:0;transform:translateY(24px);pointer-events:none}
+.pv1 .stage{cursor:pointer}
+/* 2 sheet */
+.pv2 .sheet{background:var(--sheet);color:var(--ink);border-radius:24px 24px 0 0;flex:none;height:132px;overflow:hidden;box-shadow:0 -8px 24px rgba(0,0,0,.35)}
+.pv2 .sheet{background:#232321}.rk[data-s=open] .pv2 .sheet{height:380px}.pv2 .grab{display:block;width:100%;height:40px;position:relative}.pv2 .grab:after{content:"";position:absolute;left:50%;top:16px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--ink-3)}
+.pv2 .sheet .nm{padding:0 20px 8px;font:500 17px/24px var(--sans)}.pv2 .sheet .nm small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2)}
+.pv2 .kv{padding:8px 20px;display:grid;grid-template-columns:96px 1fr;row-gap:8px;font:400 14px/20px var(--sans);color:var(--ink-2)}.pv2 .kv b{font-weight:400;color:var(--ink-3)}
+.pv2 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:12px 12px}
+.pv2 .grid button{display:flex;flex-direction:column;align-items:center;gap:4px;height:64px;justify-content:center;border-radius:12px;font:500 12px/16px var(--sans)}
+.rk[data-s=closed] .pv2 .kv{opacity:0}.pv2 .kv{transition:opacity calc(300ms*var(--k)) var(--ease)}
+/* 3 filmstrip */
+.pv3 .strip3{display:flex;gap:8px;padding:12px 16px;flex:none;align-items:center;justify-content:center;height:84px}
+.pv3 .strip3 button{width:48px;height:48px;border-radius:10px;overflow:hidden;opacity:.55}.pv3 .strip3 button.on{width:64px;height:64px;opacity:1;box-shadow:0 0 0 2px var(--ac)}
+.pv3 .cnt{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:0 12px;height:28px;border-radius:14px;background:rgba(22,22,20,.86);font:500 13px/28px var(--sans);z-index:2}
+.pv3 .stage .img{transition:transform calc(600ms*var(--k)) var(--ease),opacity calc(300ms*var(--k)) var(--ease)}
+.rk[data-s="1"] .pv3 .img.a{transform:none}.rk[data-s="1"] .pv3 .img.b{transform:translateX(100%)}.rk[data-s="2"] .pv3 .img.a{transform:translateX(-100%)}.rk[data-s="2"] .pv3 .img.b{transform:none}
+/* 4 dock */
+.pv4 .dock{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);height:56px;border-radius:28px;background:#2b2b28;display:flex;align-items:center;padding:0 4px;gap:0;z-index:3;width:264px;overflow:hidden}
+.pv4 .dock button{display:grid;place-items:center;width:56px;height:56px;border-radius:28px;color:var(--ink);flex:none}
+.pv4 .dock .lab{flex:1;font:500 14px/20px var(--sans);padding:0 12px;white-space:nowrap}
+.rk[data-s=saved] .pv4 .dock{width:176px;box-shadow:0 14px 30px rgba(0,0,0,.4)}.pv4 .dock{transition:width calc(600ms*var(--k)) var(--ease),box-shadow calc(300ms*var(--k)) var(--ease)}
+.pv4 .sv{transition:transform calc(600ms*var(--k)) var(--ease),color calc(300ms*var(--k)) var(--ease)}.rk[data-s=saved] .pv4 .sv{transform:rotate(360deg);color:var(--go)}
+.pv4 .toast{position:absolute;left:0;right:0;bottom:88px;text-align:center;font:500 13px/20px var(--sans);opacity:0;transform:translateY(8px);z-index:3}.rk[data-s=saved] .pv4 .toast{opacity:1;transform:none}
+.pv4 .toast span{display:inline-block;padding:6px 14px;border-radius:16px;background:#2b2b28}
+.pv4 .toast{transition:opacity calc(300ms*var(--k)) var(--ease) calc(300ms*var(--k)),transform calc(600ms*var(--k)) var(--ease)}
+/* 5 kinds */
+.pv5 .kind{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;opacity:0;transform:scale(.96);pointer-events:none;transition:opacity calc(300ms*var(--k)) var(--ease),transform calc(600ms*var(--k)) var(--ease)}
+.rk[data-s=image] .pv5 .k-image,.rk[data-s=video] .pv5 .k-video,.rk[data-s=pdf] .pv5 .k-pdf,.rk[data-s=text] .pv5 .k-text,.rk[data-s=zip] .pv5 .k-zip{opacity:1;transform:none;pointer-events:auto}
+.pv5 .page{width:220px;height:290px;background:#f2f2f0;border-radius:6px;padding:20px;color:#222;font:400 9px/13px var(--sans);overflow:hidden}.pv5 .page i{display:block;height:5px;border-radius:2px;background:#bdbdb8;margin-bottom:8px}
+.pv5 .code{width:100%;height:100%;padding:72px 20px 20px;font:400 12px/20px var(--mono);color:var(--ink-2);overflow:hidden;white-space:pre}
+.pv5 .scrub{width:100%;display:flex;align-items:center;gap:12px;font:500 12px/16px var(--mono);color:var(--ink-2)}.pv5 .scrub .bar{flex:1}
+.pv5 .playb{display:grid;place-items:center;width:72px;height:72px;border-radius:36px;background:#f2f2f0;color:#161614}
+.pv5 .chips5{display:flex;gap:4px;padding:8px 12px 12px;flex:none;justify-content:center}.pv5 .chips5 button{height:40px;padding:0 12px;border-radius:20px;font:500 13px/16px var(--sans);color:var(--ink-2)}.pv5 .chips5 button.on{background:#2b2b28;color:var(--ink)}
+.pv .scrim{position:absolute;inset:0}
+</style></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>
+try{(function(){
+const B=RK.B;
+const SC='<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;display:block"><rect width="400" height="300" fill="#c9d6dc"/><circle cx="300" cy="80" r="34" fill="#efe3c2"/><path d="M0 210 L90 130 L170 200 L250 120 L400 230 V300 H0Z" fill="#7d8f8a"/><path d="M0 250 L120 190 L240 245 L400 190 V300 H0Z" fill="#4e625d"/></svg>';
+const top=(t,s)=>'<div class="top">'+B('ibt',ic('back',24),'aria-label="Back"')+'<h3>'+t+'<small>'+s+'</small></h3>'+B('ibt',ic('more',24),'aria-label="More"')+'</div>';
+const A=(l,i,x)=>B('',ic(i,24)+l,x||'');
+const shell=(c,i)=>'<div class="pv pv'+i+'" style="display:flex;flex-direction:column;flex:1;min-height:0;position:relative">'+c+'</div>';
+const V=[];
+V.push({t:'Immersive',d:'The photo owns the screen. Tap once and the bars slide away, tap again and they return. Nothing sits on top of the picture while you look.',time:'600 ms ease-in-out · bars slide, then fade',
+ states:[['bars','Bars shown'],['clean','Bars hidden']],
+ html:()=>shell(top('IMG_4021.jpg','402 KB · 3 of 12')+'<div class="stage" role="button" tabindex="0" aria-label="Show or hide controls" data-go="clean"><div class="img">'+SC+'</div></div><div class="acts">'+A('Save','save')+A('Share','link')+A('Open with','open')+A('Delete','trash')+'</div>',1),
+ on:(r,s)=>{r.querySelector('.stage').dataset.go=s==='clean'?'bars':'clean'}});
+V.push({t:'Info sheet',d:'A low sheet holds the name and the four actions. Pull it up for size, date and folder; the photo stays visible above it and never sits under it.',time:'sheet height 600 ms · details fade in',
+ states:[['closed','Collapsed'],['open','Expanded']],
+ html:()=>shell(top('IMG_4021.jpg','3 of 12')+'<div class="stage" style="margin-top:56px"><div class="img">'+SC+'</div></div><div class="sheet mo"><button class="grab" data-go="open" aria-label="Show details"></button><div class="nm">IMG_4021.jpg<small>402 KB · Studio PC</small></div><div class="kv"><b>Modified</b><span>4 Dec 2026, 09:12</span><b>Size</b><span>402 KB</span><b>Folder</b><span>Pictures / Trip</span><b>Type</b><span>JPEG image</span></div><div class="grid">'+A('Save','save')+A('Share','link')+A('Open with','open')+A('Delete','trash')+'</div></div>',2),
+ on:(r,s)=>{r.querySelector('.grab').dataset.go=s==='open'?'closed':'open'}});
+V.push({t:'Filmstrip',d:'Swipe through the folder with a strip of thumbnails below. The current one grows and the counter reads 3 of 12. The page slides, it does not cut.',time:'page slides 600 ms · active thumb grows',
+ states:[['1','Photo 3'],['2','Photo 4']],
+ html:()=>shell(top('IMG_4021.jpg','402 KB')+'<div class="stage" style="margin-top:56px"><div class="img a">'+SC+'</div><div class="img b">'+SC.replace('#c9d6dc','#d8cdbf').replace('#4e625d','#6b5a4e')+'</div><div class="cnt">3 of 12</div></div><div class="strip3"><button>'+SC+'</button><button class="mo" data-go="1">'+SC+'</button><button class="mo on" data-go="2">'+SC.replace('#c9d6dc','#d8cdbf')+'</button><button>'+SC+'</button><button>'+SC+'</button></div><div class="acts">'+A('Save','save')+A('Share','link')+A('Open with','open')+'</div>',3),
+ on:(r,s)=>{const b=r.querySelectorAll('.strip3 button');b.forEach((x,i)=>x.classList.toggle('on',i===(s==='1'?1:2)));r.querySelector('.cnt').textContent=(s==='1'?3:4)+' of 12'}});
+V.push({t:'Save dock',d:'Actions live in a floating pill that clears the gesture strip by 16 px. Save turns once and goes green, the pill closes up and a short line says where it went.',time:'pill width 600 ms · one turn on Save',
+ states:[['ready','Ready'],['saved','Saved']],
+ html:()=>shell(top('IMG_4021.jpg','402 KB · 3 of 12')+'<div class="stage" style="margin-top:56px"><div class="img">'+SC+'</div></div><div class="toast"><span>Saved to Downloads</span></div><div class="dock mo">'+B('sv',ic('save',24),'data-go="saved" aria-label="Save"')+B('',ic('link',24),'aria-label="Share link"')+B('',ic('open',24),'aria-label="Open with"')+B('',ic('more',24),'aria-label="More"')+'</div>',4)});
+const kindv={image:'Image',video:'Video',pdf:'PDF',text:'Text',zip:'Archive'};
+V.push({t:'One viewer, five kinds',d:'Image, video, PDF, text and archive share one frame: same top bar, same actions, content cross-fades in its own shape. Switching kind never moves the controls.',time:'kinds cross-fade 300 ms · frame stays',
+ states:Object.entries(kindv),
+ html:()=>shell(top('Preview','Studio PC')+'<div class="stage"><div class="kind k-image" style="padding:56px 0 0"><div class="img" style="inset:56px 0 0">'+SC+'</div></div><div class="kind k-video"><div class="img" style="inset:56px 0 140px">'+SC+'</div><div class="scrub" style="position:absolute;left:20px;right:20px;bottom:56px"><span>0:42</span><div class="bar"><i style="width:30%"></i></div><span>2:18</span></div><button class="playb" style="position:absolute;bottom:80px;left:50%;margin-left:-36px;display:none"></button></div><div class="kind k-pdf"><div class="page"><i style="width:60%;height:9px"></i><i></i><i></i><i style="width:80%"></i><i></i><i style="width:70%"></i><i></i><i style="width:90%"></i></div><span class="pill" style="color:var(--ink-2)">Page 1 of 8</span></div><div class="kind k-text"><div class="code">const port = 8765;\nserve({ port, tls: true });\n// pinned fingerprint\nlog(fp);</div></div><div class="kind k-zip">'+em('package',64)+'<b style="font:500 16px/22px var(--sans)">Project backup.zip</b><span style="color:var(--ink-2);font:400 14px/20px var(--sans)">38 files · 1.2 GB</span>'+btn('Download','pri')+'</div></div><div class="acts">'+A('Save','save')+A('Share','link')+A('Open with','open')+A('Delete','trash')+'</div>',5)});
+RK.page({title:'Preview redesign: five ways',intro:'Same actions as today (save, share link, open with, delete) and the same viewers, drawn five ways on a dark stage so the file is the brightest thing. Controls are 48 px or more and never cover the picture. Motion follows the player: one 600 ms morph and a single turn.',variants:V});
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script></body></html>

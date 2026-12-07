@@ -32,6 +32,7 @@ jest.mock('../../design/components', () => {
     Loading: () => null,
     Pressable: () => null,
     SectionLabel: () => null,
+    Group: (p: { children: unknown }) => p.children,
     Text: () => null,
     useToast: () => ({}),
   };
@@ -41,7 +42,6 @@ jest.mock('../explorer/EntryIcon', () => ({ EntryLeading: () => null, isImageEnt
 jest.mock('../explorer/Thumbnail', () => ({ Thumbnail: () => null }));
 jest.mock('../preview/session', () => ({ usePreviewSession: { getState: () => ({ open: jest.fn() }) } }));
 jest.mock('../update/UpdateBanner', () => ({ UpdateBanner: () => null }));
-jest.mock('./ComputerMenu', () => ({ ComputerMenu: () => null }));
 jest.mock('./ComputerStateView', () => ({ ComputerStateView: () => null }));
 jest.mock('./EmptyPairPrompt', () => ({ EmptyPairPrompt: () => null, PAIR_ROUTE: '/pair' }));
 jest.mock('./ComputerSwitcherSheet', () => ({ ComputerSwitcherSheet: () => null }));

@@ -5,8 +5,8 @@ import Trash from '../../app/trash';
 import TrustRoute from '../../app/host/[id]/trust';
 import type { Host } from '../../core/models/host';
 import { AboutComputerScreen } from './AboutComputerScreen';
-import { ComputerMenu } from './ComputerMenu';
-import { computerMenuEntries } from './computerMenuLogic';
+import { computerActions } from './computerMenuLogic';
+import { Nameplate } from './Nameplate';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -65,8 +65,14 @@ jest.mock('../../design/components', () => {
     Loading: () => el('Text', null, 'loading'),
     OfflineBanner: ({ text }: { text: string }) => el('Text', null, text),
     PageHead: () => null,
-    Row: () => null,
+    Row: ({ title }: { title: string }) => el('Text', null, title),
+    CardRow: box('View'),
+    Group: box('View'),
+    Pressable: box('View'),
+    StatePage: ({ title, line, children }: { title: string; line?: string; children?: unknown }) => el('View', null, el('Text', null, title, line), children),
     SectionLabel: () => null,
+    AppBarIconButton: () => null,
+    RingHero: ({ title, line }: { title: string; line?: string }) => el('Text', null, title, line),
     StatePill: () => null,
     Text: box('Text'),
     useDialogs: () => ({ confirm: mockConfirm, choose: async () => null }),
@@ -145,18 +151,18 @@ afterEach(async () => {
 });
 
 describe('computer screens while the computer is offline', () => {
-  it('Identity and trust shows the fingerprint this phone already holds', async () => {
+  it('Identity and trust says the identity is pinned and shows no fingerprint', async () => {
     await open(createElement(TrustRoute));
     expect(shown()).toContain('Offline');
-    expect(shown()).toContain('Fingerprint');
-    expect(shown()).toContain(PIN);
+    expect(shown()).toContain('Identity pinned at pairing');
+    expect(shown()).not.toContain(PIN);
   });
 
   it('About labels the rows that need the computer, only while it is offline', async () => {
     await open(createElement(AboutComputerScreen, { host: mockHost.current }));
     expect(shown()).toContain('Computer settings: Computer offline · shows last known values');
-    expect(shown()).toContain('Identity and trust: Computer offline · shows the saved fingerprint');
-    expect(shown()).toContain('Connection: How this phone reaches the computer');
+    expect(shown()).toContain('Identity and trust: Computer offline · shows what was saved');
+    expect(shown()).toContain('Connection: How this phone reaches it');
     mockPc.state = 'up';
     await advance(SETTLE_MS);
     expect(shown()).not.toContain('Computer offline');
@@ -183,18 +189,16 @@ describe('computer screens while the computer is offline', () => {
     mockPc.state = 'mismatch';
     await open(createElement(TrustRoute));
     await act(async () => mounted!.root.findByProps({ accessibilityLabel: 'forget' }).props.onPress());
-    expect(mockConfirm.mock.calls[0]![0].description).toBe('Remove "Studio PC"? To add it again, the computer must be on.');
+    expect(mockConfirm.mock.calls[0]![0].description).toBe('Remove “Studio PC”? Re-adding needs it on');
   });
 
-  it('the greyed-out computer menu entry says why', async () => {
-    const entries = computerMenuEntries('Studio PC', false, true, true);
-    await open(createElement(ComputerMenu, { visible: true, entries, onClose: () => {}, onPick: () => {} }));
-    expect(shown()).toContain('Computer offline');
+  it('the greyed-out computer action says why', async () => {
+    await open(createElement(Nameplate, { name: 'Studio PC', picture: 'desktop_computer', off: true, lamp: 'off', phrase: '', onMore: () => {}, actions: computerActions(false, true) }));
     const apps = mounted!.root.findAll((n) => n.props.accessibilityState?.disabled === true)[0]!;
-    expect(apps.props.accessibilityLabel).toBe('Apps on Studio PC, Computer offline');
+    expect(apps.props.accessibilityLabel).toBe('Apps, Computer offline');
   });
 
   it('gives no offline reason for an entry greyed out while the computer is still being checked', () => {
-    expect(computerMenuEntries('Studio PC', false, true, false).find((e) => e.key === 'apps')).not.toHaveProperty('reason', expect.any(String));
+    expect(computerActions(false, false).find((e) => e.key === 'apps')).not.toHaveProperty('reason', expect.any(String));
   });
 });

@@ -1,7 +1,5 @@
-import type { Device, PairRequest } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
-import { computerMenuEntries, computerMenuTarget } from './computerMenuLogic';
-import { canBlockPhone, canEditPhone, folderProblem, onlyInsideLabel, pendingPhoneSubtitle, phoneSubtitle, phoneToggles, withoutRequest } from './phonesLogic';
+import { computerActions, computerActionTarget } from './computerMenuLogic';
 import { homeStateView, switcherRowState } from './switcherLogic';
 
 const host = (over: Partial<Host> = {}): Host => ({ id: 'h1', label: 'Studio PC', address: '192.168.1.20:8765', ...over });
@@ -32,81 +30,18 @@ describe('switcherRowState', () => {
   });
 });
 
-describe('computer menu', () => {
-  it('lists the five entries and one rule in the mockup order', () => {
-    const e = computerMenuEntries('Studio PC', true);
-    expect(e.map((x) => x.key)).toEqual(['trash', 'apps', 'phones', 'about', 'rule', 'settings']);
-    expect(e.find((x) => x.key === 'apps')).toMatchObject({ label: 'Apps on Studio PC', disabled: false });
+describe('computer actions', () => {
+  it('lists Apps, Trash, About and Settings', () => {
+    expect(computerActions(true).map((x) => x.key)).toEqual(['apps', 'trash', 'about', 'settings']);
   });
   it('greys Apps out when the computer has no apps to show', () => {
-    expect(computerMenuEntries('Studio PC', false).find((x) => x.key === 'apps')).toMatchObject({ disabled: true });
+    expect(computerActions(false).find((x) => x.key === 'apps')).toMatchObject({ disabled: true });
   });
-  it('routes per-computer entries with the computer id and the rest without', () => {
-    expect(computerMenuTarget('phones', 'h1')).toEqual({ method: 'push', pathname: '/host/[id]/phones', params: { id: 'h1' } });
-    expect(computerMenuTarget('about', 'h1')).toEqual({ method: 'push', pathname: '/host/[id]/about', params: { id: 'h1' } });
-    expect(computerMenuTarget('trash', 'h1')).toEqual({ method: 'push', pathname: '/trash' });
-    expect(computerMenuTarget('apps', 'h1')).toEqual({ method: 'push', pathname: '/host/[id]/apps', params: { id: 'h1' } });
-    expect(computerMenuTarget('settings', 'h1')).toEqual({ method: 'push', pathname: '/host/[id]/settings', params: { id: 'h1' } });
-  });
-});
-
-const device = (over: Partial<Device> = {}): Device => ({ id: 'd1', label: 'Leila’s phone', created: 0, lastSeen: NOW.getTime() - 2 * 3600_000, revoked: false, current: false, viaLogin: false, lastAddress: '', lastVersion: '', jailRoot: '', browse: true, download: true, upload: false, modify: false, delete: false, share: false, ...over });
-
-describe('phones with access', () => {
-  it('shows the six toggles in order with their values', () => {
-    expect(phoneToggles(device()).map((x) => [x.label, x.on])).toEqual([
-      ['See files', true],
-      ['Save to phone', true],
-      ['Send files', false],
-      ['Rename and move', false],
-      ['Delete', false],
-      ['Share links', false],
-    ]);
-  });
-  it('adds the Wake computer toggle only when the computer reports that grant', () => {
-    expect(phoneToggles(device()).map((x) => x.cap)).not.toContain('wake');
-    expect(phoneToggles(device({ wake: false })).at(-1)).toEqual({ cap: 'wake', label: 'Wake computer', on: false });
-    expect(phoneToggles(device({ wake: true })).at(-1)).toMatchObject({ cap: 'wake', on: true });
-    expect(canEditPhone(device(), true)).toBe(true);
-  });
-  it('describes a phone by role, block state or last use', () => {
-    expect(phoneSubtitle(device({ viaLogin: true, current: true }), NOW)).toBe('Owner · everything');
-    expect(phoneSubtitle(device({ revoked: true }), NOW)).toBe('Blocked · cannot get in');
-    expect(phoneSubtitle(device({ lastSeen: 0 }), NOW)).toBe('Not used yet');
-    expect(phoneSubtitle(device(), NOW)).toMatch(/^Last used /);
-  });
-  it('only an owner edits a phone that has grants of its own and is not blocked', () => {
-    expect(canEditPhone(device(), true)).toBe(true);
-    expect(canEditPhone(device(), false)).toBe(false);
-    expect(canEditPhone(device({ viaLogin: true }), true)).toBe(false);
-    expect(canEditPhone(device({ revoked: true }), true)).toBe(false);
-  });
-  it('Block applies to another phone that is not blocked yet', () => {
-    expect(canBlockPhone(device())).toBe(true);
-    expect(canBlockPhone(device({ current: true }))).toBe(false);
-    expect(canBlockPhone(device({ revoked: true }))).toBe(false);
-  });
-});
-
-describe('waiting phones and the folder a phone is kept inside', () => {
-  const req = (over: Partial<PairRequest> = {}): PairRequest => ({ id: 'r1', label: 'Mum’s Galaxy', matchCode: '6150 2283', remoteIp: '10.0.0.5', replaces: '', expiresAt: 0, ...over });
-
-  it('a waiting phone shows the number to compare, and whom it would take over', () => {
-    expect(pendingPhoneSubtitle(req())).toBe('Asking to come in · number 6150 2283');
-    expect(pendingPhoneSubtitle(req({ replaces: 'Old phone' }))).toBe('Asking to take over Old phone · number 6150 2283');
-    expect(pendingPhoneSubtitle(req({ matchCode: '' }))).toBe('Asking to come in');
-  });
-  it('answering removes only that request', () => {
-    expect(withoutRequest([req({ id: 'a' }), req({ id: 'b' })], 'a').map((r) => r.id)).toEqual(['b']);
-    expect(withoutRequest([req({ id: 'a' })], 'zzz')).toHaveLength(1);
-  });
-  it('Only inside names the folder, or says anywhere when there is none', () => {
-    expect(onlyInsideLabel(device({ jailRoot: '/srv/leila' }))).toBe('/srv/leila');
-    expect(onlyInsideLabel(device({ jailRoot: '' }))).toBe('Anywhere on this computer');
-  });
-  it('the folder prompt accepts full paths and blank, and rejects anything else', () => {
-    for (const ok of ['', '   ', '/srv/leila', 'C:\\Users\\Leila', 'c:/data', '\\\\nas\\share']) expect(folderProblem(ok)).toBeNull();
-    for (const bad of ['leila', '../x', 'Documents/Leila', 'C:']) expect(folderProblem(bad)).toMatch(/full path/);
+  it('routes per-computer actions with the computer id and Trash without', () => {
+    expect(computerActionTarget('about', 'h1')).toEqual({ pathname: '/host/[id]/about', params: { id: 'h1' } });
+    expect(computerActionTarget('trash', 'h1')).toEqual({ pathname: '/trash' });
+    expect(computerActionTarget('apps', 'h1')).toEqual({ pathname: '/host/[id]/apps', params: { id: 'h1' } });
+    expect(computerActionTarget('settings', 'h1')).toEqual({ pathname: '/host/[id]/settings', params: { id: 'h1' } });
   });
 });
 

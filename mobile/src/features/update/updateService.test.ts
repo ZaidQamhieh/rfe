@@ -36,7 +36,7 @@ describe('checkForUpdate', () => {
 
   it('still fails when the signature is wrong on the second try too', async () => {
     jest.mocked(manifestSignatureOk).mockReturnValue(false);
-    await expect(checkForUpdate()).rejects.toThrow('not signed by the project');
+    await expect(checkForUpdate()).rejects.toThrow('signed by RFE');
     expect(global.fetch).toHaveBeenCalledTimes(4);
   });
 });

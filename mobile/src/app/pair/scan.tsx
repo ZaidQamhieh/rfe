@@ -1,16 +1,20 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Stack, useRouter } from 'expo-router';
-import { Flashlight } from 'lucide-react-native';
-import { useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { Flashlight, QrCode } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Linking, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AgentApiError } from '../../core/api/agentClient';
 import { CertPinMismatch } from '../../core/api/pin';
 import { humanizeError } from '../../core/humanizeError';
-import { Button, Disclosure, DuoIcon, Pressable, Text, useDialogs, useToast } from '../../design/components';
+import { ignoreError } from '../../core/log';
+import { Button, Disclosure, DuoIcon, Pressable, Text, useDialogs } from '../../design/components';
 import { LumenType } from '../../design/lumen';
+import { ON_DARK } from '../../design/overlayPalette';
 import { useScheme } from '../../design/theme';
+import { showAdded } from '../../features/pairing/added';
+import { ArtCaption, ComputerArt } from '../../features/pairing/art';
 import { GettingInBar } from '../../features/pairing/GettingInViews';
 import { pairWithCode, parsePairingQr, registerAccount } from '../../features/pairing/pairingService';
 import { Brackets } from '../../features/pairing/QrPanel';
@@ -30,12 +34,6 @@ function generatePassword(): string {
 /** A scan error: a plain message and its technical detail. */
 type ScanError = { message: string; detail: string };
 
-/** Dark panel colour of the viewfinder. */
-const VIEWFINDER = '#2a2c28';
-const VIEWFINDER_INK = '#f3f2ee';
-/** Veil over the viewfinder while a scanned code is checked. */
-const VIEWFINDER_BUSY_VEIL = 'rgba(42,44,40,0.7)';
-
 /**
  * Scans a pairing QR code with the camera and pairs with the computer it names.
  * A failed scan shows a plain message and its technical detail.
@@ -43,11 +41,17 @@ const VIEWFINDER_BUSY_VEIL = 'rgba(42,44,40,0.7)';
  */
 export default function Scan() {
   const router = useRouter();
-  const toast = useToast();
   const dialogs = useDialogs();
   const insets = useSafeAreaInsets();
   const c = useScheme();
-  const [perm, requestPerm] = useCameraPermissions();
+  const [perm, requestPerm, readPerm] = useCameraPermissions();
+  // The camera may be allowed in system Settings while this screen stays open.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void readPerm().catch(ignoreError('camera permission'));
+    });
+    return () => sub.remove();
+  }, [readPerm]);
   const [torch, setTorch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ScanError | null>(null);
@@ -68,8 +72,7 @@ export default function Scan() {
     setError(null);
     try {
       const host = await pairWithCode(pairingDeps, { address: parsed.qr.address, fingerprint: parsed.qr.certFingerprint }, parsed.qr.pairingCode);
-      toast.success(t('pairedWith', { name: host.label }));
-      router.dismissTo('/');
+      showAdded(router, host.label, true);
     } catch (e) {
       // An owner code needs an account, so the account is created next.
       if (e instanceof AgentApiError && e.code === 'OWNER_CODE_NEEDS_ACCOUNT') {
@@ -96,8 +99,7 @@ export default function Scan() {
             return;
           }
           const host = await registerAccount(pairingDeps, target, { pairingCode: parsed.qr.pairingCode, username, password });
-          toast.success(t('pairedWith', { name: host.label }));
-          router.dismissTo('/');
+          showAdded(router, host.label);
           return;
         } catch (e2) {
           setError({ message: t('giScanFailed'), detail: humanizeError(e2) });
@@ -118,19 +120,22 @@ export default function Scan() {
   return (
     <View style={{ flex: 1, backgroundColor: c.surface }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ flex: 1 }}>
-          <GettingInBar onClose={() => router.back()} back title={t('giAddComputer')} />
-        </View>
-        <View style={{ paddingTop: insets.top, paddingRight: Spacing.xs }}>
+      <GettingInBar
+        onClose={() => router.back()}
+        back
+        title={t('giAddComputer')}
+        trailing={!perm?.granted ? undefined : (
           <Pressable onPress={() => setTorch((v) => !v)} accessibilityLabel={t('torchLabel')} accessibilityState={{ selected: torch }} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
             <DuoIcon icon={Flashlight} size={24} color={torch ? c.primary : c.onSurface} />
           </Pressable>
-        </View>
-      </View>
+        )}
+      />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}>
-        <Text style={{ paddingHorizontal: Spacing.md, fontSize: 15, lineHeight: 22 }}>{t('giAddIntro')}</Text>
-        <View style={{ marginHorizontal: Spacing.md, marginTop: Spacing.md2, height: 300, borderRadius: Radii.card, backgroundColor: VIEWFINDER, overflow: 'hidden' }}>
+        <ComputerArt label={t('giAddIntro')}>
+          <ArtCaption>{t('giPairAPhone')}</ArtCaption>
+          <QrCode size={64} color={c.onSurface} />
+        </ComputerArt>
+        <View style={{ marginHorizontal: Spacing.md, marginTop: Spacing.md2, height: 300, borderRadius: Radii.card, backgroundColor: ON_DARK.canvas, overflow: 'hidden' }}>
           {perm?.granted ? (
             <CameraView
               style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
@@ -141,21 +146,29 @@ export default function Scan() {
             />
           ) : (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md }}>
-              <Text style={[LumenType.meta, { textAlign: 'center' }]} color={VIEWFINDER_INK}>
+              <Text style={[LumenType.meta, { textAlign: 'center' }]} color={ON_DARK.ink}>
                 {blocked ? t('giCameraBlocked') : t('giCameraNeeded')}
               </Text>
-              {!blocked ? <Button label={t('giAllowCamera')} kind="neutral" onPress={requestPerm} /> : null}
+              {perm ? (
+                <Pressable onPress={blocked ? () => void Linking.openSettings() : requestPerm} accessibilityRole="button" style={{ minHeight: 48, borderRadius: Radii.card, paddingHorizontal: Spacing.lg, backgroundColor: ON_DARK.ink, justifyContent: 'center' }}>
+                  <Text style={LumenType.action} color={ON_DARK.canvas}>
+                    {blocked ? t('openSettingsButton') : t('giAllowCamera')}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           )}
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} pointerEvents="none">
-            <Brackets size={28} width={3} inset={24} color={VIEWFINDER_INK} />
-            <Text style={{ position: 'absolute', left: 0, right: 0, bottom: 12, textAlign: 'center', fontSize: 14 }} color={VIEWFINDER_INK}>
-              {t('giHoldStill')}
-            </Text>
+            <Brackets size={28} width={3} inset={24} color={ON_DARK.ink} />
+            {perm?.granted ? (
+              <Text style={{ position: 'absolute', left: 0, right: 0, bottom: 12, textAlign: 'center', fontSize: 14 }} color={ON_DARK.ink}>
+                {t('giHoldStill')}
+              </Text>
+            ) : null}
           </View>
           {busy ? (
-            <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: VIEWFINDER_BUSY_VEIL, alignItems: 'center', justifyContent: 'center' }}>
-              <ActivityIndicator size="large" color={VIEWFINDER_INK} />
+            <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ON_DARK.bar, alignItems: 'center', justifyContent: 'center' }}>
+              <ActivityIndicator size="large" color={ON_DARK.ink} />
             </View>
           ) : null}
         </View>

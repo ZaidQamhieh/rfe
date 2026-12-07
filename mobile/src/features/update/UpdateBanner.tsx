@@ -1,42 +1,24 @@
-import { Download, X } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { ChevronRight, Download, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { humanizeError } from '../../core/humanizeError';
-import { isUserCancel } from '../../core/userCancel';
-import { Pressable, Text, useToast } from '../../design/components';
+import { Pressable, Text } from '../../design/components';
+import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
-import { FontFamily, Radii, Spacing } from '../../design/tokens';
+import { Radii, Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
-import { isUpdateAvailable, type AppRelease } from './updateLogic';
-import { dismissedCode, dismissUpdate, downloadUpdate, installUpdate } from './updateService';
+import { isUpdateAvailable } from './updateLogic';
+import { dismissedCode, dismissUpdate } from './updateService';
 import { useSessionUpdate } from './useUpdate';
 
-/** A dismissible strip on the Devices screen when a newer build exists; a dismissal holds until an even newer build. */
+/** A dismissible card on Home when a newer build exists; it opens the release page. A dismissal holds until an even newer build. */
 export function UpdateBanner() {
   const c = useScheme();
-  const toast = useToast();
+  const router = useRouter();
   const release = useSessionUpdate();
   const [dismissed, setDismissed] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
 
-  /** Downloads the build (checked against its hash) and hands it to the system installer; a cancelled download is not an error. */
-  async function update(r: AppRelease) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      toast.info(t('downloadingUpdate', { percent: 0 }));
-      await downloadUpdate(r, (percent) => toast.info(t('downloadingUpdate', { percent })));
-      toast.info(t('openingInstallerConfirm'));
-      const outcome = await installUpdate(r);
-      if (outcome === 'needsPermission') toast.info(t('installPermissionNeeded'));
-      else if (outcome === 'failed') toast.error(t('couldNotOpenInstaller'));
-    } catch (e) {
-      if (!isUserCancel(e)) toast.error(t('updateFailed', { error: humanizeError(e) }));
-    } finally {
-      setBusy(false);
-    }
-  }
   useEffect(() => {
     let live = true;
     void dismissedCode().then((n) => live && setDismissed(n));
@@ -45,21 +27,24 @@ export function UpdateBanner() {
     };
   }, []);
   if (!release || dismissed === null || !isUpdateAvailable(dismissed, release)) return null;
+  const title = t('updateAvailable', { version: release.versionName });
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: Spacing.md, marginBottom: Spacing.sm, backgroundColor: c.primaryContainer, borderRadius: Radii.sm, paddingLeft: 14 }}>
-      <Pressable onPress={() => void update(release)} accessibilityLabel={t('updateAvailable', { version: release.versionName })} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: Spacing.md2 }}>
-        <Download size={18} color={c.onPrimaryContainer} />
-        <Text style={{ flex: 1, fontSize: 13.5, fontFamily: FontFamily.medium, color: c.onPrimaryContainer }}>{t('updateAvailable', { version: release.versionName })}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: Spacing.md, marginBottom: Spacing.sm, backgroundColor: c.surfaceContainerLowest, borderRadius: Radii.card, paddingLeft: Spacing.md3 }}>
+      <Pressable onPress={() => router.push('/update')} accessibilityRole="button" accessibilityLabel={title} style={{ flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
+        <Download size={24} color={c.onSurface} />
+        <Text style={[LumenType.rowTitle, { flex: 1 }]}>{title}</Text>
+        <ChevronRight size={20} color={c.onSurfaceVariant} />
       </Pressable>
       <Pressable
         onPress={() => {
           setDismissed(release.versionCode);
           void dismissUpdate(release.versionCode);
         }}
+        accessibilityRole="button"
         accessibilityLabel={t('dismissButton')}
-        style={{ padding: Spacing.md2 }}
+        style={{ width: 48, height: 48, marginRight: Spacing.sm, alignItems: 'center', justifyContent: 'center' }}
       >
-        <X size={16} color={c.onPrimaryContainer} />
+        <X size={20} color={c.onSurfaceVariant} />
       </Pressable>
     </View>
   );

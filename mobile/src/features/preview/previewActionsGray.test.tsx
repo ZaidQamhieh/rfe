@@ -6,6 +6,7 @@ import { PreviewActions } from './PreviewInfo';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock('../../services', () => ({}));
+jest.mock('../../design/components/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('lucide-react-native', () => new Proxy({}, { get: () => () => null }));
 jest.mock('../../design/theme', () => ({ useScheme: () => ({}), useRoles: () => ({}) }));
 jest.mock('../../design/components', () => ({ DuoIcon: () => null, Text: () => null, Pressable: 'Pressable' }));
@@ -13,7 +14,7 @@ jest.mock('../../design/components', () => ({ DuoIcon: () => null, Text: () => n
 const render = (bytesBlocked: boolean) => {
   let r!: ReturnType<typeof create>;
   act(() => {
-    r = create(createElement(PreviewActions, { onShare: () => {}, onSave: () => {}, onOpen: () => {}, onDelete: () => {}, onDark: false, bottomInset: 0, bytesBlocked }));
+    r = create(createElement(PreviewActions, { onShare: () => {}, onSave: () => {}, onOpen: () => {}, onDelete: () => {}, bytesBlocked }));
   });
   return r;
 };

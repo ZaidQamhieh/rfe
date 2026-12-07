@@ -1,9 +1,9 @@
 import { View } from 'react-native';
 
-import { Button, Emoji, Text, type EmojiName } from '../../design/components';
+import { Button, Emoji, StatePage, Text, type EmojiName } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
-import { ExplainerText, Spacing, TypeScale } from '../../design/tokens';
+import { Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 
 /** Widths (percent) of the name bars in the loading skeleton, varied so the rows do not look stamped. */
@@ -46,41 +46,28 @@ export function PreviewsOffNote() {
   );
 }
 
-/** A button under a status block: the first is the raised primary, the rest are outlined. */
+/** A button under a status block. */
 export type StatusAction = { label: string; onPress: () => void; icon?: (color: string) => React.ReactNode; busy?: boolean };
 
-const STATUS_BLOCK_TOP = 40;
-const STATUS_EMOJI_SIZE = 48;
-
 /**
- * Mockup `.empty`: left-aligned block with 40/24 padding, an optional 48 dp Fluent emoji, a 20/28 title, a 16/24 ink-2
- * sentence and a row of buttons. One pattern for an empty folder, no filter matches, and a folder that failed to open.
+ * A ring state page (empty folder, no filter matches, a folder that failed to open): the emoji in the ring, a title,
+ * one line, then the pills.
  */
-export function StatusBlock({ emoji, off = false, title, hint, actions = [], top = STATUS_BLOCK_TOP }: { emoji?: EmojiName; off?: boolean; title: string; hint?: string; actions?: StatusAction[]; top?: number }) {
+export function StatusBlock({ emoji, off = false, title, hint, actions = [] }: { emoji?: EmojiName; off?: boolean; title: string; hint?: string; actions?: StatusAction[] }) {
   return (
-    <View style={{ paddingTop: top, paddingHorizontal: Spacing.lg }} accessibilityRole="summary">
-      {emoji ? (
-        <View style={{ marginBottom: Spacing.md, alignSelf: 'flex-start' }}>
-          <Emoji name={emoji} size={STATUS_EMOJI_SIZE} off={off} />
-        </View>
-      ) : null}
-      <Text accessibilityRole="header" style={{ ...TypeScale.screenTitle, marginBottom: Spacing.sm }}>
-        {title}
-      </Text>
-      {hint ? (
-        <Text muted style={{ ...ExplainerText, marginBottom: Spacing.md3 }}>
-          {hint}
-        </Text>
-      ) : (
-        <View style={{ height: Spacing.md2 }} />
-      )}
-      {actions.length > 0 ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm }}>
-          {actions.map((a, i) => (
-            <Button key={a.label} kind={i === 0 ? 'filled' : 'outlined'} label={a.label} onPress={a.onPress} renderIcon={a.icon} busy={a.busy} />
-          ))}
-        </View>
-      ) : null}
-    </View>
+    <StatePage icon={emoji ? <Emoji name={emoji} size={40} off={off} /> : undefined} title={title} line={hint}>
+      {actions.length > 0 ? <StatusButtons actions={actions} /> : null}
+    </StatePage>
+  );
+}
+
+/** The buttons under a state: the first is the primary pill, the rest are quiet. */
+export function StatusButtons({ actions }: { actions: StatusAction[] }) {
+  return (
+    <>
+      {actions.map((a, i) => (
+        <Button key={a.label} size="lg" kind={i === 0 ? 'filled' : 'text'} label={a.label} onPress={a.onPress} renderIcon={a.icon} busy={a.busy} />
+      ))}
+    </>
   );
 }

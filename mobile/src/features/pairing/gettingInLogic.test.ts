@@ -1,8 +1,7 @@
 import { AgentApiError } from '../../core/api/agentClient';
-import { codeProblem, hasAddress, pairProblem, spokenCode, waitMinutes } from './gettingInLogic';
+import { codeProblem, pairProblem, spokenCode, validAddress, waitMinutes } from './gettingInLogic';
 import { CertPinMismatch } from '../../core/api/pin';
 import { PairExpired, PairRejected } from './pairingService';
-
 describe('pairProblem', () => {
   test('a refusal and a timeout are told apart', () => {
     expect(pairProblem(new PairRejected())).toBe('declined');
@@ -40,10 +39,24 @@ describe('spokenCode', () => {
   });
 });
 
-describe('hasAddress and codeProblem', () => {
-  test('blank addresses do not count', () => {
-    expect(hasAddress('  ')).toBe(false);
-    expect(hasAddress(' 192.168.1.4 ')).toBe(true);
+describe('validAddress and codeProblem', () => {
+  test('only a host or IP, with an optional port, is asked', () => {
+    expect(validAddress('  ')).toBe(false);
+    expect(validAddress('not a host!!')).toBe(false);
+    expect(validAddress(' 192.168.1.4 ')).toBe(true);
+    expect(validAddress('https://studio.local:8765/')).toBe(true);
+    expect(validAddress('HTTPS://studio.local')).toBe(true);
+    expect(validAddress('http://192.168.1.4:8765')).toBe(true);
+    expect(validAddress('my_pc.local')).toBe(true);
+    expect(validAddress('studio.tail1234.ts.net.')).toBe(true);
+    expect(validAddress('[fe80::1%wlan0]:8765')).toBe(true);
+    expect(validAddress('999.1.1.1')).toBe(false);
+    expect(validAddress('pc.local:99999')).toBe(false);
+    expect(validAddress('pc.local/path')).toBe(false);
+  });
+  test('a computer that asks to wait is not called unreachable', () => {
+    expect(pairProblem(new AgentApiError(429, 'PAIR_BUSY', 'x'))).toBe('busy');
+    expect(pairProblem(new AgentApiError(429, 'RATE_LIMITED', 'x'))).toBe('limited');
   });
   test('a code is empty, short or fine', () => {
     expect(codeProblem('', 8)).toBe('empty');

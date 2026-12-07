@@ -64,6 +64,7 @@ jest.mock('../offline/offlineBodies', () => ({}));
 jest.mock('../offline/pinSync', () => ({ pinSyncPending: () => false }));
 jest.mock('../preview/previewFile', () => ({}));
 jest.mock('../preview/previewKind', () => ({ isPreviewable: () => false }));
+jest.mock('../preview/useExternalActions', () => ({ useExternalActions: () => ({}) }));
 jest.mock('../preview/session', () => ({ usePreviewSession: () => () => {} }));
 jest.mock('../transfers/enqueueDownloads', () => ({}));
 const mockBarProps: Record<string, Record<string, unknown>> = {};
@@ -76,11 +77,11 @@ jest.mock('./DestinationPicker', () => ({ DestinationPicker: () => null }));
 jest.mock('./RelayCopySheet', () => ({ RelayCopySheet: () => null }));
 jest.mock('./EntryGridCell', () => new Proxy({}, { get: () => () => null }));
 jest.mock('./EntryTile', () => ({ EntryTile: () => null }));
-jest.mock('./FolderStates', () => new Proxy({}, { get: () => () => null }));
+const mockStatus: { current?: { actions: { label: string; onPress: () => void; busy?: boolean }[] } } = {};
+jest.mock('./FolderStates', () => new Proxy({}, { get: (_t, name: string) => (props: never) => { if (name === 'StatusBlock') mockStatus.current = props; return null; } }));
 jest.mock('./Thumbnail', () => ({ useThumbsDenied: () => false }));
 jest.mock('./thumbnails', () => ({ thumbnails: {} }));
 jest.mock('./MetaSheet', () => ({ MetaSheet: () => null }));
-jest.mock('./PeekSheet', () => ({ PeekSheet: () => null }));
 jest.mock('./Sheets', () => new Proxy({}, { get: () => () => null }));
 jest.mock('./ToolsRow', () => ({ ToolsRow: () => null }));
 jest.mock('./useFileActions', () => ({ useFileActions: () => new Proxy({}, { get: () => () => {} }) }));
@@ -131,7 +132,7 @@ describe('the open folder says when the computer goes offline', () => {
     expect(mockBarProps.SelectionBar.offline).toBe(false);
     await computerStops(new Date(Date.now() - MINUTE_MS));
     expect(mockBarProps.SelectionBar.offline).toBe(true);
-    const off = (mockBarProps.SelectionTools.extras as { key: string; disabled?: boolean }[]).filter((c) => c.disabled).map((c) => c.key);
+    const off = (mockBarProps.SelectionBar.tools as { key: string; disabled?: boolean }[]).filter((c) => c.disabled).map((c) => c.key);
     expect(off).toEqual(['dup', 'moveTo', 'copyTo', 'relay']);
   });
 
@@ -147,7 +148,7 @@ describe('the open folder says when the computer goes offline', () => {
     await listingBackend.put(host.id, ROOT, JSON.stringify(entries), Date.now() - 9 * DAY_MS);
     mockPc.down = true;
     await openFolder();
-    expect(banners()).toEqual(['Offline · Cached, as of 2026-11-22']);
+    expect(banners()).toEqual(['Offline · Cached, as of 22 Nov 2026']);
   });
 
   it('counts the age from the latest quiet refresh', async () => {
@@ -157,6 +158,17 @@ describe('the open folder says when the computer goes offline', () => {
     await act(() => jest.advanceTimersByTimeAsync(2 * MINUTE_MS));
     await computerStops(new Date(Date.now() - MINUTE_MS));
     expect(banners()).toEqual(['Offline · last seen 1m ago · Cached, as of 2m ago']);
+  });
+
+  it('shows a spinner on the folder error Retry for at least 700 ms', async () => {
+    mockPc.down = true;
+    await openFolder();
+    const retry = () => mockStatus.current!.actions[0];
+    expect(retry().busy).toBeFalsy();
+    await act(async () => retry().onPress());
+    expect(retry().busy).toBe(true);
+    await act(() => jest.advanceTimersByTimeAsync(800));
+    expect(retry().busy).toBe(false);
   });
 
   it('claims no cached files for a folder that could not be listed at all', async () => {

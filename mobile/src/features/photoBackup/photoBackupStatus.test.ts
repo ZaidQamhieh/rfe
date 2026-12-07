@@ -70,7 +70,7 @@ describe('backupStatus: one state per situation, each with its own text keys', (
     expect(s.state).toBe('running');
     expect(s.row).toEqual({ key: 'backingUpPhotos', params: { count: 4 } });
     expect(s.headline).toEqual({ key: 'backingUpPhotos', params: { count: 4 } });
-    expect(s.detail).toEqual({ key: 'backupStatusRunningDetail' });
+    expect(s.detail).toBeNull();
     expect(s.action).toBeNull();
   });
 

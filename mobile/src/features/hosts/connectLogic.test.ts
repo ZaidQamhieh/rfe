@@ -69,7 +69,7 @@ describe('connectHeadline', () => {
   it('says the computer is ready when a route works', () => {
     const h = connectHeadline('online', 'PC', null, now);
     expect(h).toMatchObject({ lamp: 'go', lost: false, body: null, retryLabel: 'Check again', detailsLabel: 'Details' });
-    expect(h.title).toBe('PC is ready to connect.');
+    expect(h.title).toBe('PC is ready');
   });
 
   it('shows the lost block with the last time it answered', () => {

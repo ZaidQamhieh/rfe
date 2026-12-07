@@ -56,3 +56,8 @@ export function hashMatches(pasted: string, actual: string): boolean {
   const want = actual.trim().toLowerCase();
   return want !== '' && candidates.some((c) => c.toLowerCase() === want);
 }
+
+/** Linux agents send the status-change time as `created`; only other systems report a real creation time. */
+export function createdIsReal(os: string | undefined): boolean {
+  return !!os && os.toLowerCase() !== 'linux';
+}

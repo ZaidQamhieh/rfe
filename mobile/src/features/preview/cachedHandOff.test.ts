@@ -23,7 +23,7 @@ jest.mock('expo-file-system', () => ({
   },
   Paths: { cache: 'file:///cache', document: 'file:///doc' },
 }));
-jest.mock('../../core/native', () => ({ fetchCancelNative: jest.fn(), fetchToFileNative: jest.fn(), shareFileExternal: jest.fn(async () => true), openFileExternal: jest.fn(async () => true), transfers: { enqueue: jest.fn() } }));
+jest.mock('../../core/native', () => ({ fetchCancelNative: jest.fn(), fetchToFileNative: jest.fn(), shareFileExternal: jest.fn(async () => true), openFileExternal: jest.fn(async () => true), transfers: { enqueue: jest.fn(), recordDone: jest.fn(async () => {}) } }));
 jest.mock('../offline/offlineDeps', () => ({ offlineDeps: {} }));
 jest.mock('../offline/offlineBodies', () => ({ keepOfflineCopy: jest.fn(), restoreOfflineCopy: jest.fn(async () => false) }));
 jest.mock('../../services', () => ({ clientForHost: async () => ({ downloadSpec: () => ({ url: 'https://pc/file', headers: {}, pin: 'p' }) }) }));

@@ -147,7 +147,7 @@ func (e *env) plant(token, path, owner string, ttl time.Duration) string {
 // fetch resolves token and, on success, returns the bytes and closes the download.
 func (e *env) fetch(token string) (string, error) {
 	e.t.Helper()
-	d, err := e.svc.Resolve(token, testIP)
+	d, err := e.svc.Resolve(token, testIP, false)
 	if err != nil {
 		return "", err
 	}
@@ -327,12 +327,110 @@ func TestMintReturnsAuditEventAsValue(t *testing.T) {
 	}
 }
 
+func TestRangedReadsSpendTheLinkOnlyOnceTheFileIsCovered(t *testing.T) {
+	d := device("d1")
+	e := newEnv(t, nil, d)
+	m := e.mint(d, e.file("r.txt", "0123456789"), 0)
+
+	for i, h := range []string{"bytes=0-0", "bytes=0-0", "bytes=2-5"} { // a probe, the same probe again, then a slice
+		dl, err := e.svc.Resolve(m.Token, testIP, true)
+		if err != nil {
+			t.Fatalf("ranged request %d: %v", i, err)
+		}
+		if err := dl.Claim(h); err != nil {
+			t.Fatalf("claim %d: %v", i, err)
+		}
+		dl.Close()
+		if e.consumed(m.TokenHash) {
+			t.Fatalf("link used up after %q in request %d", h, i)
+		}
+	}
+	dl, err := e.svc.Resolve(m.Token, testIP, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dl.Claim("bytes=6-"); err != nil { // 1+1+4+4 = 10 bytes reserved: the file is covered
+		t.Fatal(err)
+	}
+	dl.Close()
+	if !e.consumed(m.TokenHash) {
+		t.Fatal("link still live after ranged reads covered the file")
+	}
+	_, err = e.svc.Resolve(m.Token, testIP, true)
+	wantErr(t, err, api.ErrNotFound)
+}
+
+// Parallel requests that each ask for (nearly) the whole file must not each get it: the reservation is
+// taken before the body is sent, so only the first can be served in full.
+func TestParallelWholeFileRangesDeliverTheFileOnce(t *testing.T) {
+	d := device("d1")
+	e := newEnv(t, nil, d)
+	m := e.mint(d, e.file("p.txt", "0123456789"), 0)
+
+	served := 0
+	for i, h := range []string{"bytes=0-99999999999", "bytes=0-8", "bytes=1-", "bytes=0-9,0-9"} {
+		dl, err := e.svc.Resolve(m.Token, testIP, true) // all resolved before any is served, as parallel requests would be
+		if err != nil {
+			if i == 0 {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := dl.Claim(h); err == nil {
+			served++
+		}
+		dl.Close()
+	}
+	if served != 1 {
+		t.Fatalf("%d whole-file ranged requests were served from one single-use link, want 1", served)
+	}
+}
+
+func TestRangeBytes(t *testing.T) {
+	for _, c := range []struct {
+		h    string
+		size int64
+		want int64
+	}{
+		{"bytes=0-0", 10, 1}, {"bytes=2-5", 10, 4}, {"bytes=6-", 10, 4}, {"bytes=-3", 10, 3}, {"bytes=-99", 10, 10},
+		{"bytes=0-99999999999", 10, 10}, {"bytes=0-9,0-9", 10, 10}, {"bytes=0-1,4-5", 10, 4},
+		{"bytes=5-2", 10, 10}, {"junk", 10, 10}, {"bytes=a-b", 10, 10}, {"bytes=", 10, 10}, {"bytes=20-30", 10, 0},
+	} {
+		if got := rangeBytes(c.h, c.size); got != c.want {
+			t.Errorf("rangeBytes(%q, %d) = %d, want %d", c.h, c.size, got, c.want)
+		}
+	}
+}
+
+func TestRangedRequestsOnAGoodLinkAreNotRateLimited(t *testing.T) {
+	d := device("d1")
+	e := newEnv(t, nil, d)
+	m := e.mint(d, e.file("big.txt", strings.Repeat("x", 1000)), 0)
+	for i := 0; i < RateLimitAttempts*3; i++ {
+		dl, err := e.svc.Resolve(m.Token, testIP, true)
+		if err != nil {
+			t.Fatalf("ranged request %d: %v", i, err)
+		}
+		dl.Close() // nothing served, so the link stays live
+	}
+	// Failed ranged lookups still count as guesses.
+	var limited bool
+	for i := 0; i < RateLimitAttempts+2; i++ {
+		if _, err := e.svc.Resolve("guess", "203.0.113.9", true); errors.Is(err, api.ErrRateLimited) {
+			limited = true
+		}
+	}
+	if !limited {
+		t.Fatal("ranged guesses at unknown links were never rate limited")
+	}
+}
+
 func TestResolveServesOnceAndRecordsHistory(t *testing.T) {
 	d := device("d1")
 	e := newEnv(t, nil, d)
 	m := e.mint(d, e.file("report final.txt", "the bytes"), 0)
 
-	dl, err := e.svc.Resolve(m.Token, testIP)
+	dl, err := e.svc.Resolve(m.Token, testIP, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +456,7 @@ func TestResolveServesOnceAndRecordsHistory(t *testing.T) {
 	}
 	dl.Close()
 
-	_, err = e.svc.Resolve(m.Token, testIP)
+	_, err = e.svc.Resolve(m.Token, testIP, false)
 	wantErr(t, err, api.ErrNotFound)
 	if !e.consumed(m.TokenHash) {
 		t.Fatal("link not marked used after a fetch")
@@ -375,7 +473,7 @@ func TestResolveContentIsBoundToTheCheckedSize(t *testing.T) {
 	e := newEnv(t, nil, d)
 	p := e.file("grow.txt", "12345")
 	m := e.mint(d, p, 0)
-	dl, err := e.svc.Resolve(m.Token, testIP)
+	dl, err := e.svc.Resolve(m.Token, testIP, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +684,7 @@ func TestConcurrentFetchesOfOneLinkHaveOneWinner(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			dl, err := e.svc.Resolve(m.Token, fmt.Sprintf("198.51.100.%d", i))
+			dl, err := e.svc.Resolve(m.Token, fmt.Sprintf("198.51.100.%d", i), false)
 			switch {
 			case err == nil:
 				wins.Add(1)
@@ -605,16 +703,16 @@ func TestConcurrentFetchesOfOneLinkHaveOneWinner(t *testing.T) {
 func TestFetchRateLimitPerSourceAddress(t *testing.T) {
 	e := newEnv(t, nil, device("d1"))
 	for i := 0; i < RateLimitAttempts; i++ {
-		_, err := e.svc.Resolve("guess", "203.0.113.5")
+		_, err := e.svc.Resolve("guess", "203.0.113.5", false)
 		wantErr(t, err, api.ErrNotFound)
 	}
-	_, err := e.svc.Resolve("guess", "203.0.113.5")
+	_, err := e.svc.Resolve("guess", "203.0.113.5", false)
 	wantErr(t, err, api.ErrRateLimited)
-	if _, err := e.svc.Resolve("guess", "203.0.113.6"); !errors.Is(err, api.ErrNotFound) {
+	if _, err := e.svc.Resolve("guess", "203.0.113.6", false); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("a different address shares the budget: %v", err)
 	}
 	e.clock.advance(RateLimitWindow)
-	if _, err := e.svc.Resolve("guess", "203.0.113.5"); !errors.Is(err, api.ErrNotFound) {
+	if _, err := e.svc.Resolve("guess", "203.0.113.5", false); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("after the window the budget should reset: %v", err)
 	}
 }
@@ -743,5 +841,22 @@ func TestSameHashIsExactComparison(t *testing.T) {
 		if got := sameHash(c.a, c.b); got != c.want {
 			t.Errorf("sameHash(%q, %q) = %v; want %v", c.a, c.b, got, c.want)
 		}
+	}
+}
+
+func TestEmptyFileRangedRequestUsesTheLinkUp(t *testing.T) {
+	d := device("d1")
+	e := newEnv(t, nil, d)
+	m := e.mint(d, e.file("e.txt", ""), 0)
+	dl, err := e.svc.Resolve(m.Token, testIP, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dl.Claim("bytes=0-0"); err != nil {
+		t.Fatal(err)
+	}
+	dl.Close()
+	if !e.consumed(m.TokenHash) {
+		t.Fatal("empty file link still live after its one ranged request")
 	}
 }

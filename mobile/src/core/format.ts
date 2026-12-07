@@ -22,8 +22,9 @@ export function formatRate(bytesPerSec: number): string {
   return `${formatSize(bytesPerSec)}/s`;
 }
 
+/** A calendar day as "8 Nov 2026". */
 export function formatDate(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return `${d.getDate()} ${d.toLocaleDateString('en', { month: 'short' })} ${d.getFullYear()}`;
 }
 
 /** Whole calendar days from [from] to [to] on the phone's calendar, not in 24-hour steps. */

@@ -1,8 +1,8 @@
-import { Check, Gauge, RefreshCw, Route, Shield, X, type LucideIcon } from 'lucide-react-native';
+import { RefreshCw } from 'lucide-react-native';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 
 import type { Host } from '../../core/models/host';
-import { BottomSheet, Button, SheetHead, Text } from '../../design/components';
+import { BottomSheet, Button, Emoji, SheetHead, Text, type EmojiName } from '../../design/components';
 import { mix } from '../../design/color';
 import { LumenSize, LumenType } from '../../design/lumen';
 import { useRoles, useScheme } from '../../design/theme';
@@ -63,16 +63,16 @@ function Checks({ result: r }: { result: ProbeResult }) {
   const pathBadge = ROUTE_NAME[r.route]();
   return (
     <View style={{ backgroundColor: c.surfaceContainerHigh, borderRadius: LumenSize.cardRadius, paddingHorizontal: Spacing.md2, paddingVertical: Spacing.xs }}>
-      <Row icon={reachable ? Check : X} tint={reachable ? good : mismatch ? bad : grey} title={t('diagHostReachable')} subtitle={r.address} badge={failureBadge} />
+      <Row thing={reachable ? 'check_mark_button' : 'cross_mark'} tint={reachable ? good : mismatch ? bad : grey} title={t('diagHostReachable')} subtitle={r.address} badge={failureBadge} />
       <Row
-        icon={mismatch ? X : reachable ? Check : Shield}
+        thing={mismatch ? 'cross_mark' : 'key'}
         tint={mismatch ? bad : reachable ? good : grey}
         title={t('diagTlsPinned')}
         badge={mismatch ? t('diagMismatchBadge') : reachable ? t('diagPinnedBadge') : r.failure === 'missingPin' ? t('diagPinRequiredBadge') : t('diagUnknownBadge')}
       />
-      <Row icon={r.auth === 'accepted' ? Check : r.auth === 'denied' ? X : Shield} tint={authTint} title={t('diagAuthentication')} badge={authBadge} />
-      <Row icon={Gauge} tint={reachable ? good : grey} title={t('diagLatency')} badge={reachable ? t('probeLatencyMs', { ms: r.latencyMs ?? 0 }) : '-'} mono />
-      <Row icon={Route} tint={c.primary} title={t('diagPath')} badge={pathBadge} badgeTint={reachable ? c.primary : grey} />
+      <Row thing={r.auth === 'denied' ? 'cross_mark' : 'phone'} tint={authTint} title={t('diagAuthentication')} badge={authBadge} />
+      <Row thing="transfers_plain" tint={reachable ? good : grey} title={t('diagLatency')} badge={reachable ? t('probeLatencyMs', { ms: r.latencyMs ?? 0 }) : '-'} mono />
+      <Row thing="satellite_antenna" tint={c.primary} title={t('diagPath')} badge={pathBadge} badgeTint={reachable ? c.primary : grey} />
       {hint ? (
         <Text style={[LumenType.meta, { paddingHorizontal: Spacing.xs, paddingTop: Spacing.xs, paddingBottom: 10 }]} color={c.onSurfaceVariant}>
           {hint}
@@ -93,14 +93,12 @@ function probeHint(r: ProbeResult): string | null {
   return null;
 }
 
-function Row({ icon: Icon, tint, title, subtitle, badge, badgeTint, mono }: { icon: LucideIcon; tint: string; title: string; subtitle?: string; badge: string; badgeTint?: string; mono?: boolean }) {
+function Row({ thing, tint, title, subtitle, badge, badgeTint, mono }: { thing: EmojiName; tint: string; title: string; subtitle?: string; badge: string; badgeTint?: string; mono?: boolean }) {
   const c = useScheme();
   const bt = badgeTint ?? tint;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md2, minHeight: 56, paddingVertical: Spacing.sm }}>
-      <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: mix(tint, c.surfaceContainerHigh, 0.18), alignItems: 'center', justifyContent: 'center' }}>
-        <Icon size={20} color={tint} />
-      </View>
+      <Emoji name={thing} size={28} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={LumenType.rowTitle} numberOfLines={1}>
           {title}

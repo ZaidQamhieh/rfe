@@ -1,0 +1,343 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ring · getting in, 10 stories</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="ring-kit.css"><style>
+body.g main{max-width:none;padding:24px 24px 80px}
+h2{margin:40px 0 20px!important}
+.g-row{display:flex;flex-wrap:wrap;gap:40px 36px;align-items:flex-start}
+figure{margin:0;width:412px}figcaption{margin-top:20px}figcaption b{display:block}
+.scr.scr{--ez:cubic-bezier(.65,0,.35,1)}
+.g-pg{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:0 16px 12px;position:relative}
+.g-pg>*{flex:none}.g-pg>.g-grow{flex:1;margin:-6px 0}
+.g-top{height:56px;display:grid;grid-template-columns:48px 1fr 48px;align-items:center;margin:0 -8px}
+.g-top span{display:grid;place-items:center;height:48px}.g-top b{text-align:center;font:500 20px/28px var(--sans)}
+.g-say{text-align:center;padding:0 8px;display:flex;flex-direction:column;gap:4px}
+.g-say b{font:500 22px/28px var(--sans)}.g-say span{font:400 14px/20px var(--sans);color:var(--ink-2)}
+.g-pill{height:52px;border-radius:26px;display:flex;align-items:center;justify-content:center;gap:8px;font:500 16px/20px var(--sans);background:var(--ac);color:var(--on-ac)}
+.g-pill.g-dis{opacity:.4}
+.g-text{height:44px;display:flex;align-items:center;justify-content:center;gap:8px;font:500 16px/20px var(--sans)}
+.g-card{border-radius:28px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);overflow:hidden}
+.g-li{min-height:64px;display:flex;align-items:center;gap:14px;padding:8px 16px}.g-li+.g-li{border-top:1px solid var(--rule)}
+.g-li>div{flex:1;min-width:0}.g-li b{display:block;font:500 15px/20px var(--sans)}.g-li small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2)}
+.g-li>svg{color:var(--ink-2)}
+.g-lab{font:500 13px/16px var(--sans);color:var(--ink-3);padding:8px 4px 0;margin-bottom:-4px}
+.g-thumb{width:48px;height:48px;flex:none;border-radius:24px;background:var(--fill);display:grid;place-items:center}
+.g-n{width:24px;height:24px;flex:none;border-radius:12px;background:var(--fill);display:grid;place-items:center;font:500 12px/1 var(--mono)}
+.g-radio{width:24px;height:24px;flex:none;border-radius:12px;box-shadow:inset 0 0 0 2px var(--ink-3)}.g-radio.g-sel{box-shadow:inset 0 0 0 7px var(--ink)}
+.g-small{height:36px;padding:0 14px;border-radius:18px;box-shadow:inset 0 0 0 1px var(--rule-2);display:grid;place-items:center;font:500 14px/1 var(--sans);flex:none}
+.g-circle{width:168px;height:168px;border-radius:84px;box-shadow:inset 0 0 0 8px var(--fill);display:grid;place-items:center;align-self:center}
+.g-disc{width:88px;height:88px;border-radius:44px;background:var(--fill);display:grid;place-items:center;align-self:center}
+.g-ring{width:168px;height:168px;position:relative;align-self:center;display:grid;place-items:center;text-align:center}
+.g-ring>.g-arc{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);fill:none;stroke-width:10;stroke:var(--fill)}
+.g-ring .g-a{stroke:var(--ink);stroke-linecap:round;animation:g-draw 300ms var(--ez) both}
+@keyframes g-draw{from{stroke-dasharray:0 603}}
+.g-ring em{font:500 30px/40px var(--mono);font-style:normal;display:block}.g-ring small{font:400 13px/18px var(--sans);color:var(--ink-2)}
+.g-steps{display:flex;gap:6px;padding:0 4px}.g-steps i{flex:1;height:4px;border-radius:2px;background:var(--fill)}.g-steps i.g-sel{background:var(--ink)}
+.g-sheet{margin:0 -16px -12px;padding:12px 16px 12px;background:var(--paper);border-radius:32px 32px 0 0;display:flex;flex-direction:column;gap:12px;position:relative;z-index:1;animation:g-up 300ms var(--ez) both}
+.g-sheet>i{width:40px;height:4px;border-radius:2px;background:var(--rule-2);align-self:center}
+.g-sheet::after{content:'';position:absolute;left:0;right:0;top:100%;height:24px;background:var(--paper)}
+.g-over{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+.g-bottom{position:absolute;left:0;right:0;bottom:0;margin:0}
+.g-dialog{position:absolute;left:24px;right:24px;top:96px;z-index:1;background:var(--sheet);border-radius:32px;padding:24px;display:flex;flex-direction:column;gap:12px;animation:g-up 300ms var(--ez) both}
+.g-fan.g-x{}
+.g-rise>*{animation:g-up 300ms var(--ez) both}
+@keyframes g-up{from{transform:translateY(16px);opacity:0}}
+.g-cam{border-radius:28px;background:#2b2c29;position:relative;display:grid;place-items:center;overflow:hidden}
+.g-cam.g-round{width:300px;height:300px;border-radius:150px;align-self:center}
+.g-cam .win{width:420px;zoom:.5;transform:rotate(-1.5deg)}
+.g-frame{position:absolute;width:250px;height:180px;border-radius:28px;box-shadow:0 0 0 3px #f2f2ee}
+.g-line{position:absolute;width:230px;height:2px;background:#f2f2ee;animation:g-scan 1.8s ease-in-out infinite alternate}
+@keyframes g-scan{from{transform:translateY(-70px)}to{transform:translateY(70px)}}
+.g-pg>.win{width:100%;zoom:.86;align-self:center}
+.g-cells{display:grid;grid-template-columns:repeat(4,1fr) 8px repeat(4,1fr);gap:6px}
+.g-cells b{height:52px;border-radius:26px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);display:grid;place-items:center;font:500 20px/1 var(--mono)}.g-cells b.g-sel{box-shadow:0 0 0 2px var(--ink)}
+.g-num{font:500 48px/56px var(--mono);font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap}
+.g-num.g-xl{font-size:80px;line-height:92px}
+.g-dots{display:grid;grid-template-columns:repeat(4,72px);gap:12px;justify-content:center}
+.g-dots b{height:72px;border-radius:36px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);display:grid;place-items:center;font:500 34px/1 var(--mono)}
+.g-wait{display:flex;align-items:center;justify-content:center;gap:8px;font:500 13px/18px var(--sans);color:var(--wait,#9a5b0b)}
+.g-bar{height:8px;border-radius:4px;background:var(--fill);overflow:hidden}.g-bar i{display:block;height:100%;width:78%;background:var(--ink);border-radius:4px}
+.g-link{display:flex;align-items:center;gap:12px;padding:0 16px}
+.g-wire{flex:1;height:4px;border-radius:2px;background:var(--fill);position:relative}
+.g-wire i{position:absolute;top:-4px;left:0;width:12px;height:12px;border-radius:6px;background:var(--ink);animation:g-go 1.4s ease-in-out infinite alternate}
+@keyframes g-go{to{left:calc(100% - 12px)}}
+.g-pad{padding:16px;text-align:center}
+.scr.scr:has(.g-sheet) .gest{background:var(--paper)}
+.scr.scr:has(.g-over) .gest{box-shadow:inset 0 0 0 99px rgba(0,0,0,.45)}
+.scr.scr:has(.g-over):has(.g-sheet) .gest{box-shadow:none}
+
+.g-full{margin:0 -16px -12px}
+.g-center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
+.g-abs{position:absolute}
+.g-ib{width:48px;height:48px;flex:none;border-radius:24px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);display:grid;place-items:center}
+.g-peek{display:flex;gap:12px;margin:0 -16px;padding:2px 0 2px 48px;overflow:hidden}
+.g-peek>.g-card{flex:none;width:316px;height:468px;padding:24px 16px}
+.g-dots4{display:flex;gap:8px;justify-content:center}.g-dots4 i{width:8px;height:8px;border-radius:4px;background:var(--fill)}.g-dots4 i.g-sel{background:var(--ink)}
+.g-orbit{position:relative;width:380px;height:440px;align-self:center}
+.g-orbit>u{position:absolute;border-radius:50%;box-shadow:inset 0 0 0 1px var(--rule-2);text-decoration:none}
+.g-orbit>span{position:absolute;display:flex;flex-direction:column;align-items:center;gap:4px;transform:translate(-50%,-50%);font:400 13px/18px var(--sans);white-space:nowrap}
+.g-orbit>span>i{width:64px;height:64px;border-radius:32px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);display:grid;place-items:center}
+.g-orbit>span.g-me>i{width:88px;height:88px;border-radius:44px;background:var(--fill)}
+.g-pulse{position:absolute;left:190px;top:220px;width:360px;height:360px;margin:-180px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--rule-2);animation:g-pulse 2.4s linear infinite}
+@keyframes g-pulse{from{transform:scale(.2);opacity:1}to{transform:scale(1.05);opacity:0}}
+.g-tl{display:flex;flex-direction:column;padding:0 8px}
+.g-tl>div{display:flex;gap:16px;position:relative;padding-bottom:28px}
+.g-tl>div:not(:last-child)::before{content:'';position:absolute;left:23px;top:52px;bottom:4px;width:2px;background:var(--rule-2)}
+.g-tl b{display:block;font:500 15px/20px var(--sans)}.g-tl small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2)}
+.g-tl .g-small{display:inline-grid;margin-top:8px}
+.g-tl .g-thumb.g-on{background:var(--ac);color:var(--on-ac)}
+.g-ghost{opacity:.45;display:flex;flex-direction:column;gap:12px}
+.g-mon{border-radius:28px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);padding:16px}
+.g-stand{width:96px;height:28px;margin:0 auto;background:var(--fill);border-radius:0 0 28px 28px}
+.g-mon .win{width:100%;zoom:.9}
+.g-join{align-self:center;width:88px;height:88px;border-radius:44px;background:var(--ac);color:var(--on-ac);display:grid;place-items:center;margin:-32px 0;z-index:1;box-shadow:0 0 0 8px var(--paper)}
+.g-half{flex:1!important;min-height:0;border-radius:28px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule)}
+.g-half.g-sel{box-shadow:inset 0 0 0 2px var(--ink)}
+.g-bleed{flex:1!important;margin:0 -16px -12px;background:#2b2c29;position:relative;display:grid;place-items:center;overflow:hidden}
+.g-bleed .win{width:420px;zoom:.6;transform:rotate(-1.5deg)}
+.g-float{position:absolute;left:0;right:0;bottom:32px;display:flex;justify-content:center;gap:32px}
+.g-float span{display:flex;flex-direction:column;align-items:center;gap:8px;color:#f2f2ee;font:500 13px/18px var(--sans)}
+.g-float i{width:64px;height:64px;border-radius:32px;background:rgba(255,255,255,.16);display:grid;place-items:center}
+.g-hint{position:absolute;top:24px;left:24px;right:24px;text-align:center;color:#f2f2ee;font:500 15px/20px var(--sans)}
+.g-keys{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.g-keys b{height:48px;border-radius:24px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);display:grid;place-items:center;font:500 16px/1 var(--mono)}
+.g-car{display:flex;align-items:center;justify-content:center;gap:32px;margin:0 -16px}
+.g-car>.g-disc{opacity:.5;flex:none}.g-car>.g-circle{flex:none;background:var(--sheet)}
+.g-open{padding:12px;display:flex;flex-direction:column;gap:12px}
+.g-field{height:56px;border-radius:28px;box-shadow:inset 0 0 0 2px var(--ink);display:flex;align-items:center;gap:12px;padding:0 20px;font:400 15px/20px var(--sans);color:var(--ink-2)}
+.g-porthole{position:relative;width:360px;height:360px;align-self:center;display:grid;place-items:center}
+.g-porthole>.g-cam{position:absolute;inset:16px;border-radius:50%}
+.g-porthole>svg{position:absolute;inset:0;fill:none;stroke:var(--ink);stroke-width:6;stroke-linecap:round;animation:g-spin 2.4s linear infinite}
+@keyframes g-spin{to{transform:rotate(360deg)}}
+.g-eq{align-self:center;width:48px;height:48px;border-radius:24px;background:var(--paper);box-shadow:0 0 0 1px var(--rule-2);display:grid;place-items:center;font:500 22px/1 var(--mono);margin:-30px 0;z-index:1}
+.g-flap{display:grid;grid-template-columns:repeat(4,76px);gap:12px 8px;justify-content:center}
+.g-flap b{height:168px;border-radius:38px;background:var(--ac);color:var(--on-ac);display:grid;place-items:center;font:500 56px/1 var(--mono)}
+.g-water{position:absolute;left:0;right:0;bottom:-12px;height:62%;background:var(--fill);border-radius:32px 32px 0 0;animation:g-drain 94s linear forwards}
+@keyframes g-drain{to{height:0}}
+.g-lift{position:relative;z-index:1}
+.g-edge{position:absolute;left:8px;top:0;width:calc(100% - 16px);height:calc(100% - 8px);overflow:visible;fill:none;stroke-width:6;pointer-events:none}
+.g-pc{border-radius:28px;box-shadow:0 0 0 8px var(--ink);padding:20px;text-align:center;background:var(--sheet);margin:8px}
+.g-btns{display:flex;gap:8px;justify-content:center;margin-top:16px}
+.g-point{width:48px;height:48px;border-radius:24px;box-shadow:0 0 0 2px var(--wait,#9a5b0b);color:var(--wait,#9a5b0b);display:grid;place-items:center;align-self:center;margin-left:80px}
+.g-open>.g-num{padding:8px 0}
+.g-stack{display:flex;flex-direction:column;align-items:center}
+.g-stack b{font:500 104px/112px var(--mono);letter-spacing:.04em}.g-stack b:nth-child(even){color:var(--ink-2)}
+.g-half>.g-cells{align-self:stretch}.g-half.g-cam{background:#2b2c29}
+.g-fan{position:relative;height:368px}.g-fan>.g-card{position:absolute;height:280px;background:var(--sheet)}
+.g-fan>:nth-child(1){left:48px;right:48px;top:0;opacity:.5}.g-fan>:nth-child(2){left:24px;right:24px;top:32px;opacity:.75}.g-fan>:nth-child(3){left:0;right:0;top:64px;box-shadow:0 -1px 0 var(--rule-2),0 0 0 1px var(--rule)}
+.g-qr{width:128px;padding:12px;border-radius:16px;background:#fff;transform:rotate(-1.5deg)}.g-qr>*{display:block;width:100%;height:auto}
+
+body.g .g-row{flex-wrap:nowrap;overflow-x:auto;gap:24px;padding-bottom:12px;zoom:.54}
+body.g.g-big .g-row{flex-wrap:wrap;zoom:1}
+body.g .g-row figcaption b{font-size:24px}
+body.g .g-row figure.g-live{cursor:pointer;padding-right:24px;border-right:2px solid #0002;width:436px}
+.g-bad b,.g-bad.g-cells b{box-shadow:inset 0 0 0 2px var(--stop)!important}
+.g-err{display:flex;gap:8px;justify-content:center;align-items:center;text-align:center;font:500 13px/18px var(--sans);color:var(--stop)}
+.g-red{color:var(--stop)}
+.g-ring .g-a.g-fail{stroke:var(--stop)}
+.g-tl .g-thumb.g-no{background:var(--stop);color:var(--paper)}
+.g-circle.g-no{box-shadow:inset 0 0 0 8px var(--stop);color:var(--stop)}
+.g-step{animation:g-in 300ms var(--ez) both}
+@keyframes g-in{from{opacity:0;transform:translateX(16px)}}
+.g-ring svg.i{display:block;margin:0 auto}
+@media (prefers-reduced-motion:reduce){.scr *{animation:none!important}}
+.g-still *{animation:none!important}
+</style></head><body class="g"><main><h1>Getting in: ten complete stories, pick one</h1><label><input type="checkbox" id="dk"> Dark</label> <label><input type="checkbox" id="rm"> Reduced motion</label><label><input type="checkbox" id="big"> Full size</label><div id="all"></div></main>
+<script src="screens.js"></script><script>
+(()=>{
+
+const top=(t,i='back')=>'<div class="g-top"><span>'+ic(i)+'</span><b>'+t+'</b><span></span></div>';
+const say=(h,l)=>'<div class="g-say"><b>'+h+'</b>'+(l?'<span>'+l+'</span>':'')+'</div>';
+const pill=(t,i,c='')=>'<div class="g-pill '+c+'">'+(i==='right'?arrow:ic(i,18))+t+'</div>';
+const text=t=>'<div class="g-text">'+t+'</div>';
+const li=(l,t,s,e='chev')=>'<div class="g-li">'+l+'<div><b>'+t+'</b>'+(s?'<small>'+s+'</small>':'')+'</div>'+(e==='chev'?ic('right',20):e)+'</div>';
+const card=(...r)=>'<div class="g-card">'+r.join('')+'</div>';
+const lab=t=>'<div class="g-lab">'+t+'</div>';
+const I=n=>ic(n,22), th=n=>'<span class="g-thumb">'+em(n,28)+'</span>', num=n=>'<i class="g-n">'+n+'</i>';
+const radio=on=>'<i class="g-radio '+(on?'g-sel':'')+'"></i>';
+const G='<div class="g-grow"></div>';
+const gap=h=>'<div style="height:'+h+'px"></div>';
+const circle=x=>'<div class="g-circle">'+x+'</div>', disc=x=>'<div class="g-disc">'+x+'</div>';
+const ring=(pct,mid)=>'<div class="g-ring"><svg class="g-arc" viewBox="0 0 216 216"><circle cx="108" cy="108" r="96"/><circle class="g-a" cx="108" cy="108" r="96" stroke-dasharray="'+603*pct/100+' 603"/></svg><div>'+mid+'</div></div>';
+const steps=n=>'<div class="g-steps">'+[1,2,3].map(i=>'<i class="'+(i<=n?'g-sel':'')+'"></i>').join('')+'</div>';
+const cam=(h,round)=>'<div class="g-cam '+(round?'g-round':'')+'" style="'+(round?'':'height:'+h+'px')+'">'+code+'<span class="g-frame"></span><span class="g-line"></span></div>';
+const sheet=(x,c='')=>'<div class="g-sheet '+c+'"><i></i>'+x+'</div>';
+const pg=(x,c='')=>'<div class="g-pg '+c+'">'+x+'</div>';
+const link=(still)=>'<div class="g-link '+(still?'g-still':'')+'">'+disc(em('phone',40))+'<span class="g-wire"><i></i></span>'+disc(em('monitor',40))+'</div>';
+
+const arrow='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+const code='<div class="g-qr">'+qr()+'</div>';
+const getRow=li(I('open'),'Get RFE for a computer','For Windows and Linux');
+const near=[li(th('monitor'),'DESKTOP-7F3K2','On this Wi-Fi'),li(th('laptop'),'leila-thinkpad','On this Wi-Fi')];
+const typeRow=li(I('pencil'),'Type the code','8 characters from the computer');
+const addrRow=li(I('link'),'Use an address','When it is not on this Wi-Fi');
+const scanRow=li(I('qr'),'Scan the code','Point the camera at the computer');
+const direct='Files go straight between them. Nothing is stored anywhere else.';
+const where='On the computer, open RFE and choose Pair a phone.';
+const signin=li(I('key'),'Sign in instead','When you are not near the computer');
+const tech=li(I('info'),'Technical details','','<span style="color:var(--ink-2)">'+ic('down',20)+'</span>');
+const waitCard=card(signin,tech), cancel=text('Cancel');
+const waiting='<div class="g-wait">'+ic('pause',16)+'Waiting · 1:34 left</div>';
+const PC='DESKTOP-7F3K2';
+const digits='<div class="g-num">4829 1307</div>';
+
+const thc=(n,cls='')=>'<span class="g-thumb '+cls+'">'+n+'</span>';
+const ib=n=>'<span class="g-ib">'+ic(n,22)+'</span>';
+const orbit=(pulse)=>{const at=(x,y,e,t,me)=>'<span class="'+(me?'g-me':'')+'" style="left:'+x+'px;top:'+y+'px"><i>'+em(e,me?48:36)+'</i>'+t+'</span>';const u=d=>'<u style="width:'+d+'px;height:'+d+'px;left:'+(190-d/2)+'px;top:'+(220-d/2)+'px"></u>';return '<div class="g-orbit">'+u(180)+u(300)+u(376)+(pulse?'<i class="g-pulse"></i>':'')+at(190,220,'phone','This phone',true)+at(88,96,'monitor','DESKTOP-7F3K2')+at(300,334,'laptop','leila-thinkpad')+'</div>'};
+const tl=(...r)=>'<div class="g-tl">'+r.map(([l,t,sub,btn])=>'<div>'+l+'<div><b>'+t+'</b><small>'+sub+'</small>'+(btn?'<span class="g-small">'+btn+'</span>':'')+'</div></div>').join('')+'</div>';
+const cells=()=>'<div class="g-cells">'+['7','K','Q','2'].map(c=>'<b>'+c+'</b>').join('')+'<i></i><b class="g-sel"></b><b></b><b></b><b></b></div>';
+const fileGhost='<div class="g-ghost">'+card(li(th('folder'),'Documents','214 items'),li(th('folder'),'Pictures','1,284 items'),li(th('folder'),'Downloads','88 items'),li(th('folder'),'Music','602 items'),li(th('doc'),'Invoice 0412.pdf','96 KB'))+'</div>';
+const dg='48291307'.split('');
+const small=(t,fill)=>'<span class="g-small" '+(fill?'style="background:var(--ink);color:var(--paper)"':'')+'>'+t+'</span>';
+
+const SCREENS=['First run','Add','Type the code','Wrong code','Waiting for Allow','Connected','Not allowed'];
+const keys=()=>'<div class="g-keys">'+'23456789ABCDEFGHJKMNPQRSTVWX'.split('').map(k=>'<b>'+k+'</b>').join('')+'</div>';
+const full=v=>'<div class="g-cells '+(v?'g-bad':'')+'">'+(v?'7KQ29MXO':'7KQ2    ').split('').map((c,i)=>(i===4?'<i></i>':'')+'<b>'+c.trim()+'</b>').join('')+'</div>';
+const err=t=>'<div class="g-err">'+ic('info',16)+t+'</div>';
+const wrong="That code didn't work. Check the computer and type it again.";
+const no=PC+' did not allow this phone', noL='Try again, then press Allow there.';
+const ok=PC+' is connected', okL='Its files are ready on this phone.';
+const done=pill('Browse files','folder'), again=pill('Try again','retry');
+const match='Only if it shows this number.';
+const bleed=(hint,extra)=>'<div class="g-bleed">'+code+(extra?'':'<span class="g-frame"></span><span class="g-line"></span>')+'<div class="g-hint">'+hint+'</div>'+(extra||'<div class="g-float"><span><i>'+ic('pencil',24)+'</i>Type code</span><span><i>'+ic('wifi',24)+'</i>Wi-Fi</span><span><i>'+ic('link',24)+'</i>Address</span></div>')+'</div>';
+
+/* 1 ring */
+const rg=(n,mid,fail)=>ring(n,mid).replace('class="g-a"','class="g-a'+(fail?' g-fail':'')+'"');
+const R1=[
+pg(gap(24)+rg(0.5,'<em>0/3</em><small>set up</small>')+say('Set up your first computer','About two minutes.')+pill('Add a computer','plus')+card(li(radio(false),'Get RFE on the computer','Windows or Linux'),li(radio(false),'Add it to this phone','Scan or type its code',''),li(radio(false),'Allow this phone','Press Allow on the computer',''))),
+pg(top('Add a computer')+rg(33,'<em>1/3</em><small>searching</small>')+say('Pick your computer',where)+pill('Scan the code','qr')+card(...near)+card(typeRow,addrRow)),
+pg(top('Type the code')+rg(33,'<em>4/8</em><small>typed</small>')+say('Type the code',where)+full()+G+keys()+pill('Continue','right','g-dis')),
+pg(top('Type the code')+rg(33,ic('info',40)+'<br><small>wrong code</small>',true)+say('That code did not work','Check the computer and type it again.')+full(1)+G+keys()+pill('Try again','retry')),
+pg(top('','x')+rg(78,'<em>1:34</em><small>left</small>')+say('Allow on '+PC,match)+digits+G+waitCard+cancel),
+pg(gap(80)+rg(100,ic('check',40)+'<br><small>3 of 3</small>')+say(ok,okL)+done+card(li(I('image'),'Back up photos','Copy them as you take them'),li(I('plus'),'Add another computer',''))),
+pg(top('','x')+gap(24)+rg(100,ic('info',40)+'<br><small>not allowed</small>',true)+say(no,noL)+again+card(signin,tech))];
+
+/* 2 step bar */
+const W2=(n,h,l,mid,foot)=>pg(top('Set up')+steps(n)+say(h,l)+gap(8)+mid+G+foot);
+const R2=[
+W2(1,'Install RFE on your computer','Step 1 of 3',circle(ic('save',40))+card(li(I('open'),'Send me the download page','For Windows and Linux')),pill('Continue','right')),
+W2(2,'Scan the code','Step 2 of 3',cam(380).replace(/pcWindow\(\)/,'')+card(typeRow,li(I('wifi'),'Other ways','Wi-Fi list or address')),''),
+W2(2,'Type the code','Step 2 of 3',full()+say('',where),keys()+pill('Continue','right','g-dis')),
+W2(2,'That code did not work','Check the computer and type it again.',full(1),keys()+pill('Try again','retry')),
+W2(3,'Press Allow on '+PC,'Step 3 of 3. '+match,circle(em('monitor',72))+digits+waiting,waitCard+cancel),
+W2(3,ok,okL,gap(24)+circle(ic('check',40)),done),
+W2(3,no,noL,gap(24)+'<div class="g-circle g-no">'+ic('x',40)+'</div>',card(signin)+again)];
+
+/* 3 sheets over one home */
+const home3=(inner,full3)=>pg(top('Computers','menu')+gap(72)+circle(em(full3?'monitor':'phone',72))+say(full3?PC:'No computers yet',full3?'Connected':direct)+(inner?'<div class="g-over"></div>'+sheet(inner,'g-bottom'):pill('Add a computer','plus')+card(getRow)));
+const R3s=[
+home3(''),
+home3(say('Add a computer',where)+card(scanRow,typeRow,li(I('wifi'),'On this Wi-Fi','2 computers found'),addrRow)),
+home3(say('Type the code',where)+full()+keys()+pill('Continue','right','g-dis')),
+home3(say('That code did not work','Check the computer and type it again.')+full(1)+keys()+pill('Try again','retry')),
+home3(say('Allow on '+PC,match)+digits+waiting+waitCard+cancel),
+home3(disc(ic('check',40))+say(ok,okL)+done+text('Not now'),true),
+home3(disc('<span class="g-red">'+ic('x',40)+'</span>')+say(no,noL)+card(signin)+again+cancel)];
+
+/* 4 timeline */
+const on=n=>thc(ic(n,22),'g-on'), off=n=>thc(ic(n,22));
+const T4=(a,b,c,extra,foot,title)=>pg(top(title||'Add a computer')+gap(8)+tl(a)+(extra[0]||'')+tl(b)+(extra[1]||'')+tl(c)+(extra[2]||'')+G+foot);
+const s1=on('check'), A1=[s1,'RFE is on the computer','Windows or Linux'], A2=[s1,'Code accepted','The computer is reachable'];
+const R4=[
+pg(gap(48)+say('Three steps to your files')+gap(24)+tl([on('save'),'Install RFE','On a Windows or Linux computer','Send the link'],[off('qr'),'Scan its code','Or type it'],[off('check'),'Press Allow','This phone connects by itself'])+G+pill('Add a computer','plus')),
+T4(A1,[on('qr'),'Scan its code',where],[off('check'),'Press Allow','On the computer'],['',cam(260)],card(typeRow,addrRow)),
+T4(A1,[on('pencil'),'Type its code','8 characters'],[off('check'),'Press Allow','On the computer'],['',full()+gap(16)],keys()+pill('Continue','right','g-dis')),
+T4(A1,[thc(ic('x',22),'g-no'),'That code did not work','Check the computer and type it again'],[off('check'),'Press Allow','On the computer'],['',full(1)+gap(16)],keys()+pill('Try again','retry')),
+T4(A2,[on('pause'),'Press Allow on the computer',match+' 1:34 left'],[off('folder'),'Your files','Open by themselves'],['','<div class="g-card g-pad">'+digits+'</div>'+gap(16)],waitCard+cancel),
+T4(A2,[on('check'),'Allowed',ok],[on('folder'),'Your files',okL],[],done),
+T4(A2,[thc(ic('x',22),'g-no'),'Not allowed',no],[off('folder'),'Your files',noL],[],card(signin)+again)];
+
+/* 5 orbit */
+const orb=(mode)=>{const at=(x,y,e,t,me)=>'<span class="'+(me?'g-me':'')+'" style="left:'+x+'px;top:'+y+'px"><i>'+e+'</i>'+t+'</span>';const u=d=>'<u style="width:'+d+'px;height:'+d+'px;left:'+(190-d/2)+'px;top:'+(220-d/2)+'px"></u>';
+let x=at(190,220,em('phone',48),'This phone',true);
+if(mode==='idle')x+='';
+if(mode==='find')x+=at(88,96,em('monitor',36),PC)+at(300,334,em('laptop',36),'leila-thinkpad')+'<i class="g-pulse"></i>';
+if(mode==='ask')x+=at(190,66,em('monitor',36),PC)+'<i class="g-pulse"></i>';
+if(mode==='ok')x+=at(190,116,em('monitor',36),PC)+at(262,220,ic('check',32),'');
+if(mode==='no')x+=at(190,40,'<span class="g-red">'+ic('x',32)+'</span>',PC);
+return '<div class="g-orbit">'+u(180)+u(300)+u(376)+x+'</div>'};
+const R5=[
+pg(gap(8)+orb('idle')+say('One phone, all your computers',direct)+G+pill('Add a computer','plus')+text('Get RFE for a computer')),
+pg(top('Add a computer')+orb('find')+say('Tap your computer','2 found on this Wi-Fi')+G+card(scanRow,typeRow)),
+pg(top('Type the code')+gap(24)+say('Type the code',where)+full()+G+keys()+pill('Continue','right','g-dis')),
+pg(top('Type the code')+gap(24)+say('That code did not work','Check the computer and type it again.')+full(1)+G+keys()+pill('Try again','retry')),
+pg(top('','x')+orb('ask')+say('Allow on '+PC,match)+digits+waiting+G+cancel),
+pg(gap(8)+orb('ok')+say(ok,okL)+G+done),
+pg(top('','x')+orb('no')+say(no,noL)+G+card(signin)+again)];
+
+/* 6 camera never leaves */
+const cf=(title,hint,sh,extra)=>pg(top(title,'x')+bleed(hint,extra||' ')+(sh?sheet(sh,'g-bottom'):''));
+const R6=[
+pg(top('Add a computer')+bleed('Point at the code on your computer')),
+cf('Add a computer','',say('2 computers on this Wi-Fi')+card(...near)),
+cf('Type the code','Or point the camera at it',say('Type the code')+full()+keys()+pill('Continue','right','g-dis')),
+cf('Type the code','',say('That code did not work','Check the computer and type it again.')+full(1)+keys()+pill('Try again','retry')),
+cf('Almost there','',say('Allow on '+PC,match)+digits+waiting+waitCard+cancel),
+cf('Connected','',disc(ic('check',40))+say(ok,okL)+done),
+cf('Not connected','',disc('<span class="g-red">'+ic('x',40)+'</span>')+say(no,noL)+card(signin)+again)];
+
+/* 7 two halves */
+const half=(e,h,l,sel)=>'<div class="g-half g-center '+(sel?'g-sel':'')+'" style="padding:16px">'+e+say(h,l)+'</div>';
+const mid=(i,c)=>'<div class="g-join" style="'+(c||'')+'">'+ic(i,40)+'</div>';
+const R7=[
+pg(half(em('monitor',96),'Your computer','RFE runs here')+mid('plus')+half(em('phone',96),'This phone','Tap the plus to connect them')+text('Get RFE for a computer')),
+pg(top('Add a computer')+'<div class="g-half g-cam">'+code+'<span class="g-frame"></span></div>'+mid('qr')+'<div class="g-half g-center">'+say('Scan it','Or pick another way')+'</div>'+card(typeRow,li(I('wifi'),'On this Wi-Fi','2 computers found'))),
+pg(top('Type the code')+half(em('monitor',72),'The code on your computer',where)+mid('pencil')+'<div class="g-half g-center">'+'<div style="align-self:stretch;padding:0 12px">'+full()+'</div></div>'+keys()+pill('Continue','right','g-dis')),
+pg(top('Type the code')+half(em('monitor',72),'Check the computer','The code there is different.')+mid('x','background:var(--stop)')+'<div class="g-half g-center"><div style="align-self:stretch;padding:0 12px">'+full(1)+'</div>'+err('That code did not work')+'</div>'+keys()+pill('Try again','retry')),
+pg(top('','x')+half(digits,PC,'Press Allow there')+mid('pause')+half(digits,'This phone','The numbers must match')+waiting+cancel),
+pg(half(em('monitor',96),PC,'Connected')+mid('check')+half(em('phone',96),'This phone','Its files are ready')+done),
+pg(top('','x')+half(em('monitor',96),PC,'Did not allow this phone')+mid('x','background:var(--stop)')+half(em('phone',96),'This phone',noL)+again)];
+
+/* 8 one question a screen */
+const Q=(h,l,rows,foot,mid8)=>pg(top('','x')+gap(24)+say(h,l)+gap(8)+(mid8||'')+(rows.length?card(...rows):'')+G+foot);
+const opt=(on,t,sub)=>li(radio(on),t,sub,'');
+const R8=[
+Q('Is RFE on your computer?','It has to run there first.',[opt(true,'Yes, it is running','Next: add it'),opt(false,'Not yet','Next: get it for Windows or Linux')],pill('Continue','right')),
+Q('How do you want to add it?',where,[opt(true,'Scan the code','Needs the camera'),opt(false,'Type the code','8 characters'),opt(false,'Pick from this Wi-Fi','2 computers found'),opt(false,'Use an address','When it is somewhere else')],pill('Continue','right')),
+Q('What is the code?',where,[],keys()+pill('Continue','right','g-dis'),full()),
+Q('Can you check the code?','That one did not work.',[],keys()+pill('Try again','retry'),full(1)),
+Q('Same number on '+PC+'?','If it is, press Allow there.',[],waitCard+cancel,'<div class="g-flap">'+'48291307'.split('').map(d=>'<b>'+d+'</b>').join('')+'</div>'+waiting),
+Q('Back up photos too?',ok+'.',[opt(false,'Yes, set it up','Photos copy as you take them'),opt(true,'Not now','You can turn it on later')],pill('Continue','right'),disc(ic('check',40))),
+Q('Try again?',no+'.',[opt(true,'Try again','Press Allow on the computer'),opt(false,'Sign in instead','When you are not near it')],pill('Continue','right'),'<div class="g-circle g-no">'+ic('x',40)+'</div>')];
+
+/* 9 giant type */
+const big=(a,b)=>'<div class="g-stack"><b>'+a+'</b><b>'+b+'</b></div>';
+const R9=[
+pg(gap(120)+big('YOUR','PCs')+say('Your computers, on your phone',direct)+G+text('Get RFE for a computer')+pill('Add a computer','plus')),
+pg(top('Add a computer')+gap(24)+big('2','HERE')+say('2 computers on this Wi-Fi')+card(...near)+G+card(typeRow,addrRow)+pill('Scan the code','qr')),
+pg(top('Type the code')+big('7KQ2','____')+say('4 more to go',where)+G+keys()+pill('Continue','right','g-dis')),
+pg(top('Type the code')+'<div class="g-red">'+big('7KQ2','9MXO')+'</div>'+say('That code did not work','Check the computer and type it again.')+G+keys()+pill('Try again','retry')),
+pg(top('','x')+big('4829','1307')+say('Allow on '+PC,match)+waiting+G+waitCard+cancel),
+pg(gap(120)+big('ALL','SET')+say(ok,okL)+G+done),
+pg(top('','x')+'<div class="g-red">'+big('NOT','YET')+'</div>'+say(no,noL)+G+card(signin)+again)];
+
+/* 10 everything inside the list */
+const L10=(open,extra)=>pg(top('Computers','menu')+lab('On this Wi-Fi')+open+(extra===undefined?card(near[1]):extra)+lab('Other ways')+card(scanRow,typeRow,addrRow));
+const box=(sub,inner,icon)=>'<div class="g-card g-open">'+li(th('monitor'),PC,sub,icon?ic(icon,20):'')+inner+'</div>';
+const R10=[
+L10(card(li(th('monitor'),PC,'Found just now',small('Connect',true)))),
+L10(box('Choose how to add it',card(scanRow,typeRow),'down')),
+L10(box('Type the code shown there',full()+keys()+pill('Continue','right','g-dis'),'x'),''),
+L10(box('That code did not work',full(1)+keys()+pill('Try again','retry'),'x'),''),
+L10(box('Press Allow there if it shows',digits+'<div class="g-bar"><i></i></div>'+waiting+cancel,''),undefined),
+L10(box('Connected',done,'check')),
+L10(box('Did not allow this phone',err('Try again, then press Allow there.')+again+text('Sign in instead'),'x'))];
+
+const F=[
+['Ring','One ring fills from 0 of 3 to done.',R1],
+['Step bar','A three-step wizard.',R2],
+['Sheets','You never leave home; each step is a sheet.',R3s],
+['Timeline','One line fills as you go.',R4],
+['Orbit','The computer moves toward your phone.',R5],
+['Camera','The camera stays; sheets answer it.',R6],
+['Two halves','Computer above, phone below, the middle shows the state.',R7],
+['Questions','One question per screen.',R8],
+['Big type','Huge words and numbers carry each step.',R9],
+['In the list','The computer row opens and does everything.',R10]];
+const el=document.getElementById('all');
+el.innerHTML=F.map(([n,d,list],f)=>'<h2>'+(f+1)+' · '+n+'</h2><p>'+d+'</p><div class="g-row"><figure class="g-live" data-f="'+f+'" data-i="0">'+screen(list[0])+'<figcaption><b>Tap to play</b></figcaption></figure>'+list.map((x,i)=>'<figure>'+screen(x)+'<figcaption><b>'+(f+1)+'.'+(i+1)+' '+SCREENS[i]+'</b></figcaption></figure>').join('')+'</div>').join('');
+const PATH=[0,1,2,3,4,6,4,5];
+el.querySelectorAll('.g-live').forEach(fig=>fig.onclick=()=>{const i=(+fig.dataset.i+1)%PATH.length;fig.dataset.i=i;const t=document.createElement('div');t.innerHTML=screen(F[fig.dataset.f][2][PATH[i]]);const nw=t.firstElementChild;nw.classList.toggle('dark',document.getElementById('dk').checked);nw.querySelector('.g-pg').classList.add('g-step');fig.querySelector('.scr').replaceWith(nw);fig.querySelector('figcaption b').textContent=SCREENS[PATH[i]]});
+document.getElementById('big').onchange=e=>document.body.classList.toggle('g-big',e.target.checked);
+document.getElementById('dk').onchange=e=>document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('dark',e.target.checked));
+document.getElementById('rm').onchange=e=>document.body.classList.toggle('g-still',e.target.checked);
+})();
+</script><script src="ring-motion.js"></script></body></html>

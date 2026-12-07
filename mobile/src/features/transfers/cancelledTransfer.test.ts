@@ -1,7 +1,7 @@
 import type { TransferRecord } from '../../core/native';
 import { stripModel } from '../hosts/transferStrip';
 import { scheduleAutoRetries } from './autoRetry';
-import { groupTransfers, isAutoRetryable, isNameClash, retryableFailures, transferPillLabel, transferTone } from './transferLogic';
+import { groupTransfers, isAutoRetryable, isNameClash, retryableFailures, transferTone } from './transferLogic';
 import { sectionTransfers } from './transferSections';
 
 // A transfer the person cancelled must read as finished, never as a failure: no error colour, no failed group, no Retry
@@ -32,10 +32,8 @@ describe('a cancelled transfer', () => {
     expect(retryableFailures([r])).toEqual([]);
     expect(isAutoRetryable(cancelled({ error: 'ERR_CONNECTION: timeout' }))).toBe(false);
   });
-  it('has the muted look and the Cancelled label, not the error tone', () => {
-    expect(transferTone('CANCELLED')).toBe('muted');
-    expect(transferPillLabel(cancelled())).toBe('Cancelled');
-  });
+  it('has the muted look, not the error tone', () => {
+    expect(transferTone('CANCELLED')).toBe('muted');  });
   it('is never resumed on its own and keeps the bottom strip away', () => {
     const r = cancelled({ error: 'ERR_CONNECTION: timeout' });
     expect(scheduleAutoRetries([r], new Map(), 1_000_000, true).resume).toEqual([]);

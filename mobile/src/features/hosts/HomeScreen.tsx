@@ -6,7 +6,7 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import type { Entry } from '../../core/api/models';
 import type { Host } from '../../core/models/host';
 import { connectivityOf } from '../../core/reachability';
-import { DuoIcon, Emoji, ErrorRetry, Loading, Pressable, Row, SectionLabel, Text, useToast } from '../../design/components';
+import { DuoIcon, Emoji, ErrorRetry, Group, Loading, Pressable, Row, SectionLabel, Text, useToast } from '../../design/components';
 import { TopBar } from '../../design/components/LumenBits';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
@@ -21,11 +21,11 @@ import { Thumbnail } from '../explorer/Thumbnail';
 import { rewindExplorers } from '../explorer/useExplorer';
 import { usePreviewSession } from '../preview/session';
 import { UpdateBanner } from '../update/UpdateBanner';
-import { ComputerMenu } from './ComputerMenu';
+import { pairedSinceListed } from './activeSelection';
 import { ComputerStateView } from './ComputerStateView';
 import { EmptyPairPrompt, PAIR_ROUTE } from './EmptyPairPrompt';
 import { useKeptFiles } from './useKeptFiles';
-import { computerMenuEntries, computerMenuTarget, type ComputerMenuKey } from './computerMenuLogic';
+import { computerActions, computerActionTarget, type ComputerActionKey } from './computerMenuLogic';
 import { ComputerSwitcherSheet } from './ComputerSwitcherSheet';
 import { hostCardActions } from './hostCardLogic';
 import { RECENT_ASK, RECENT_FETCH, RECENT_SHOWN, recentRows, recentWhen, withoutHidden } from './homeLogic';
@@ -34,7 +34,6 @@ import { pathCrumb, stateLine } from './nameplateLogic';
 import { homeStateView, pairAgainAddress } from './switcherLogic';
 import { TransferStrip } from './TransferStrip';
 import { useHostStatus } from './useHostStatus';
-import { useIsHostOwner } from './useIsHostOwner';
 import { usePlaces } from './usePlaces';
 import { useTransfers } from './useTransfers';
 import { activateHost, useWaking, useWorkspaces, wakeHost } from './useWorkspaces';
@@ -52,7 +51,8 @@ export function HomeScreen() {
 
   // Keep the shared "active host" (what Files, Apps and Activity read) in step with what Home shows.
   useEffect(() => {
-    if (!hosts) return;
+    // The Added page opens a computer this list may not hold yet; the reload on the next focus will.
+    if (!hosts || pairedSinceListed(hosts, activeId)) return;
     if (selected && selected.id !== activeId) activateHost(selected);
     else if (!selected && activeId) setActive(null);
   }, [hosts, selected, activeId, setActive]);
@@ -73,24 +73,15 @@ export function HomeScreen() {
   );
 }
 
-/** Nameplate `.sec`: a sentence-case 14/500 label with 20 above and an optional action at the right edge. */
-function Section({ title, action }: { title: string; action?: { label: string; onPress: () => void } }) {
+/** A section's text action (Edit, See all) beside its label. */
+function SectionAction({ label, onPress }: { label: string; onPress: () => void }) {
   const c = useScheme();
   return (
-    <View style={{ paddingHorizontal: Spacing.md2, paddingTop: Spacing.md3 }}>
-      <SectionLabel
-        title={title}
-        trailing={
-          action ? (
-            <Pressable onPress={action.onPress} accessibilityLabel={action.label} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-              <Text style={LumenType.sectionLabel} color={c.onSurface}>
-                {action.label}
-              </Text>
-            </Pressable>
-          ) : undefined
-        }
-      />
-    </View>
+    <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={{ top: 16, bottom: 16, left: 12, right: 12 }}>
+      <Text style={LumenType.groupLabel} color={c.onSurface}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -104,7 +95,7 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
   const favorites = useCollections((s) => s.favorites);
   const removeFavorite = useCollections((s) => s.removeFavorite);
   const [editing, setEditing] = useState(false);
-  const [seeAll, setSeeAll] = useState(false);  const [menu, setMenu] = useState(false);
+  const [seeAll, setSeeAll] = useState(false);
   const [switcher, setSwitcher] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const recents = useRecents(host, online);
@@ -140,14 +131,9 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
     router.navigate('/files');
   };
 
-  // The computer menu entries (Trash, Apps, Phones with access, About, Settings); the technical ones live under About.
-  // Phones with access names the computer's other phones, so only an owner phone is offered it.
-  const isOwner = useIsHostOwner(host, online);
-  const menuEntries = computerMenuEntries(host.label, actions.apps, isOwner, connectivityOf(st) === 'offline');
-  const pickMenu = (key: ComputerMenuKey) => {
-    const target = computerMenuTarget(key, host.id);
-    const go = target.method === 'navigate' ? router.navigate : router.push;
-    go((target.params ? { pathname: target.pathname, params: target.params } : target.pathname) as never);
+  const pickAction = (key: ComputerActionKey) => {
+    const target = computerActionTarget(key, host.id);
+    router.push((target.params ? { pathname: target.pathname, params: target.params } : target.pathname) as never);
   };
 
   const pinned = favorites.filter((f) => f.hostId === host.id);
@@ -168,7 +154,9 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
         notes={notes}
         onSwitch={() => setSwitcher(true)}
         onSearch={actions.search ? () => hostRoute('/host/[id]/search') : undefined}
-        onMore={() => setMenu(true)}
+        onMore={() => router.push('/settings')}
+        actions={computerActions(actions.apps, connectivityOf(st) === 'offline')}
+        onAction={pickAction}
       />
       <UpdateBanner />
       <ScrollView
@@ -202,15 +190,15 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
         ) : null}
         {/* The places stay browsable from the cache but are dimmed while the computer is not answering (mockup `lost`). */}
         <View style={{ opacity: stateView === 'lost' || stateView === 'refused' ? 0.5 : 1 }}>
-        <Section title={t('placesTitle')} />
-        {places && places.length > 0 ? (
-          places.map((p) => <Row key={p.key} lead={<Emoji name={p.kind === 'drive' ? 'drive' : 'folder'} size={32} off={!online} />} title={p.title} subtitle={p.subtitle} onPress={() => openFiles({ rootPath: p.path })} />)
-        ) : (
-          <Row lead={<Emoji name="folder" size={32} off={!online} />} title={t('placeFilesFallback')} onPress={() => openFiles()} />
-        )}
+        <Group title={t('placesTitle')}>
+          {places && places.length > 0 ? (
+            places.map((p) => <Row key={p.key} lead={<Emoji name={p.kind === 'drive' ? 'drive' : 'folder'} size={32} off={!online} />} title={p.title} subtitle={p.subtitle} onPress={() => openFiles({ rootPath: p.path })} />)
+          ) : (
+            <Row lead={<Emoji name="folder" size={32} off={!online} />} title={t('placeFilesFallback')} onPress={() => openFiles()} />
+          )}
+        </Group>
         {pinned.length > 0 ? (
-          <>
-            <Section title={t('pinnedTitle')} action={{ label: editing ? t('doneAction') : t('editAction'), onPress: () => setEditing((v) => !v) }} />
+          <Group title={t('pinnedTitle')} trailing={<SectionAction label={editing ? t('doneAction') : t('editAction')} onPress={() => setEditing((v) => !v)} />}>
             {pinned.map((b) => {
               const name = b.label || basenameOf(b.path) || b.path;
               return (
@@ -221,8 +209,8 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
                   subtitle={pathCrumb(b.path)}
                   trailing={
                     editing ? (
-                      <Pressable onPress={() => unpin(b.hostId, b.path)} accessibilityRole="button" accessibilityLabel={t('unpinAction', { name })} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                        <DuoIcon icon={X} size={22} color={c.onSurfaceVariant} />
+                      <Pressable onPress={() => unpin(b.hostId, b.path)} accessibilityRole="button" accessibilityLabel={t('unpinAction', { name })} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+                        <DuoIcon icon={X} size={24} color={c.onSurfaceVariant} />
                       </Pressable>
                     ) : undefined
                   }
@@ -230,11 +218,13 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
                 />
               );
             })}
-          </>
+          </Group>
         ) : null}
         {recents && recents.length > 0 ? (
           <>
-            <Section title={t('changedLatelyTitle')} action={recents.length > RECENT_SHOWN ? { label: seeAll ? t('showLessAction') : t('seeAllAction'), onPress: () => setSeeAll((v) => !v) } : undefined} />
+            <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.md2 }}>
+              <SectionLabel title={t('changedLatelyTitle')} trailing={recents.length > RECENT_SHOWN ? <SectionAction label={seeAll ? t('showLessAction') : t('seeAllAction')} onPress={() => setSeeAll((v) => !v)} /> : undefined} />
+            </View>
             <View style={{ gap: Spacing.md2, paddingHorizontal: Spacing.md, paddingTop: Spacing.xs }}>
               {recentRows(recents, seeAll).map((row, i) => (
                 <View key={i} style={{ flexDirection: 'row', gap: Spacing.md2 }}>
@@ -249,7 +239,6 @@ function HomeHost({ host, hosts, onChanged }: { host: Host; hosts: Host[]; onCha
         </View>
       </ScrollView>
       <TransferStrip records={records} />
-      <ComputerMenu visible={menu} entries={menuEntries} onClose={() => setMenu(false)} onPick={pickMenu} />
       <ComputerSwitcherSheet
         visible={switcher}
         hosts={hosts}
@@ -280,7 +269,7 @@ function RecentTile({ hostId, entry, onPress }: { hostId: string; entry: Entry; 
   );
   return (
     <Pressable onPress={onPress} accessibilityLabel={entry.name} style={{ flex: 1, minWidth: 0 }}>
-      <View style={{ height: RECENT_TILE_HEIGHT, borderRadius: Radii.file, overflow: 'hidden', borderWidth: 1, borderColor: c.outlineVariant }}>
+      <View style={{ height: RECENT_TILE_HEIGHT, borderRadius: Radii.control, overflow: 'hidden', borderWidth: 1, borderColor: c.outlineVariant }}>
         {isImageEntry(entry) ? <Thumbnail hostId={hostId} entry={entry} size={RECENT_TILE_HEIGHT * 2} style={{ flex: 1 }} fallback={glyph} /> : glyph}
       </View>
       <View style={{ marginTop: Spacing.sm }}>

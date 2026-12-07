@@ -365,7 +365,7 @@ describe('AgentClient 2xx replies that are not JSON (F-139)', () => {
   });
 
   it('launchApp and drives reject an unexpected shape instead of a raw TypeError', async () => {
-    await expect(make(ok(null)).launchApp('x')).rejects.toThrow('Unexpected app launch response.');
+    await expect(make(ok(null)).launchApp('x')).rejects.toThrow('Unreadable launch reply');
     await expect(make(ok({ not: 'an array' })).drives()).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
   });
 

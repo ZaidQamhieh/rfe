@@ -19,7 +19,7 @@ it('says why and makes no link while the computer is offline', async () => {
   const client = { listShareLinks: async () => [], mintShareLink: jest.fn() };
   let tree!: ReactTestRenderer;
   await act(async () => {
-    tree = create(createElement(ShareLinkSheet, { visible: true, client: client as never, path: '/d/a.txt', fileName: 'a.txt', disabledReason: t('offlineReason'), onClose: () => {} }));
+    tree = create(createElement(ShareLinkSheet, { visible: true, client: client as never, path: '/d/a.txt', disabledReason: t('offlineReason'), onClose: () => {} }));
   });
   const button = tree.root.find((n) => String(n.type) === 'Button' && n.props.label === t('shareSheetCreate'));
   expect(button.props.disabled).toBe(true);

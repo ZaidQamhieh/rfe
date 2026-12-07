@@ -40,23 +40,24 @@ export const isActive = (r: TransferRecord) => r.state === 'RUNNING' || r.state 
 export const isPaused = (r: TransferRecord) => r.state === 'PAUSED';
 export const isFinished = (r: TransferRecord) => r.state === 'DONE' || r.state === 'CANCELLED';
 
-const DENIED = (direction?: string) => () => t(direction === 'DOWNLOAD' ? 'transferDeniedDownload' : 'transferDeniedUpload');
+const DENIED = (direction?: string) => t(direction === 'DOWNLOAD' ? 'transferDeniedDownload' : 'transferDeniedUpload');
 const DAMAGED_IN_TRANSIT = () => t('transferDamagedInTransit');
 
 // One row per engine error code: the plain-language reason, and whether trying again can work. Retryable codes: the host
 // was unreachable or busy, or the data was damaged in transit. Everything else (name clash, no permission, changed
 // identity, full phone) fails the same way until something changes. `auto` marks the codes the app retries on its own (a
 // bounded number of times, see autoRetry.ts): only "could not reach the computer". A Map, so codes like "constructor" are not inherited.
-const failures = (direction?: string) => new Map<string, { message: () => string; retryable: boolean; auto?: boolean }>([
+const FAILURES = new Map<string, { message: (direction?: string) => string; retryable: boolean; auto?: boolean }>([
   ['CONFLICT', { message: () => t('transferConflict'), retryable: false }],
-  ['FORBIDDEN', { message: DENIED(direction), retryable: false }],
-  ['READ_ONLY', { message: DENIED(direction), retryable: false }],
+  ['FORBIDDEN', { message: DENIED, retryable: false }],
+  ['READ_ONLY', { message: DENIED, retryable: false }],
   ['CAPABILITY_DENIED', { message: () => t('transferCapabilityDenied'), retryable: false }],
   ['HASH_MISMATCH', { message: DAMAGED_IN_TRANSIT, retryable: true }],
   ['CHUNK_HASH_MISMATCH', { message: DAMAGED_IN_TRANSIT, retryable: true }],
   ['PAYLOAD_TOO_LARGE', { message: () => t('transferTooLarge'), retryable: false }],
   ['RESOURCE_LIMIT', { message: () => t('transferResourceLimit'), retryable: true }],
   ['TRANSFER_ACTIVE', { message: () => t('transferStillFinishing'), retryable: true }],
+  ['PATH_NOT_FOUND', { message: (direction) => t(direction === 'UPLOAD' ? 'transferFolderGone' : 'transferFileGone'), retryable: false }],
   ['NOT_FOUND', { message: () => t('transferNotFound'), retryable: true }],
   ['ERR_STORAGE_FULL', { message: () => t('transferStorageFull'), retryable: false }],
   ['ERR_CERT_PIN_MISMATCH', { message: () => t('transferIdentityChanged'), retryable: false }],
@@ -72,9 +73,11 @@ export const codeOf = (error: string): string => error.split(':')[0].trim();
 /** Plain-language reason for a failed transfer, from the engine's error text (an agent API code or an ERR_ tag). */
 export function transferErrorMessage(error: string | null, direction?: string): string {
   if (!error) return '';
-  const known = failures(direction).get(codeOf(error));
-  if (known) return known.message();
-  return error.startsWith('source file is missing') ? t('transferSourceMissing') : error;
+  const known = FAILURES.get(codeOf(error));
+  if (known) return known.message(direction);
+  if (error.includes('source file is missing')) return t('transferSourceMissing');
+  if (error.includes('could not finalize download') || error.includes('could not create a file')) return t('transferCouldNotSave');
+  return error.includes('size mismatch') ? t('transferIncomplete') : error;
 }
 
 /** The failed transfers of computer [hostId] that it refused for authorization ("no longer accepts this phone"): stale once the phone is paired again. */
@@ -86,11 +89,11 @@ export const isNameClash = (r: TransferRecord): boolean => r.direction === 'UPLO
 
 /** Failed transfers worth a one-tap "Retry all". */
 export const retryableFailures = (all: readonly TransferRecord[]): TransferRecord[] =>
-  all.filter((r) => r.state === 'FAILED' && r.error !== null && failures().get(codeOf(r.error))?.retryable === true);
+  all.filter((r) => r.state === 'FAILED' && r.error !== null && FAILURES.get(codeOf(r.error))?.retryable === true);
 
 /** A failed transfer the app may resume on its own, within the limits in autoRetry.ts. */
 export const isAutoRetryable = (r: TransferRecord): boolean =>
-  r.state === 'FAILED' && r.error !== null && failures().get(codeOf(r.error))?.auto === true;
+  r.state === 'FAILED' && r.error !== null && FAILURES.get(codeOf(r.error))?.auto === true;
 
 /**
  * True while a transfer waits for its computer: it failed to reach it, and either the computer does not answer now or
@@ -195,31 +198,3 @@ export function transferKind(name: string): TransferKind {
   return { glyph: 'file', role };
 }
 
-/** The page subtitle: real counts only ("1 in progress · 2 complete · 1 failed"). */
-export function transferSummary(g: TransferGroups): string {
-  const parts: string[] = [];
-  if (g.active.length > 0) parts.push(`${g.active.length} in progress`);
-  if (g.finished.length > 0) parts.push(`${g.finished.length} complete`);
-  if (g.failed.length > 0) parts.push(`${g.failed.length} failed`);
-  return parts.length > 0 ? parts.join(' · ') : 'Nothing transferring';
-}
-
-/** Short state label for the row's pill: the percentage while it moves, else the state in words. */
-export function transferPillLabel(r: TransferRecord): string {
-  switch (r.state) {
-    case 'DONE':
-      return 'Done';
-    case 'PAUSED':
-      return 'Paused';
-    case 'FAILED':
-      return 'Failed';
-    case 'CANCELLED':
-      return 'Cancelled';
-    case 'QUEUED':
-      return 'Waiting';
-    default: {
-      const p = transferProgress(r);
-      return p === null ? 'Active' : `${Math.floor(p * 100)}%`;
-    }
-  }
-}

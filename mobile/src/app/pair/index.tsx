@@ -1,14 +1,14 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { LogIn, QrCode, Server, UserPlus } from 'lucide-react-native';
+import { QrCode } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Disclosure, DuoIcon, Row, SectionLabel, Text } from '../../design/components';
+import { Button, Disclosure, Emoji, Group, Row, SectionLabel } from '../../design/components';
 import { useScheme } from '../../design/theme';
 import { GettingInBar } from '../../features/pairing/GettingInViews';
-import { hasAddress } from '../../features/pairing/gettingInLogic';
 import { LanPanel, useLanScan } from '../../features/pairing/LanPanel';
+import { validAddress } from '../../features/pairing/gettingInLogic';
 import { ManualPanel } from '../../features/pairing/ManualPanel';
 import { useHosts } from '../../features/hosts/useHosts';
 import { t } from '../../i18n';
@@ -46,7 +46,7 @@ export default function Pair() {
   const account = (path: '/pair/login' | '/pair/register' | '/pair/account-server') => router.push({ pathname: path, params: { address: address.trim() || params.address } });
   const sendAddress = () => {
     setTouched(true);
-    if (hasAddress(address)) requestPair(address.trim());
+    if (validAddress(address)) requestPair(address.trim());
   };
 
   return (
@@ -54,17 +54,18 @@ export default function Pair() {
       <Stack.Screen options={{ headerShown: false }} />
       <GettingInBar onClose={() => router.back()} back title={t('giAddComputer')} />
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 16 }} keyboardShouldPersistTaps="handled">
-        <Text style={{ paddingHorizontal: Spacing.md, fontSize: 15, lineHeight: 22 }}>{t('giAddIntro')}</Text>
         <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.md, paddingBottom: Spacing.md2 }}>
-          <Button label={t('giScanCode')} kind="filled" onPress={() => router.push('/pair/scan')} icon={<DuoIcon icon={QrCode} size={22} color={c.onPrimary} />} style={{ alignSelf: 'stretch' }} />
+          <Button label={t('giScanCode')} onPress={() => router.push('/pair/scan')} renderIcon={(k) => <QrCode size={20} color={k} />} />
         </View>
         <LanPanel scan={lan} onSelect={requestPair} saved={saved ?? []} />
-        <View style={{ paddingHorizontal: Spacing.md3 }}>
+        <View style={{ paddingHorizontal: Spacing.md }}>
           <SectionLabel title={t('giWithAccount')} />
         </View>
-        <Row lead={<DuoIcon icon={LogIn} size={24} color={c.onSurfaceVariant} />} title={t('giSignIn')} onPress={() => account('/pair/login')} />
-        <Row lead={<DuoIcon icon={Server} size={24} color={c.onSurfaceVariant} />} title={t('accountServerTitle')} onPress={() => account('/pair/account-server')} />
-        <Row lead={<DuoIcon icon={UserPlus} size={24} color={c.onSurfaceVariant} />} title={t('giCreateAccount')} onPress={() => account('/pair/register')} />
+        <Group>
+          <Row lead={<Emoji name="key" size={28} />} title={t('giSignIn')} onPress={() => account('/pair/login')} />
+          <Row lead={<Emoji name="account_shield" size={28} />} title={t('accountServerTitle')} onPress={() => account('/pair/account-server')} />
+          <Row lead={<Emoji name="bust_in_silhouette" size={28} />} title={t('giCreateAccount')} onPress={() => account('/pair/register')} />
+        </Group>
         <View style={{ marginTop: Spacing.sm }}>
           <Disclosure label={t('giTechnical')} defaultOpen={!!params.address || params.mode === 'code'}>
             <ManualPanel address={address} onChange={setAddress} showRequired={touched} onSubmit={sendAddress} />

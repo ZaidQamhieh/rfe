@@ -18,7 +18,7 @@ let mockPicker: { originPath?: string; onPick: (dir: string) => void } | null = 
 
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('expo-share-intent', () => ({ useShareIntentContext: () => mockShare }));
-jest.mock('lucide-react-native', () => ({ File: () => null, Monitor: () => null }));
+jest.mock('../explorer/entryEmoji', () => ({ emojiNameFor: () => 'page_facing_up' }));
 jest.mock('../../services', () => ({ clientForHost: jest.fn(), keyValue: {} }));
 jest.mock('../hosts/useHosts', () => ({ useHosts: () => mockHosts }));
 const mockPc = { offline: false };
@@ -32,18 +32,20 @@ jest.mock('../explorer/DestinationPicker', () => ({
   },
 }));
 jest.mock('../transfers/enqueueUploads', () => ({ enqueueUploads: jest.fn(), PartialUploadError: class extends Error {} }));
-jest.mock('../settings/parts', () => ({
-  InfoRow: () => null,
-  NavRow: () => null,
-  SettingsPage: ({ children }: { children?: ReactNode }) => children ?? null,
-  SettingsSection: ({ children }: { children?: ReactNode }) => children ?? null,
-}));
+const mockDiscard = jest.fn();
+jest.mock('./shareCopies', () => ({ discardShareCopies: (files: unknown) => mockDiscard(files) }));
 jest.mock('../../design/components', () => {
   const { createElement: h } = jest.requireActual('react');
   return {
     Text: ({ children }: { children?: ReactNode }) => children ?? null,
     Button: (props: object) => h('button', props),
     Loading: () => null,
+    Emoji: () => null,
+    RadioMark: () => null,
+    Row: () => null,
+    Group: ({ children }: { children?: ReactNode }) => children ?? null,
+    Pressable: ({ children }: { children?: ReactNode }) => children ?? null,
+    StatePage: ({ line, children }: { line?: string; children?: ReactNode }) => h('state', null, line, children),
     useToast: () => ({ info: jest.fn(), error: jest.fn(), success: jest.fn() }),
   };
 });
@@ -92,4 +94,21 @@ test('choosing a folder is grayed, with the reason, while the computer is offlin
 test('the shared folder itself can be the upload destination', async () => {
   await openPicker();
   expect(mockPicker!.originPath).toBeUndefined();
+});
+
+test('files the phone could not read are reported, not silently left out', async () => {
+  const all = mockShare.shareIntent.files;
+  mockShare.shareIntent = { files: [...all, { path: 'content://x/2', fileName: 'b.txt', size: 1 }] };
+  await openPicker();
+  expect(JSON.stringify(tree.toJSON())).toContain(t('shareUnreadable', { count: 1 }));
+  mockShare.shareIntent = { files: all };
+});
+
+test('cancelling deletes the copies made for this share', async () => {
+  await act(async () => {
+    tree = create(createElement(Share));
+  });
+  const cancel = tree.root.findAll((n) => (n.type as unknown) === 'button' && n.props.label === t('cancelButton'))[0]!;
+  await act(async () => cancel.props.onPress());
+  expect(mockDiscard).toHaveBeenCalledWith([{ name: 'a.txt', uri: 'file:///a.txt', size: 1 }]);
 });

@@ -1,11 +1,9 @@
-import { Lock } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, View } from 'react-native';
 
 import { authenticate } from '../../core/security/deviceAuth';
-import { Button, Text } from '../../design/components';
+import { Button, Emoji, StatePage } from '../../design/components';
 import { useScheme } from '../../design/theme';
-import { Spacing } from '../../design/tokens';
 import { t } from '../../i18n';
 import { useLock } from '../../state/lock';
 import { useSettings } from '../../state/settings';
@@ -56,14 +54,11 @@ export function LockGate({ children }: { children: ReactNode }) {
   const covered = !loaded || (enabled && !unlocked);
   if (!covered) return <>{children}</>;
   return (
-    <View style={{ flex: 1, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl, gap: Spacing.md }}>
+    <View style={{ flex: 1, backgroundColor: c.surface }}>
       {loaded ? (
-        <>
-          <Lock size={40} color={c.primary} />
-          <Text variant="titleLarge">{t('appLockedTitle')}</Text>
-          {noScreenLock ? <Text muted>{t('appLockNeedsScreenLock')}</Text> : null}
-          <Button label={t('unlockButton')} onPress={() => void unlock()} />
-        </>
+        <StatePage icon={<Emoji name="locked_with_key" size={40} />} title={t('appLockedTitle')} line={noScreenLock ? t('appLockNeedsScreenLock') : undefined}>
+          <Button size="lg" label={t('unlockButton')} onPress={() => void unlock()} />
+        </StatePage>
       ) : null}
     </View>
   );

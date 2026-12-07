@@ -17,8 +17,9 @@ export function ShareRouter() {
   const router = useRouter();
   const toast = useToast();
   const hasFiles = (shareIntent.files?.length ?? 0) > 0;
-  // The library's message when a file share arrived without its file.
-  const missingFile = error?.startsWith('empty uri') ?? false;
+  // The library's messages when a file share arrived without its file, or its files could not be read.
+  const unreadable = error?.startsWith('cannot read the shared files') ?? false;
+  const missingFile = unreadable || (error?.startsWith('empty uri') ?? false);
   useEffect(() => {
     if (hasShareIntent && hasFiles) {
       router.push('/share');
@@ -28,8 +29,8 @@ export function ShareRouter() {
     const unreported = shareIntent.type !== null && !reported.has(shareIntent);
     if (!hasShareIntent && !missingFile && !unreported) return;
     reported.add(shareIntent);
-    toast.info(t('shareNothingBody'));
+    toast.info(t(unreadable ? 'shareReadFailed' : 'shareNothingBody'));
     resetShareIntent();
-  }, [hasShareIntent, hasFiles, missingFile, shareIntent, router, toast, resetShareIntent]);
+  }, [hasShareIntent, hasFiles, missingFile, unreadable, shareIntent, router, toast, resetShareIntent]);
   return null;
 }

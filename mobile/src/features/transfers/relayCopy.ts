@@ -1,3 +1,5 @@
+import { Directory, Paths } from 'expo-file-system';
+
 import type { Host } from '../../core/models/host';
 import { transfers, type TransferRecord } from '../../core/native';
 import { clientForHost, hostStore, keyValue } from '../../services';
@@ -55,7 +57,7 @@ export function updateRelayJobs(change: (jobs: RelayJob[]) => RelayJob[]): Promi
  * ever holds the other's credentials. Returns how many files were queued.
  */
 export async function startRelayCopy(source: Host, paths: string[], dest: Host, destDir: string): Promise<number> {
-  const ids = await enqueueDownloads(source, paths);
+  const ids = await enqueueDownloads(source, paths, 'relay');
   const added = ids.map((downloadId, i): RelayJob => ({ downloadId, destHostId: dest.id, destDir, name: fileNameOf(paths[i]) || 'file' }));
   await updateRelayJobs((jobs) => [...jobs, ...added]);
   return ids.length;
@@ -70,11 +72,23 @@ export async function destinationStart(host: Host): Promise<string> {
   return drives[0]?.path ?? '/';
 }
 
+/** Deletes the staged file of a relay download that no upload will take, unless a transfer still reads it. */
+export function discardRelayStaging(downloadId: string, records: readonly TransferRecord[]): void {
+  if (records.some((r) => r.destPath.includes(`/relay/${downloadId}/`))) return;
+  try {
+    const staged = new Directory(Paths.document, 'relay', downloadId);
+    if (staged.exists) staged.delete();
+  } catch (e) {
+    ignoreError('relay copy: delete staged file')(e);
+  }
+}
+
 /** Queues the upload for a finished relay download, then lets go of the download record (the upload deletes the file). */
 export async function finishRelay(job: RelayJob, localPath: string): Promise<void> {
   const dest = (await hostStore.listHosts()).find((h) => h.id === job.destHostId);
   if (!dest) {
     await transfers.remove(job.downloadId);
+    discardRelayStaging(job.downloadId, []);
     return;
   }
   await enqueueUploadTransfer({ id: newTransferId('u'), hostId: dest.id, address: await currentAddress(dest), localPath, remotePath: joinRemotePath(job.destDir, job.name), overwrite: false });

@@ -7,7 +7,6 @@ import { FinishedRow } from './TransferRows';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockChoose = jest.fn();
 const mockInfo = jest.fn();
 
 jest.mock('lucide-react-native', () => ({}));
@@ -21,6 +20,7 @@ jest.mock('../../core/native', () => ({
 jest.mock('../../services', () => ({ clientForHost: jest.fn(), hostStore: {} }));
 jest.mock('../../state/density', () => ({ useAppDensity: () => 'comfortable' }));
 jest.mock('../../design/density', () => ({ rowDensity: () => ({}) }));
+jest.mock('../../design/components/useReducedMotion', () => ({ useReducedMotion: () => true }));
 jest.mock('../../design/theme', () => ({ useScheme: () => ({}) }));
 jest.mock('../../design/components/ProgressBar', () => ({ ProgressBar: () => null }));
 jest.mock('../../design/components', () => {
@@ -32,8 +32,7 @@ jest.mock('../../design/components', () => {
     AppBarIconButton: host('IconButton'),
     DuoIcon: () => null,
     Emoji: () => null,
-    useDialogs: () => ({ choose: mockChoose }),
-    useToast: () => ({ info: mockInfo, error: jest.fn(), success: jest.fn() }),
+        useToast: () => ({ info: mockInfo, error: jest.fn(), success: jest.fn() }),
   };
 });
 jest.mock('../explorer/entryEmoji', () => ({ emojiNameFor: () => 'file' }));
@@ -49,6 +48,8 @@ const nodes = (type: string) => tree.root.findAll((n) => (n.type as unknown) ===
 const screenText = () => nodes('Text').map((n) => [n.props.children].flat().join('')).join('\n');
 const openButton = () => nodes('Button').find((n) => n.props.label === t('trOpen'));
 const press = (run: () => void) => act(async () => run());
+const button = (label: string) => nodes('Button').find((n) => n.props.label === label);
+const openRow = () => press(() => tree.root.findAll((n) => n.props.accessibilityState?.expanded !== undefined && !!n.props.onPress)[0].props.onPress());
 const show = (r: TransferRecord) =>
   act(async () => {
     tree = create(createElement(FinishedRow, { r, onForget: jest.fn(), onRetry: jest.fn() }));
@@ -79,30 +80,30 @@ it('shows no reason for a record from before reasons were kept', async () => {
 
 it('opens the app-storage copy from the row', async () => {
   await show({ ...base, publishError: 'ERR_STORAGE_FULL' });
+  await openRow();
   await press(() => openButton()!.props.onPress());
   expect(openFileExternal).toHaveBeenCalledWith(PRIVATE, 'application/octet-stream');
   expect(openPublicUri).not.toHaveBeenCalled();
 });
 
 it('shares the app-storage copy from the row menu', async () => {
-  mockChoose.mockResolvedValue('share');
   await show(base);
-  await press(() => nodes('IconButton')[0].props.onPress());
-  expect(mockChoose.mock.calls[0][0].options.map((o: { value: string }) => o.value)).toContain('share');
+  await openRow();
+  await press(() => button(t('shareTooltip'))!.props.onPress());
   expect(shareFileExternal).toHaveBeenCalledWith(PRIVATE, 'application/octet-stream');
 });
 
 it('says so when the copy cannot be handed to another app', async () => {
   (openFileExternal as jest.Mock).mockRejectedValue(new Error('no root'));
   await show(base);
+  await openRow();
   await press(() => openButton()!.props.onPress());
   expect(mockInfo).toHaveBeenCalledWith(t('trHandOffFailed'));
 });
 
 it('offers no open or share for an upload', async () => {
-  mockChoose.mockResolvedValue(null);
   await show({ ...base, direction: 'UPLOAD' });
+  await openRow();
   expect(openButton()).toBeUndefined();
-  await press(() => nodes('IconButton')[0].props.onPress());
-  expect(mockChoose.mock.calls[0][0].options.map((o: { value: string }) => o.value)).not.toContain('share');
+  expect(button(t('shareTooltip'))).toBeUndefined();
 });

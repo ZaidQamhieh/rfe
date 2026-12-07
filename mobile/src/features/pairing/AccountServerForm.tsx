@@ -1,10 +1,10 @@
-import { Check, Server } from 'lucide-react-native';
-import { useState } from 'react';
+import { Check } from 'lucide-react-native';
+import { Fragment, useState } from 'react';
 import { View } from 'react-native';
 
 import { humanizeError } from '../../core/humanizeError';
 import type { Host } from '../../core/models/host';
-import { Button, DuoIcon, InlineError, Row, Text, useDialogs } from '../../design/components';
+import { Button, Emoji, GroupedCard, InlineError, Row, Text, useDialogs } from '../../design/components';
 import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { Spacing } from '../../design/tokens';
@@ -12,7 +12,6 @@ import { t } from '../../i18n';
 import { clientForHost, pairingDeps } from '../../services';
 import { useHosts } from '../hosts/useHosts';
 import { AddressField } from './fields';
-import { groupFingerprint } from './identity';
 import { syncFederatedRenewals } from './federatedRenewal';
 import { checkKnownPin, loginWithAccountServer, probeTarget, type PairingTarget } from './pairingService';
 
@@ -31,7 +30,7 @@ export function AccountServerForm({ prefillAddress, onPaired }: { prefillAddress
     dialogs.confirm({
       title: t('confirmFingerprintTitle'),
       description: t('confirmTrustAccountBody'),
-      details: t('confirmTrustDetails', { address: target.address, fingerprint: groupFingerprint(target.fingerprint) }),
+      details: t('confirmTrustDetails', { address: target.address }),
       detailsLabel: t('metaTechnicalDetails'),
       confirmLabel: t('confirmTrustButton'),
       cancelLabel: t('cancelButton'),
@@ -60,19 +59,26 @@ export function AccountServerForm({ prefillAddress, onPaired }: { prefillAddress
   return (
     <View style={{ gap: Spacing.lg }}>
       <AddressField value={address} onChange={setAddress} error={touched && !address.trim() ? t('requiredLabel') : null} />
-      <View>
+      <View style={{ gap: Spacing.sm }}>
         <Text style={LumenType.meta} color={c.onSurfaceVariant}>{t('accountServerPick')}</Text>
-        {(hosts ?? []).map((h) => (
-          <Row
-            key={h.id}
-            title={h.label}
-            subtitle={h.address}
-            selected={serverId === h.id}
-            lead={<DuoIcon icon={Server} size={24} color={c.onSurfaceVariant} />}
-            trailing={serverId === h.id ? <Check size={20} color={c.primary} /> : undefined}
-            onPress={() => setServerId(h.id)}
-          />
-        ))}
+        {hosts?.length ? (
+          <GroupedCard padded={false}>
+            {hosts.map((h, i) => (
+              <Fragment key={h.id}>
+                {i > 0 ? <View style={{ height: 1, backgroundColor: c.rule }} /> : null}
+                <Row
+                  title={h.label}
+                  // Two computers with one name are told apart by address.
+                  subtitle={hosts.some((o) => o.id !== h.id && o.label === h.label) ? h.address : undefined}
+                  selected={serverId === h.id}
+                  lead={<Emoji name="monitor" size={28} />}
+                  trailing={serverId === h.id ? <Check size={20} color={c.primary} /> : undefined}
+                  onPress={() => setServerId(h.id)}
+                />
+              </Fragment>
+            ))}
+          </GroupedCard>
+        ) : null}
         {touched && !serverId ? <Text style={LumenType.meta} color={c.error}>{t('requiredLabel')}</Text> : null}
       </View>
       <Text style={LumenType.meta} color={c.onSurfaceVariant}>{t('accountServerHint')}</Text>

@@ -3,10 +3,13 @@ import type { TransferRecord } from '../../core/native';
 /** One file being copied between computers through this phone: first downloaded from the source, then uploaded to the destination. */
 export type RelayJob = { downloadId: string; destHostId: string; destDir: string; name: string };
 
+/** The download half of a copy between computers: its file is a staging copy, not something saved on the phone. */
+export const isRelayDownload = (r: TransferRecord): boolean => r.destPath.includes(`/relay/${r.id}/`);
+
 export type RelayStep = {
   /** Downloads that finished: start their upload. */
   start: { job: RelayJob; localPath: string }[];
-  /** Jobs to forget: the download failed or was cancelled, or its record is gone (removed by the user). */
+  /** Jobs to forget: the download was cancelled or its record is gone (removed by the user). A failed one can be retried. */
   drop: string[];
 };
 
@@ -19,9 +22,8 @@ export function planRelay(jobs: RelayJob[], records: TransferRecord[]): RelaySte
   const step: RelayStep = { start: [], drop: [] };
   for (const job of jobs) {
     const r = byId.get(job.downloadId);
-    if (!r) step.drop.push(job.downloadId);
+    if (!r || r.state === 'CANCELLED') step.drop.push(job.downloadId);
     else if (r.state === 'DONE') step.start.push({ job, localPath: r.destPath });
-    else if (r.state === 'FAILED' || r.state === 'CANCELLED') step.drop.push(job.downloadId);
   }
   return step;
 }

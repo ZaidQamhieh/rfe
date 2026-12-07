@@ -113,13 +113,13 @@ func (a shareAdapter) Revoke(c api.ShareCaller, hash string) ([]audit.Event, err
 	return events(ev), err
 }
 
-func (a shareAdapter) Resolve(token, ip string) (*api.ShareDownload, error) {
-	d, err := a.svc.Resolve(token, ip)
+func (a shareAdapter) Resolve(token, ip string, ranged bool) (*api.ShareDownload, error) {
+	d, err := a.svc.Resolve(token, ip, ranged)
 	if err != nil {
 		return nil, err
 	}
 	return &api.ShareDownload{
-		Content: d.Content, Name: d.Name, ModTime: d.ModTime, Header: d.Header, RecordErr: d.RecordErr, Close: d.Close,
+		Content: d.Content, Name: d.Name, ModTime: d.ModTime, Header: d.Header, RecordErr: d.RecordErr, Close: d.Close, Claim: d.Claim,
 	}, nil
 }
 

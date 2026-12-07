@@ -1,6 +1,7 @@
 package expo.modules.rfetransport
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -35,6 +36,20 @@ object ExternalFiles {
     val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri(ctx, file))
       .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return startActivitySafely(ctx, chooser)
+  }
+
+  /** The system share sheet for several files. The ClipData carries the read grant to every URI. */
+  fun shareAll(ctx: Context, files: List<File>, mime: String): Boolean {
+    if (files.isEmpty()) return false
+    val uris = ArrayList(files.map { uri(ctx, it) })
+    val clip = ClipData.newRawUri(null, uris.first())
+    uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+    val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(mime).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = clip
+    val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    chooser.clipData = clip
     return startActivitySafely(ctx, chooser)
   }
 

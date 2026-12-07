@@ -14,7 +14,7 @@ describe('ICU subset', () => {
     expect(format(m, { count: 0, host: 'A' })).toBe('0 results in A');
   });
   it('formats a real Flutter string', () => {
-    expect(t('freeOfTotalDrives', { free: '1 GB', total: '2 GB', count: 2 })).toBe('1 GB free of 2 GB · 2 drives');
+    expect(t('driveCapacityLine', { used: '1 GB', total: '3 GB', free: '2 GB' })).toBe('Used 1 GB of 3 GB · 2 GB free');
   });
   it('every shipped string parses without throwing', () => {
     const params = new Proxy({}, { get: () => 3 }) as Record<string, number>;

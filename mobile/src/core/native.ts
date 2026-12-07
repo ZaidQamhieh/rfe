@@ -56,6 +56,9 @@ export const transfers = {
     parseRecord(await Rfe.transferEnqueue(id, hostId, address, remotePath, destPath)),
   enqueueUpload: async (id: string, hostId: string, address: string, localPath: string, remotePath: string, overwrite: boolean, deleteSource: boolean) =>
     parseRecord(await Rfe.transferEnqueueUpload(id, hostId, address, localPath, remotePath, overwrite, deleteSource)),
+  /** A file already on the phone, listed as a finished download. */
+  recordDone: async (id: string, hostId: string, remotePath: string, destPath: string) =>
+    parseRecord(await Rfe.transferRecordDone(id, hostId, remotePath, destPath)),
   resume: (id: string) => Rfe.transferResume(id),
   pause: (id: string) => Rfe.transferPause(id),
   cancel: (id: string) => Rfe.transferCancel(id),
@@ -84,6 +87,7 @@ export const offlineBodies = {
 export const openPublicUri = (uri: string, mime: string) => Rfe.openPublicUri(uri, mime);
 export const openFileExternal = (path: string, mime: string) => Rfe.openFileExternal(path, mime);
 export const shareFileExternal = (path: string, mime: string) => Rfe.shareFileExternal(path, mime);
+export const shareFilesExternal = (paths: string[], mime: string) => Rfe.shareFilesExternal(paths, mime);
 export const appBuild = () => Rfe.appBuild();
 /** Downloads to [destPath] from [offset]; when the server ignored the resume, the native side deletes the partial file, so this starts from 0. */
 export const publicDownload = async (id: string, url: string, destPath: string, offset: number) => {
@@ -95,6 +99,9 @@ export const publicDownload = async (id: string, url: string, destPath: string, 
   }
 };
 export const sha256File = (path: string) => Rfe.sha256File(path);
+/** Shows one notification in the photo backup channel; does nothing when notifications are not allowed. */
+export const notifyUser = (title: string, text: string, kind: 'run' | 'stopped' | 'weekly') => Rfe.notifyUser(title, text, kind);
+export const publicDownloadCancel = (id: string) => Rfe.publicDownloadCancel(id);
 export const canInstallPackages = () => Rfe.canInstallPackages();
 export const openInstallSettings = () => Rfe.openInstallSettings();
 export const installApk = (path: string) => Rfe.installApk(path);

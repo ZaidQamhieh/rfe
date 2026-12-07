@@ -1,83 +1,78 @@
-import { Battery, CalendarClock, CircleCheck, CirclePause, Clock, Image as ImageIcon, Images, LoaderCircle, Monitor, RotateCcw, Smartphone, TriangleAlert, Wifi, type LucideIcon } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
+import { ignoreError } from '../../core/log';
+import { MoreVertical } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking } from 'react-native';
 
-import { Button, Text, useDialogs, useToast } from '../../design/components';
+import { Button, Emoji, Group, Menu, Pressable, Ring, Text, useDialogs, useToast, type RingTone } from '../../design/components';
 import { LumenType } from '../../design/lumen';
-import { Spacing } from '../../design/tokens';
+import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
 import { transfers } from '../../core/native';
 import { humanizeError } from '../../core/humanizeError';
-import { AlbumPickerSheet } from '../../features/photoBackup/AlbumPickerSheet';
-import { assetIdFromTransferId, defaultBackupHostId, nextSetupStep, soleHostId, type PhotoBackupPrefs } from '../../features/photoBackup/photoBackupLogic';
-import { listAlbums, photoBackupStore, requestPhotoAccess, resetPhotoBackupRecord, runPhotoBackup, type AlbumInfo, type BackupResult } from '../../features/photoBackup/photoBackupService';
-import { backupStatus, type BackupStatus, type StatusAction, type StatusState } from '../../features/photoBackup/photoBackupStatus';
+import { useHosts } from '../../features/hosts/useHosts';
+import { PauseSheet } from '../../features/photoBackup/PauseSheet';
+import { BackupPage, Hero, LinkRow, Primary } from '../../features/photoBackup/parts';
+import { assetIdFromTransferId, defaultBackupHostId, type PauseChoice } from '../../features/photoBackup/photoBackupLogic';
+import { countedUploadIds, pauseBackup, photoBackupStore, requestPhotoAccess, resetPhotoBackupRecord, resumeBackup, runPhotoBackup, type BackupResult } from '../../features/photoBackup/photoBackupService';
+import { backupStatus, type BackupStatus } from '../../features/photoBackup/photoBackupStatus';
 import { useBackupHostStates } from '../../features/photoBackup/useBackupHostStates';
 import { useComputerReached } from '../../features/photoBackup/useComputerReached';
-import { useHosts } from '../../features/hosts/useHosts';
-import { InfoRow, SettingsPage, SettingsSection, ToggleRow, ValueRow } from '../../features/settings/parts';
+import { usePrefs } from '../../features/photoBackup/usePrefs';
+import { clockTime } from '../../features/photoBackup/when';
 
 /** Delay before the backed-up count is re-read after an upload finishes. */
 const COUNT_REFRESH_DELAY_MS = 400;
-const none: PhotoBackupPrefs ={ enabled: false, hostId: null, deviceName: null, wifiOnly: true, chargingOnly: false, albumIds: [], scheduled: false };
-
-/** The status icon: words carry the state, the icon repeats it so colour is never the only signal. */
-function statusIcon(state: StatusState): LucideIcon {
-  if (state === 'running' || state === 'stillUploading') return LoaderCircle;
-  if (state === 'pausedWifi' || state === 'pausedCharging') return CirclePause;
-  if (state === 'upToDate') return CircleCheck;
-  return ATTENTION_STATES.has(state) ? TriangleAlert : Clock;
-}
-
-const ATTENTION_STATES: ReadonlySet<StatusState> = new Set<StatusState>(['chooseComputer', 'unreachable', 'notAccepted', 'couldNotPrepare', 'noDestination', 'permissionDenied', 'phoneRemoved', 'albumsGone', 'policyBlocked']);
 const FINISHED_UPLOAD_STATES: ReadonlySet<string> = new Set(['DONE', 'FAILED', 'CANCELLED']);
+const HERO_EMOJI = 64;
+
+type Action = { label: string; onPress: () => void };
 
 export default function PhotoBackup() {
+  const c = useScheme();
   const toast = useToast();
   const dialogs = useDialogs();
   const hosts = useHosts();
   const router = useRouter();
-  const [settingUp, setSettingUp] = useState(false);
-  const [prefs, setPrefs] = useState<PhotoBackupPrefs>(none);
-  const [loaded, setLoaded] = useState(false);
+  const { prefs, loaded, update } = usePrefs();
   const [backedUp, setBackedUp] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [albums, setAlbums] = useState<AlbumInfo[] | null>(null);
-  const [picking, setPicking] = useState(false);
-  // What the latest run or permission request ended with, and how many of its photos are still uploading: the status row reads both.
+  const [pausing, setPausing] = useState(false);
+  // What the latest run or permission request ended with, and how many of its photos are still uploading: the hero reads both.
   const [last, setLast] = useState<BackupResult | null>(null);
   const [pending, setPending] = useState(0);
+  const [total, setTotal] = useState(0);
 
   // The count belongs to the chosen computer: picking another one shows what reached that one (nothing yet).
   const hostId = prefs.hostId;
   const refreshCount = useCallback(() => void photoBackupStore.doneCountFor(hostId).then(setBackedUp), [hostId]);
   useEffect(refreshCount, [refreshCount]);
+
+  // Uploads still going from an earlier visit (or from set-up) are shown as under way, so they can be paused.
   useEffect(() => {
-    let live = true;
-    void photoBackupStore
-      .load()
-      .then((p) => {
-        if (live) setPrefs(p);
-      })
-      .catch(() => undefined) // show the defaults rather than a screen that loads forever
-      .then(() => {
-        if (live) setLoaded(true);
-      });
-    return () => {
-      live = false;
-    };
+    void transfers.list().then((records) => {
+      const going = records.filter((r) => r.direction === 'UPLOAD' && assetIdFromTransferId(r.id) !== null && (r.state === 'RUNNING' || r.state === 'QUEUED'));
+      if (going.length === 0) return;
+      // No ids are followed for these, so any backup upload that ends counts one down.
+      setLast((l) => (l?.kind === 'permissionDenied' ? l : null));
+      setPending((n) => n || going.length);
+      setTotal((n) => n || going.length);
+    }, ignoreError('photo backup: uploads under way'));
   }, []);
 
   // Once the computers have been checked, "Back up to" names a connected one rather than a stale saved choice.
   const hostStates = useBackupHostStates(hosts);
   const settledHost = useRef(false);
+  // Uploads that ended, by transfer id: a small one can end before its run returns.
+  const finished = useRef(new Set<string>());
+  /** The uploads of the run on screen; empty when it names none, and then any backup upload counts. */
+  const following = useRef(new Set<string>());
   const reached = useComputerReached(hosts?.find((h) => h.id === prefs.hostId));
   useEffect(() => {
     if (!loaded || !hostStates || settledHost.current) return;
     settledHost.current = true;
     const id = defaultBackupHostId(prefs.hostId, hostStates);
-    if (id && id !== prefs.hostId) update({ hostId: id });
+    if (id && id !== prefs.hostId) void update({ hostId: id });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on the first complete check
   }, [loaded, hostStates]);
 
@@ -85,8 +80,13 @@ export default function PhotoBackup() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = transfers.subscribe((r) => {
-      if (assetIdFromTransferId(r.id) !== null && FINISHED_UPLOAD_STATES.has(r.state)) setPending((n) => Math.max(0, n - 1));
-      if (r.state !== 'DONE') return;
+      if (assetIdFromTransferId(r.id) !== null && FINISHED_UPLOAD_STATES.has(r.state) && !finished.current.has(r.id)) {
+        finished.current.add(r.id);
+        if (following.current.size > 0 && !following.current.has(r.id)) return;
+        setPending((n) => Math.max(0, n - 1));
+      }
+      // A photo the computer already had ends as FAILED and counts too.
+      if (r.state !== 'DONE' && r.state !== 'FAILED') return;
       clearTimeout(timer);
       timer = setTimeout(refreshCount, COUNT_REFRESH_DELAY_MS);
     });
@@ -96,192 +96,195 @@ export default function PhotoBackup() {
     };
   }, [refreshCount]);
 
-  function update(patch: Partial<PhotoBackupPrefs>, base: PhotoBackupPrefs = prefs) {
-    const next = { ...base, ...patch };
-    setPrefs(next);
-    void photoBackupStore.save(next);
-  }
+  const fail = (e: unknown) => toast.error(t('backupFailed', { error: humanizeError(e) }));
 
-  /** Records that photo access was refused: the status row shows it with an Open settings action, and a toast echoes it. */
+  /** Records that photo access was refused: the hero shows it with an Open settings action, and a toast echoes it. */
   function photoAccessRefused() {
     setLast({ kind: 'permissionDenied' });
     toast.error(t('backupStatusPhotoAccessOff'));
   }
 
-  /** Photo access is allowed now, so a refusal shown earlier no longer applies. */
-  function photoAccessGranted() {
+  async function turnOn() {
+    if (!(await requestPhotoAccess(prefs.includeVideos))) return photoAccessRefused();
     setLast((l) => (l?.kind === 'permissionDenied' ? null : l));
+    await update({ enabled: true });
   }
 
-  async function toggleEnabled(on: boolean) {
-    if (on) {
-      if (!(await requestPhotoAccess())) return photoAccessRefused();
-      photoAccessGranted();
-    }
-    update({ enabled: on });
-  }
-
-  /** Asks which paired computer to back up to; null when there is none or the question is dismissed. */
-  async function pickHost(): Promise<string | null> {
-    if (!hosts || hosts.length === 0) {
-      toast.info(t('noPairedPcs'));      return null;
-    }
-    return (await dialogs.choose<string>({ title: t('choosePc'), options: hosts.map((h) => ({ value: h.id, label: h.label })) })) || null;
-  }
-
-  async function chooseHost() {
-    const id = await pickHost();
-    if (id) update({ hostId: id });
-  }
-
-  /**
-   * Walks through whatever set-up is missing: add a computer (opens the pairing screen), choose one (skipped when only one
-   * is paired), allow photo access and switch backup on, then open the album picker. Stops quietly if a step is declined.
-   */
-  async function startSetup() {
-    const ids = (hosts ?? []).map((h) => h.id);
-    setSettingUp(true);
-    try {
-      let cur = prefs;
-      for (let step = nextSetupStep(cur, ids); step !== 'done'; step = nextSetupStep(cur, ids)) {
-        if (step === 'pairComputer') return void router.push('/pair');
-        if (step === 'chooseComputer') {
-          const id = soleHostId(ids) ?? (await pickHost());
-          if (!id) return;
-          cur = { ...cur, hostId: id };
-        } else {
-          if (!(await requestPhotoAccess())) return photoAccessRefused();
-          photoAccessGranted();
-          cur = { ...cur, enabled: true };
-        }
-      }
-      setPrefs(cur);
-      void photoBackupStore.save(cur);
-      await openAlbums(cur);
-    } catch (e) {
-      toast.error(t('backupFailed', { error: humanizeError(e) }));
-    } finally {
-      setSettingUp(false);
-    }
-  }
-
-  async function editNickname() {
-    const v = await dialogs.prompt({ title: t('deviceNicknameLabel'), placeholder: t('deviceNicknameHint'), initialValue: prefs.deviceName ?? '', helper: t('deviceNicknameHelper'), confirmLabel: t('saveButton'), allowEmpty: true });
-    if (v !== null) update({ deviceName: v.trim() === '' ? null : v.trim() });
-  }
-
-  async function openAlbums(base: PhotoBackupPrefs = prefs) {
-    try {
-      if (!(await requestPhotoAccess())) return photoAccessRefused();
-      photoAccessGranted();
-      const list = await listAlbums();
-      setAlbums(list);
-      // An album deleted on the phone must not stay in the count.
-      const live = new Set(list.map((a) => a.id));
-      const kept = base.albumIds.filter((id) => live.has(id));
-      if (kept.length !== base.albumIds.length) update({ albumIds: kept }, base);
-      setPicking(true);
-    } catch (e) {
-      toast.error(t('backupFailed', { error: humanizeError(e) }));
-    }
-  }
-
-  function toggleAlbum(id: string) {
-    const set = new Set(prefs.albumIds);
-    if (!set.delete(id)) set.add(id);
-    update({ albumIds: [...set] });
-  }
-
-  async function backUpNow() {
+  /** Follows a run: keeps its result for the hero, and offers to go past a Wi-Fi or charging limit once. */
+  async function follow(run: () => Promise<BackupResult>) {
     setBusy(true);
+    finished.current.clear();
+    following.current = new Set();
     try {
-      const result = await runPhotoBackup();
+      const result = await run();
       const inFlight = result.kind === 'enqueued' || result.kind === 'waiting' ? result.count : 0;
       setLast(result);
-      setPending(inFlight);
-      // The toast is a short echo of the status row's headline.
+      following.current = new Set(inFlight > 0 ? countedUploadIds(result.kind === 'waiting' ? 'waiting' : 'queued') : []);
+      const ended = [...finished.current].filter((id) => following.current.size === 0 || following.current.has(id)).length;
+      setPending(Math.max(0, inFlight - ended));
+      setTotal(inFlight);
+      if (result.kind === 'skipped' && (result.reason === 'wifi' || result.reason === 'charging')) {
+        const reason = result.reason;
+        const once = await dialogs.confirm({
+          title: t('pbCantStartTitle'),
+          description: t(reason === 'wifi' ? 'backupWaitingWifi' : 'backupWaitingCharging'),
+          confirmLabel: t(reason === 'wifi' ? 'pbCopyMobileOnce' : 'pbCopyNowAnyway'),
+          cancelLabel: t('pbNotNow'),
+        });
+        if (once) await follow(() => runPhotoBackup({ once: reason }));
+        return;
+      }
+      // The toast is a short echo of the hero's heading.
       const s = statusFor(result, inFlight);
       const text = result.kind === 'upToDate' ? t('alreadyUpToDate') : t(s.headline.key, s.headline.params);
       if (s.tone === 'attention') toast.error(text);
       else toast.success(text);
     } catch (e) {
-      toast.error(t('backupFailed', { error: humanizeError(e) }));
+      fail(e);
     } finally {
       setBusy(false);
       refreshCount();
     }
   }
+  const backUpNow = () => void follow(() => runPhotoBackup());
 
-  /** The status for a given run result and in-flight count, using the current settings and backed-up count. */
+  const computer = hosts?.find((h) => h.id === prefs.hostId)?.label ?? '';
+
   function statusFor(result: BackupResult | null, inFlight: number): BackupStatus {
-    const computer = hosts?.find((h) => h.id === prefs.hostId)?.label ?? '';
     return backupStatus({ hostChosen: prefs.hostId !== null, enabled: prefs.enabled, computer, backedUp, pending: inFlight, last: result, reached });
   }
 
-  /** Runs the status row's action: try the backup again, reset the record, or open the system settings for photo access. */
-  function runStatusAction(a: StatusAction) {
-    if (a === 'tryAgain') void backUpNow();
-    else if (a === 'resetRecord') void resetRecord();
-    else if (a === 'openSettings') Linking.openSettings().catch((e: unknown) => toast.error(t('backupFailed', { error: humanizeError(e) })));
+  async function pause(choice: PauseChoice) {
+    setPausing(false);
+    try {
+      await pauseBackup(choice);
+      await update({}, await photoBackupStore.load());
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  async function resume() {
+    await follow(resumeBackup);
+    await update({}, await photoBackupStore.load());
   }
 
   async function resetRecord() {
     const ok = await dialogs.confirm({ title: t('resetBackupConfirmTitle'), description: t('resetBackupConfirmBody'), confirmLabel: t('resetButton'), cancelLabel: t('cancelButton'), destructive: true });
     if (!ok) return;
     await resetPhotoBackupRecord();
+    setLast(null);
+    setPending(0);
     refreshCount();
     toast.info(t('backupRecordCleared'));
   }
 
-  if (!loaded) return null;
-  const host = hosts?.find((h) => h.id === prefs.hostId);
-  const off = !prefs.enabled;
+  const menu = (
+    <Menu
+      accessibilityLabel={t('moreOptionsLabel')}
+      trigger={<MoreVertical size={22} color={c.onSurface} />}
+      items={[
+        ...(prefs.enabled ? [{ label: t('pbTurnOff'), onPress: () => void update({ enabled: false }) }] : []),
+        { label: t('resetBackupRecord'), destructive: true, onPress: () => void resetRecord() },
+      ]}
+    />
+  );
+
+  if (!loaded || !hosts) return null;
+  const chosen = hosts.some((h) => h.id === prefs.hostId);
   const status = statusFor(last, pending);
-  const showStatus = status.state !== 'notSetUp' && status.state !== 'off';
-  const actionLabel = status.action === 'tryAgain' ? t('tryAgainButton') : status.action === 'resetRecord' ? t('resetBackupRecord') : status.action === 'openSettings' ? t('openSettingsButton') : null;
-  // Until the computers are known there is nothing to decide, so no set-up card is drawn.
-  const setupStep = hosts ? nextSetupStep(prefs, hosts.map((h) => h.id)) : 'done';
+  const pausedUntil = typeof prefs.pause === 'object' && prefs.pause !== null ? prefs.pause.until : null;
+  // eslint-disable-next-line react-hooks/purity -- a pause that has run out only needs to be right when the page draws
+  const paused = prefs.enabled && prefs.pause !== null && (pausedUntil === null || pausedUntil > Date.now());
+  const running = status.state === 'running' || status.state === 'stillUploading';
+
+  let heading = t(status.headline.key, status.headline.params);
+  let line = status.detail ? t(status.detail.key, status.detail.params) : undefined;
+  let action: Action = { label: t('backUpNow'), onPress: backUpNow };
+  let tone: RingTone = status.tone === 'attention' ? 'stop' : status.tone === 'ok' ? 'go' : 'ink';
+
+  if (!chosen) {
+    heading = t('pbNotSetUp');
+    line = t('pbNotSetUpLine');
+    tone = 'ink';
+    action = hosts.length === 0 ? { label: t('photoBackupSetupAddComputer'), onPress: () => router.push('/pair') } : { label: t('photoBackupSetupButton'), onPress: () => router.push('/settings/backup/setup') };
+  } else if (status.state === 'permissionDenied') {
+    action = { label: t('openSettingsButton'), onPress: () => void Linking.openSettings().catch(fail) };
+  } else if (!prefs.enabled) {
+    heading = t('pbOffTitle');
+    line = t('enableBackupFirst');
+    tone = 'ink';
+    action = { label: t('pbTurnOn'), onPress: () => void turnOn().catch(fail) };
+  } else if (paused) {
+    heading = pausedUntil === null ? t('pbPaused') : t('pbPausedUntil', { time: clockTime(pausedUntil) });
+    line = prefs.pause === 'wifi' ? t('pbResumesOnWifi') : pausedUntil === null ? t('pbUntilYouStart') : t('pbResumesAt', { time: clockTime(pausedUntil) });
+    tone = 'ink';
+    action = { label: t('pbResumeNow'), onPress: () => void resume() };
+  } else if (running) {
+    action = { label: t('pbPause'), onPress: () => setPausing(true) };
+  } else if (status.action === 'tryAgain') {
+    action = { label: t('tryAgainButton'), onPress: backUpNow };
+  } else if (status.state === 'notAccepted') {
+    action = { label: t('pbSeeWhich'), onPress: () => router.push('/settings/backup/history') };
+  } else if (status.state === 'albumsGone') {
+    action = { label: t('pbChooseAlbums'), onPress: () => router.push('/settings/backup/albums') };
+  } else if (status.state === 'phoneRemoved') {
+    action = { label: t('photoBackupSetupAddComputer'), onPress: () => router.push('/pair') };
+  }
+
+  const sent = Math.max(0, total - pending);
+  const percent = running ? (total > 0 ? Math.round((sent / total) * 100) : 0) : !chosen || !prefs.enabled ? undefined : 100;
+  const showCount = !running && !paused && chosen && prefs.enabled && status.state === 'upToDate';
+  const ring = (
+    <Ring percent={percent} tone={tone} paused={paused} label={heading}>
+      {running ? (
+        <>
+          <Text style={LumenType.ringFigure}>{t('trPercent', { percent: percent ?? 0 })}</Text>
+          <Text muted style={LumenType.note}>{t('pbOfCount', { done: sent, total })}</Text>
+        </>
+      ) : showCount ? (
+        <>
+          <Text style={LumenType.ringFigure}>{String(backedUp)}</Text>
+          <Text muted style={LumenType.note}>{t('pbBackedUpWord')}</Text>
+        </>
+      ) : (
+        <Emoji name="image" size={HERO_EMOJI} />
+      )}
+    </Ring>
+  );
+
+  const albumsValue = prefs.albumIds.length === 0 ? t('allPhotos') : t('albumsSelected', { count: prefs.albumIds.length });
+  const whatValue = [prefs.includePhotos ? t('pbPhotos') : null, prefs.includeVideos ? t('pbVideos') : null].filter(Boolean).join(', ');
+  const whenValue = [prefs.wifiOnly ? t('onlyOnWifi') : t('pbAnyNetwork'), prefs.chargingOnly ? t('onlyWhileCharging') : null].filter(Boolean).join(' · ');
   return (
-    <SettingsPage>
-      {setupStep !== 'done' && (
-        <View style={{ gap: Spacing.sm }}>
-          <Text style={LumenType.sectionLabel}>{t('photoBackupSetupTitle')}</Text>
-          <Text muted style={LumenType.meta}>{t('photoBackupSetupBody')}</Text>
-          <Button size="lg" label={setupStep === 'pairComputer' ? t('photoBackupSetupAddComputer') : t('photoBackupSetupButton')} busy={settingUp} onPress={() => void startSetup()} />
-        </View>
-      )}
-      {showStatus && (
-        <SettingsSection>
-          <InfoRow icon={statusIcon(status.state)} title={t(status.headline.key, status.headline.params)} subtitle={status.detail ? t(status.detail.key, status.detail.params) : undefined} />
-          {actionLabel && (
-            <View style={{ paddingHorizontal: Spacing.md }}>
-              <Button label={actionLabel} onPress={() => runStatusAction(status.action)} />
-            </View>
-          )}
-        </SettingsSection>
-      )}
-      <SettingsSection>
-        <ToggleRow icon={Images} title={t('enablePhotoBackup')} subtitle={t('photoBackupSubtitle')} value={prefs.enabled} onChange={(v) => void toggleEnabled(v)} />
-        <ValueRow icon={Monitor} title={t('backUpTo')} value={host?.label ?? t('choosePc')} onPress={() => void chooseHost()} />
-        <ValueRow icon={Smartphone} title={t('deviceNicknameLabel')} value={prefs.deviceName ?? ''} onPress={() => void editNickname()} />
-        <ValueRow icon={ImageIcon} title={t('albumsToBackUp')} value={prefs.albumIds.length === 0 ? t('allPhotos') : t('albumsSelected', { count: prefs.albumIds.length })} onPress={() => void openAlbums()} />
-        <ToggleRow icon={Wifi} title={t('onlyOnWifi')} value={prefs.wifiOnly} onChange={(v) => update({ wifiOnly: v })} />
-        <ToggleRow icon={Battery} title={t('onlyWhileCharging')} value={prefs.chargingOnly} onChange={(v) => update({ chargingOnly: v })} />
-        <ToggleRow icon={CalendarClock} title={t('backUpAutomatically')} subtitle={t('backUpAutomaticallyHint')} value={prefs.scheduled} disabled={off} onChange={(v) => update({ scheduled: v })} />
-      </SettingsSection>
-      <View style={{ gap: Spacing.sm }}>
-        {off && <Text muted style={[LumenType.meta, { textAlign: 'center' }]}>{t('enableBackupFirst')}</Text>}
-        <Button size="lg" label={t('backUpNow')} disabled={off} busy={busy} onPress={() => void backUpNow()} />
-      </View>
-      <SettingsSection title={t('photoBackupHistory')}>
-        <InfoRow icon={Clock} title={backedUp === 0 ? t('noPhotosBackedUp') : t('photosBackedUp', { count: backedUp })} />
-      </SettingsSection>
-      {/* Set well apart from "Back up now" and drawn in the stop colour, so a stray tap at the fold cannot land on it. */}
-      <View style={{ gap: Spacing.sm, marginTop: Spacing.xl }}>
-        <Text muted style={LumenType.meta}>{t('resetBackupHint')}</Text>
-        <Button kind="outlined" destructive label={t('resetBackupRecord')} renderIcon={(k) => <RotateCcw size={18} color={k} />} onPress={() => void resetRecord()} />
-      </View>
-      <AlbumPickerSheet visible={picking} albums={albums ?? []} selected={new Set(prefs.albumIds)} onToggle={toggleAlbum} onClear={() => update({ albumIds: [] })} onClose={() => setPicking(false)} />
-    </SettingsPage>
+    <BackupPage>
+      <Stack.Screen options={{ title: t('photoBackupTitle'), headerTitleAlign: 'center', headerRight: chosen ? () => menu : undefined }} />
+      <Hero heading={heading} line={line} alert={status.tone === 'attention'}>
+        {running ? (
+          <Pressable accessibilityLabel={t('pbSeeProgress')} onPress={() => router.push('/settings/backup/copying')}>{ring}</Pressable>
+        ) : (
+          ring
+        )}
+      </Hero>
+      <Primary>
+        <Button size="lg" label={action.label} busy={busy} onPress={action.onPress} />
+      </Primary>
+      {chosen ? (
+        <>
+          <Group>
+            <LinkRow emoji="monitor" title={t('backUpTo')} subtitle={prefs.deviceName ? t('pbComputerFolder', { computer, folder: prefs.deviceName }) : computer} onPress={() => router.push('/settings/backup/dest')} />
+            <LinkRow emoji="image" title={t('pbAlbums')} subtitle={albumsValue} onPress={() => router.push('/settings/backup/albums')} />
+            <LinkRow emoji="folder" title={t('pbWhatToCopy')} subtitle={whatValue} onPress={() => router.push('/settings/backup/include')} />
+            <LinkRow emoji="phone" title={t('pbWhen')} subtitle={whenValue} onPress={() => router.push('/settings/backup/when')} />
+          </Group>
+          <Group>
+            <LinkRow emoji="trash" title={t('pbFreeUpSpace')} onPress={() => router.push('/settings/backup/free')} />
+            <LinkRow emoji="info" title={t('pbNotifications')} onPress={() => router.push('/settings/backup/notifications')} />
+            <LinkRow emoji="inbox" title={t('pbHistory')} subtitle={backedUp === 0 ? t('noPhotosBackedUp') : t('photosBackedUp', { count: backedUp })} onPress={() => router.push('/settings/backup/history')} />
+          </Group>
+        </>
+      ) : null}
+      <PauseSheet visible={pausing} onClose={() => setPausing(false)} onPick={(choice) => void pause(choice)} />
+    </BackupPage>
   );
 }

@@ -1,5 +1,4 @@
 import { Redirect, Tabs } from 'expo-router';
-import { ArrowUpDown, Monitor, Smartphone } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 
 import { BottomNav, type NavDestination } from '../../design/components/BottomNav';
@@ -17,9 +16,9 @@ const HIDDEN_ROUTES = ['files'] as const;
 /** The nav: Computers (Home plus the file browser opened from it), This phone, and Transfers with its live count. */
 function destinations(activeTransfers: number): NavDestination[] {
   return [
-    { name: 'index', label: t('navComputers'), Icon: Monitor, also: [...HIDDEN_ROUTES] },
-    { name: 'phone', label: t('navThisPhone'), Icon: Smartphone },
-    { name: 'transfers', label: t('navTransfers'), Icon: ArrowUpDown, count: activeTransfers },
+    { name: 'index', label: t('navComputers'), emoji: 'folder', also: [...HIDDEN_ROUTES] },
+    { name: 'phone', label: t('navThisPhone'), emoji: 'phone_plain' },
+    { name: 'transfers', label: t('navTransfers'), emoji: 'transfers_plain', count: activeTransfers },
   ];
 }
 

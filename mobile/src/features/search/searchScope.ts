@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import { basenameOf, isFsRoot, parentDirOf } from '../explorer/paths';
-import { SIZE_PRESETS, CATEGORY_LABEL, activeFilterCount, type SearchFilters } from './searchLogic';
+import { SIZE_PRESETS, CATEGORY_LABEL, type SearchFilters } from './searchLogic';
 
 /** The words on the scope chips of the search screen. `folder` is null when the search was opened at a computer's top level (no folder to narrow to). */
 export type ScopeLabels = { computer: string; folder: string | null; type: string; size: string };
@@ -26,25 +26,4 @@ export function parentFolderName(path: string): string {
 /** Where the results come from, as a phrase for "N found on …" and "Nothing called … on …": the folder's name when searching from it, else the computer's. */
 export function scopePhrase(fromHere: boolean, labels: ScopeLabels): string {
   return fromHere && labels.folder ? labels.folder : labels.computer;
-}
-
-/** What tapping a scope chip does: change the filters, search every computer instead, or open the filter sheet. */
-export type ScopeChipAction = { kind: 'filters'; patch: Partial<SearchFilters> } | { kind: 'allComputers' } | { kind: 'openFilters' };
-type ScopeChip = { key: 'all' | 'folder' | 'content' | 'type' | 'size' | 'more'; label: string; selected: boolean; dropdown?: boolean; action: ScopeChipAction };
-
-/**
- * The chips under the search box, in order. They are filters and scopes only: the computer being searched is not one of
- * them (it is chosen with the computer switcher), and the folder chip toggles so the search can return to the whole computer.
- */
-export function scopeChips(filters: SearchFilters, labels: ScopeLabels, opts: { canSearchContent: boolean }): ScopeChip[] {
-  const inFolder = filters.fromHere && labels.folder !== null;
-  const chips: ScopeChip[] = [{ key: 'all', label: t('searchScopeAllComputers'), selected: false, action: { kind: 'allComputers' } }];
-  if (labels.folder !== null) chips.push({ key: 'folder', label: labels.folder, selected: inFolder, action: { kind: 'filters', patch: { fromHere: !inFolder } } });
-  if (opts.canSearchContent) chips.push({ key: 'content', label: t('searchInsideFiles'), selected: filters.content, action: { kind: 'filters', patch: { content: !filters.content } } });
-  chips.push(
-    { key: 'type', label: labels.type, selected: filters.categories.length > 0, dropdown: true, action: { kind: 'openFilters' } },
-    { key: 'size', label: labels.size, selected: filters.size !== 'any', dropdown: true, action: { kind: 'openFilters' } },
-    { key: 'more', label: t('searchFiltersTooltip'), selected: activeFilterCount(filters) > 0, dropdown: true, action: { kind: 'openFilters' } },
-  );
-  return chips;
 }

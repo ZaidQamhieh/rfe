@@ -22,10 +22,13 @@ export const EMOJI_ALIAS = {
 /** Every emoji file name (for example `file_folder`) plus the short aliases (for example `folder`). */
 export type EmojiName = EmojiFile | keyof typeof EMOJI_ALIAS;
 
+/** The owner's picks drawn over the Fluent originals (design/mobile-redesign/ring-color.js `SWAP`). */
+const SWAP: Partial<Record<EmojiFile, EmojiFile>> = { computer_disk: 'drive_disk', musical_notes: 'audio_bars', mobile_phone: 'phone_plain' };
+
 /** The inlined svg for [name], resolving a short alias to its file. */
 export function emojiSource(name: EmojiName): string {
   const file: EmojiFile = name in EMOJI_ALIAS ? EMOJI_ALIAS[name as keyof typeof EMOJI_ALIAS] : (name as EmojiFile);
-  return EMOJI_SVG[file];
+  return EMOJI_SVG[SWAP[file] ?? file];
 }
 
 const HEX_FILL = /fill="#([0-9a-fA-F]{6})"/g;

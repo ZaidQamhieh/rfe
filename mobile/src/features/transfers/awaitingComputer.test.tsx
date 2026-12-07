@@ -9,7 +9,6 @@ import { TransfersScreen } from './TransfersScreen';
 
 const mockList = jest.fn();
 let mockAttemptsLeft = false;
-const mockChoose = jest.fn();
 const mockCancel = jest.fn((_id: string) => Promise.resolve());
 const mockResume = jest.fn((_id: string) => Promise.resolve());
 const mockToastError = jest.fn();
@@ -27,6 +26,8 @@ jest.mock('../../core/native', () => ({
 jest.mock('../../services', () => ({ clientForHost: jest.fn(), hostStore: { listHosts: async () => [{ id: 'h1', label: 'PC', address: 'a' }] } }));
 jest.mock('../../state/density', () => ({ useAppDensity: () => 'comfortable' }));
 jest.mock('../../design/density', () => ({ rowDensity: () => ({}) }));
+jest.mock('../../design/components/useReducedMotion', () => ({ useReducedMotion: () => true }));
+jest.mock('../../design/components/Card', () => ({ CardRow: ({ children }: { children: ReactNode }) => children, Group: ({ children }: { children: ReactNode }) => children }));
 jest.mock('../../design/theme', () => ({ useScheme: () => ({}) }));
 jest.mock('../../design/components/ProgressBar', () => ({ ProgressBar: () => null }));
 jest.mock('../../design/components/RetryButton', () => ({ RetryButton: ({ onRetry, ...p }: { onRetry: () => void }) => jest.requireActual('react').createElement('Button', { ...p, onPress: onRetry }) }));
@@ -38,8 +39,9 @@ jest.mock('../../design/components', () => {
     Button: host('Button'),
     AppBarIconButton: host('IconButton'),
     DuoIcon: () => null,
+    Ring: host('Ring'),
     Emoji: () => null,
-    useDialogs: () => ({ choose: mockChoose }),
+    useDialogs: () => ({ choose: jest.fn() }),
     useToast: () => ({ info: jest.fn(), error: mockToastError, success: jest.fn() }),
   };
 });
@@ -73,7 +75,7 @@ describe('a transfer waiting for an offline computer', () => {
     await answer(false);
     await show();
     expect(screenText()).toContain('Waiting for computer');
-    expect(screenText()).not.toContain('Couldn’t finish');
+    expect(screenText()).not.toContain('Failed');
     expect(screenText()).not.toContain('Trying again soon');
   });
 
@@ -82,65 +84,64 @@ describe('a transfer waiting for an offline computer', () => {
     await answer(true);
     await show();
     expect(screenText()).toContain('Waiting for computer');
-    expect(screenText()).not.toContain('Couldn’t finish');
+    expect(screenText()).not.toContain('Failed');
   });
 
   it('could not finish once the computer answers and no attempt is left', async () => {
     await answer(false);
     await show();
     await answer(true);
-    expect(screenText()).toContain('Couldn’t finish');
+    expect(screenText()).toContain('Failed');
     expect(screenText()).not.toContain('Waiting for computer');
   });
 
   it('does not wait for a computer that is no longer paired', async () => {
     await show({ ...failed, hostId: 'forgotten' });
-    expect(screenText()).toContain('Couldn’t finish');
+    expect(screenText()).toContain('Failed');
     expect(screenText()).not.toContain('Waiting for computer');
   });
 
   it('keeps other failures under could not finish', async () => {
     await answer(false);
     await show({ ...failed, error: 'FORBIDDEN: no' });
-    expect(screenText()).toContain('Couldn’t finish');
+    expect(screenText()).toContain('Failed');
     expect(screenText()).not.toContain('Waiting for computer');
   });
 });
 
 describe('the actions of a waiting transfer', () => {
   const button = (label: string) => nodes('Button').find((n) => n.props.label === label);
-  // The first icon button is the screen's own menu; the second belongs to the only row.
-  const openRowMenu = () => act(async () => nodes('IconButton')[1].props.onPress());
-  const offered = () => mockChoose.mock.calls[0][0].options.map((o: { label: string }) => o.label);
+  const openRow = () => act(async () => tree.root.findAll((n) => n.props.accessibilityState?.expanded !== undefined && !!n.props.onPress)[0].props.onPress());
+  const press = (label: string) => act(async () => button(label)!.props.onPress());
   beforeEach(() => answer(false));
 
   it('offers cancel and removal, and cancels the transfer', async () => {
-    mockChoose.mockResolvedValue('cancel');
     await show();
-    await openRowMenu();
-    expect(offered()).toEqual(['Cancel', 'Remove from list']);
+    await openRow();
+    expect(button('Remove from list')).toBeDefined();
+    await press('Cancel');
     expect(mockCancel.mock.calls).toEqual([['d1']]);
   });
 
   it('says so when the cancel is refused', async () => {
-    mockChoose.mockResolvedValue('cancel');
     mockCancel.mockRejectedValueOnce(new Error('engine gone'));
     await show();
-    await openRowMenu();
+    await openRow();
+    await press('Cancel');
     expect(mockToastError).toHaveBeenCalledTimes(1);
   });
 
   it('retries at once from the row', async () => {
     await show();
-    await act(async () => button('Retry now')!.props.onPress());
+    await press('Retry now');
     expect(mockResume.mock.calls).toEqual([['d1']]);
   });
 
   it('offers no cancel for a transfer that could not finish', async () => {
-    mockChoose.mockResolvedValue(null);
     await show({ ...failed, error: 'FORBIDDEN: no' });
-    await openRowMenu();
-    expect(offered()).toEqual(['Remove from list']);
+    await openRow();
+    expect(button('Cancel')).toBeUndefined();
+    expect(button('Remove from list')).toBeDefined();
     expect(button('Retry')).toBeDefined();
   });
 });

@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ring · The rest of the app</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>
+body.g main{max-width:none}
+.scr{position:relative;--paper:#f9f9f6;--sheet:#eeeeeb;--ink:#1c1d1a;--ink-2:#51534c;--ink-3:#676961;--fill:#e8e8e5;--fill-2:rgba(28,29,26,.08);--rule:rgba(28,29,26,.09);--rule-2:rgba(28,29,26,.18);--ac:#1a1a1a;--on-ac:#fff;--go:#3f7d32;--wait:#9a5b0b;--stop:#b3261e;background:var(--paper);color:var(--ink)}
+.scr.dark{--paper:#131514;--sheet:#1f2120;--ink:#ececea;--ink-2:#adb0ae;--ink-3:#8f9290;--fill:#2a2c2b;--fill-2:rgba(255,255,255,.08);--rule:rgba(255,255,255,.09);--rule-2:rgba(255,255,255,.18);--ac:#f2f2f0;--on-ac:#0e0e0e;--go:#8fcf7a;--wait:#e2a65c;--stop:#f0716b}
+.groups{display:flex;flex-direction:column;gap:40px}.gr>h2{margin:0 0 4px;font:500 22px/28px system-ui}.gr>p{margin:0 0 16px;max-width:70ch;opacity:.75}
+.row8{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}.row8 figure{margin:0}.row8 figcaption{padding:8px 4px;font:500 13px/18px system-ui;max-width:380px}
+.z{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.z-top{display:flex;align-items:center;height:56px;padding:0 4px;flex:none}.z-top h3{flex:1;margin:0;text-align:center;font:500 20px/28px var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.z-top i{width:48px;height:48px;display:grid;place-items:center;flex:none;font-style:normal}
+.z-lb{padding:12px 32px 8px;font:500 13px/16px var(--sans);color:var(--ink-3);flex:none}
+.z-card{margin:0 16px 4px;border-radius:28px;background:var(--sheet);overflow:hidden;flex:none}
+.z-row{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 16px}.z-row+.z-row{box-shadow:inset 0 1px 0 var(--rule)}
+.z-row>.t{flex:1;min-width:0}.z-row b{display:block;font:500 15px/20px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.z-row small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2)}
+.z-row>.l{width:22px;display:grid;place-items:center;color:var(--ink-2);flex:none}.z-row>.th{width:48px;height:48px;border-radius:24px;background:var(--fill);display:grid;place-items:center;color:var(--ink-2);flex:none;font:500 11px var(--mono)}
+.z-row.red b,.z-row.red>.l{color:var(--stop)}
+.z-sm{height:36px;padding:0 14px;border-radius:18px;box-shadow:inset 0 0 0 1px var(--rule-2);display:grid;place-items:center;font:500 13px var(--sans);white-space:nowrap;flex:none}
+.z-sw{width:52px;height:32px;border-radius:16px;background:var(--fill-2);position:relative;flex:none}.z-sw:after{content:'';position:absolute;top:8px;left:8px;width:16px;height:16px;border-radius:8px;background:var(--ink-2)}.z-sw.on{background:var(--ac)}.z-sw.on:after{top:4px;left:24px;width:24px;height:24px;border-radius:12px;background:var(--on-ac)}
+.z-rd{width:24px;height:24px;border-radius:12px;box-shadow:inset 0 0 0 2px var(--ink-3);flex:none}.z-rd.on{box-shadow:inset 0 0 0 7px var(--ink)}
+.z-pill{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;margin:12px 16px 4px;border-radius:26px;background:var(--ac);color:var(--on-ac);font:500 16px/20px var(--sans);flex:none}
+.z-pill.red{background:var(--stop);color:#fff}.z-pill.off{background:var(--fill-2);color:var(--ink-3)}
+.z-txt{height:48px;display:grid;place-items:center;font:500 15px var(--sans);flex:none}.z-txt.red{color:var(--stop)}
+.z-hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:12px 24px 4px;gap:4px;flex:none}.z-hero h4{margin:8px 0 0;font:500 22px/28px var(--sans)}.z-hero p{margin:0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.z-hero+.z-card,.z-hero+.z-note{margin-top:12px}.z-ring{width:168px;height:168px;border-radius:84px;box-shadow:inset 0 0 0 8px var(--fill-2);display:grid;place-items:center;align-content:center;color:var(--ink-2)}.z-ring.full{box-shadow:inset 0 0 0 8px var(--ink);color:var(--ink)}.z-ring.go{box-shadow:inset 0 0 0 8px var(--go);color:var(--go)}.z-ring.bad{box-shadow:inset 0 0 0 8px var(--stop);color:var(--stop)}.z-ring b{font:500 30px/40px var(--mono)}.z-ring small{font:400 13px/18px var(--sans);color:var(--ink-2)}
+.z-note{margin:4px 24px 8px;font:400 13px/18px var(--sans);color:var(--ink-2);flex:none}
+.z-ov{position:absolute;inset:0;z-index:9;background:rgba(0,0,0,.45);display:flex;flex-direction:column;justify-content:flex-end}
+.z-sheet{background:var(--paper);border-radius:32px 32px 0 0;padding:12px 0 24px;max-height:calc(100% - 64px);overflow:hidden;display:flex;flex-direction:column}.z-sheet>.h{width:40px;height:4px;border-radius:2px;background:var(--rule-2);margin:0 auto 12px;flex:none}.z-sheet h4,.z-dlg h4{margin:0;text-align:center;font:500 20px/28px var(--sans);padding:0 16px}.z-sheet>p{margin:4px 24px 12px;text-align:center;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.z-dlg .z-pill{height:44px;border-radius:22px}.z.pv .z-doc{flex:1 1 0;min-height:0}.z.pv .z-bar{margin-top:auto}.z-art{flex:1;min-height:0;overflow:hidden}.z-art.up{margin:0 8px;border-radius:16px;filter:brightness(.82)}.z-psh{flex:none;background:var(--sheet);border-radius:32px 32px 0 0;padding:8px 14px 14px;display:flex;flex-direction:column;align-items:center}.z-psh .h{width:32px;height:4px;border-radius:2px;background:var(--rule-2);margin-bottom:12px}.z-psh b{font:500 15px/20px var(--sans)}.z-psh small{font:400 12px/16px var(--sans);color:var(--ink-2)}.z-psh .cr{display:flex;gap:6px;align-self:stretch;margin-top:12px;align-items:center}.z-psh .cr i{width:44px;height:44px;border-radius:22px;box-shadow:inset 0 0 0 1px var(--rule-2);display:grid;place-items:center;flex:none}.z-psh .cr span{flex:1;height:48px;border-radius:24px;margin-left:4px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font:500 15px var(--sans)}.z>.z-field{margin-bottom:12px}.z>.z-field+.z-field{margin-top:0}.z-top:has(.z-field){margin-bottom:12px}.z-ov.mid{justify-content:center}.z-dlg{margin:0 24px;border-radius:32px;background:var(--sheet);padding:24px 8px 12px;display:flex;flex-direction:column}.z-dlg p{margin:12px 16px 4px;text-align:center;font:400 14px/20px var(--sans);color:var(--ink-2)}.z-dlg .z-card{background:var(--fill)}
+.z-field{margin:8px 16px 0;min-height:52px;border-radius:26px;box-shadow:inset 0 0 0 1px var(--rule-2);display:flex;align-items:center;gap:10px;padding:0 20px;font:400 15px var(--sans);flex:none}.z-field.m{font-family:var(--mono);font-size:13px}.z-field span{color:var(--ink-3)}
+.z-media{flex:1;min-height:0;background:#111;color:#eee;display:grid;place-items:center;position:relative}
+.z-photo{flex:1;min-height:0;background:linear-gradient(160deg,#c9d4d8 0 55%,#7d8c88 55%)}
+.z-doc{margin:0 16px;border-radius:28px;background:var(--sheet);padding:20px;font:400 13px/20px var(--sans);flex:1;min-height:0;overflow:hidden;margin-bottom:8px}.z-doc.m{font-family:var(--mono);font-size:12px;white-space:pre}.z-doc h5{margin:0 0 8px;font:500 18px/24px var(--sans)}
+.z-doc table{width:100%;border-collapse:collapse;font:400 12px/16px var(--mono)}.z-doc td{padding:7px 4px;border-bottom:1px solid var(--rule)}
+.z-bar{display:flex;gap:8px;justify-content:space-around;align-items:center;min-height:64px;background:var(--sheet);flex:none;padding:4px 8px}.z-bar>span{display:grid;justify-items:center;gap:2px;font:500 11px var(--sans)}
+.z-track{height:4px;border-radius:2px;background:rgba(255,255,255,.25);position:absolute;left:24px;right:24px;bottom:28px}.z-track:after{content:'';display:block;width:38%;height:4px;border-radius:2px;background:#fff}
+.z-use{height:4px;border-radius:2px;background:var(--fill-2);margin-top:6px}.z-use i{display:block;height:4px;border-radius:2px;background:var(--ink)}
+.z-kb{height:230px;flex:none;background:var(--fill);display:grid;place-items:center;font:400 12px var(--sans);color:var(--ink-3)}
+.z-scroll{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}.z-sheet.vo{max-height:88%;overflow:hidden}.z-sheet.vo .z-row{min-height:52px;flex:none}.z-sheet.vo>*{flex:none}.z-sheet.vo .z-lb{padding-top:8px}</style></head><body class="g"><main><h1>Ring · The rest of the app</h1><div class="rk-ctl"><label><input type="checkbox" id="dark">Dark</label></div><div class="groups" id="root"></div></main>
+<script src="screens.js"></script>
+<script>try{
+const I=(n,s=22)=>ic(n,s,1.7);
+const top=(t,r='',l='back')=>'<div class="z-top"><i>'+(l?I(l):'')+'</i><h3>'+t+'</h3><i>'+(r?I(r):'')+'</i></div>';
+const lb=t=>'<div class="z-lb">'+t+'</div>';
+const card=(...r)=>'<div class="z-card">'+r.join('')+'</div>';
+const row=(t,s,o={})=>'<div class="z-row'+(o.red?' red':'')+'">'+(o.i?'<span class="l">'+I(o.i)+'</span>':'')+(o.th?'<span class="th">'+(o.th===o.th.toUpperCase()?o.th:I(o.th))+'</span>':'')+'<span class="t"><b>'+t+'</b>'+(s?'<small>'+s+'</small>':'')+'</span>'+(o.go?I('right',20):'')+(o.sw!==undefined?'<span class="z-sw'+(o.sw?' on':'')+'"></span>':'')+(o.rd!==undefined?'<span class="z-rd'+(o.rd?' on':'')+'"></span>':'')+(o.btn?'<span class="z-sm">'+o.btn+'</span>':'')+(o.end?I(o.end,20):'')+'</div>';
+const pill=(t,i,c='')=>'<div class="z-pill '+c+'">'+(i?I(i,18):'')+t+'</div>';
+const txt=(t,c='')=>'<div class="z-txt '+c+'">'+t+'</div>';
+const note=t=>'<div class="z-note">'+t+'</div>';
+const hero=(mid,h,p,c='')=>'<div class="z-hero"><div class="z-ring '+c+'">'+mid+'</div><h4>'+h+'</h4>'+(p?'<p>'+p+'</p>':'')+'</div>';
+const field=(v,ph,m)=>'<div class="z-field'+(m?' m':'')+'">'+(v||'<span>'+ph+'</span>')+'</div>';
+const page=(...b)=>'<div class="z">'+b.join('')+'</div>';
+const sheet=(base,title,line,...b)=>base+'<div class="z-ov"><div class="z-sheet"><div class="h"></div><h4>'+title+'</h4>'+(line?'<p>'+line+'</p>':'<div style="height:12px"></div>')+b.join('')+'</div></div>';
+const dlg=(base,title,body,act,o={})=>base+'<div class="z-ov mid"><div class="z-dlg"><h4>'+title+'</h4>'+(body?'<p>'+body+'</p>':'')+(o.extra||'')+pill(act,'',o.red?'red':'')+(o.more||'')+txt(o.cancel||'Cancel')+'</div></div>';
+const media=(h)=>'<div class="z-media">'+h+'</div>';
+const doc=(h,m)=>'<div class="z-doc'+(m?' m':'')+'">'+h+'</div>';
+
+const folder=page(top('Documents','more'),card(row('Taxes','14 items',{th:'folder'}),row('Budget 2026.xlsx','48 KB · Today 09:14',{th:'XLSX'}),row('Invoice 0412.pdf','96 KB · 28 Oct',{th:'PDF'}),row('Passport scan.jpg','1.9 MB · 12 Sep',{th:'image'})));
+const G=[];const g=(t,d,l)=>G.push([t,d,l]);
+
+const tr1=(n,s,th)=>'<div style="border-bottom:1px solid var(--rule)">'+row(n,s,{th})+'<div style="display:flex;gap:8px;padding:0 16px 12px 78px"><span class="z-sm">Restore</span><span class="z-sm" style="color:var(--stop)">Delete forever</span></div></div>';
+const trash=page(top('Trash'),lb('Studio PC'),card(tr1('Old drafts','Home › Documents · deleted 2 hours ago','folder'),tr1('IMG_4311.HEIC','Pictures · deleted yesterday · 2.1 MB','image'),tr1('notes-old.txt','Home · deleted 28 Nov · 4 KB','TXT')),note('Kept until you delete them.'),card(row('Empty trash','',{i:'trash',red:1})));
+g('Trash','Both actions sit on the row, as in the app. Deleting for good always asks first.',[
+['Trash',trash],
+['Delete forever',dlg(trash,'Delete forever?','Delete “notes-old.txt” forever?','Delete forever',{red:1})],
+['Empty trash',dlg(trash,'Empty trash?','Delete all 3 forever?','Empty trash',{red:1})],
+['Nothing in it',page(top('Trash'),hero(I('trash',40),'Trash is empty','Deleted items appear here.'))],
+['Computer offline',page(top('Trash'),hero(I('monitor',40),'Studio PC is offline','Loads when it is back.'),pill('Try again','retry'))]]);
+
+const shareP=page(top('Share into RFE','','x'),lb('2 files to upload'),card(row('IMG-20261109-WA0012.jpg','214 KB',{th:'image'}),row('Boarding pass.pdf','210 KB',{th:'PDF'})),lb('Send to'),card(row('Studio PC','Online · on this Wi-Fi',{i:'monitor',rd:1}),row('Living room','Online',{i:'laptop',rd:0}),row('Workshop PC','Computer offline',{i:'monitor',rd:0})),pill('Choose folder on Studio PC','folder'),txt('Cancel'));
+g('Share into RFE','Files sent from another app: pick the computer, then the folder.',[
+['Choose computer',shareP],
+['Choose folder',page(top('Upload to','plus'),note('Studio PC › Home › Documents'),card(row('Taxes','14 items',{th:'folder',end:'right'}),row('School – Year 11','38 items',{th:'folder',end:'right'}),row('Lease and house','9 items',{th:'folder',end:'right'})),pill('Upload here','up'),txt('Cancel'))],
+['Name already there',dlg(shareP,'Name already exists','Boarding pass.pdf is already there.','Keep both',{more:txt('Replace')+txt('Skip')})],
+['Nothing received',page(top('Share into RFE','','x'),hero(I('inbox',40),'Nothing to upload','Share files, not text.'))],
+['No computer yet',page(top('Share into RFE','','x'),hero(I('monitor',40),'No computer yet','Pair a computer first.'),pill('Add a computer','plus'))]]);
+
+const pvTop=n=>top(n,'more');
+const SRC='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>';
+const bar=(n,r)=>'<div class="z-top"><i>'+I('back')+'</i><h3 style="text-align:left;padding-left:4px">'+n+'</h3>'+r.map(x=>'<i>'+x+'</i>').join('')+'</div>';
+const SH='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>';
+const acts='<div class="z-bar"><span>'+SH+'Share</span><span>'+I('save')+'Save</span><span>'+I('open')+'Open</span><span style="color:var(--stop)">'+I('trash')+'Delete</span></div>';
+const pv=(...b)=>page(...b,acts).replace('class="z"','class="z pv"');
+const textPv=pv(bar('notes.txt',[I('pencil'),I('more')]),doc('1  Call the landlord\n2  Renew the lease\n3  Send the invoice\n4  Back up photos',1));
+const ART='<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;display:block"><rect width="400" height="300" fill="#c9d6dc"/><circle cx="300" cy="80" r="34" fill="#efe3c2"/><path d="M0 210 L90 130 L170 200 L250 120 L400 230 V300 H0Z" fill="#7d8f8a"/></svg>';
+g('Opening files','The file is the screen. A photo shows alone until you tap it. Other files keep Share, Save, Open and Delete at the bottom, view options in the ⋮ sheet.',[
+['Photo: tap or hold its thumbnail',page(top('','more'),'<div class="z-art">'+ART+'</div>')],
+['Photo, tapped',page(top('','more'),'<div class="z-art up">'+ART+'</div>','<div class="z-psh"><div class="h"></div><b>IMG_4021.jpg</b><small>402 KB · 3 of 12</small><div class="cr"><i>'+I('link')+'</i><i>'+I('open')+'</i><i>'+I('trash')+'</i><span>Save</span></div></div>')],
+['Video',page(pvTop('Site survey.mp4'),media(I('play',56)+'<div class="z-track"></div>'),note('Original quality ▾'),acts)],
+['Video quality',sheet(page(pvTop('Site survey.mp4'),media(I('pause',56))),'Video quality','',card(row('Original','As stored on Studio PC',{rd:1}),row('720p','Uses less data',{rd:0}),row('480p','For a slow connection',{rd:0})))],
+['PDF',pv(pvTop('Invoice 0412.pdf'),doc('<h5>Invoice 0412</h5>Studio Rental<br>28 October 2026<br><br><table><tr><td>Room hire</td><td>240.00</td></tr><tr><td>Equipment</td><td>60.00</td></tr><tr><td>Total</td><td>300.00</td></tr></table>'),note('Page 1 of 3'))],
+['Text',textPv],
+['Text, ⋮ options',sheet(textPv,'notes.txt','',card(row('Line numbers','',{i:'list',sw:1}),row('Follow','',{i:'retry',sw:0}),row('Details','',{i:'info',go:1})),card(row('Size','4 KB',{}),row('Changed','Today 09:14',{})),card(row('Technical details','',{go:1})))],
+['Markdown',pv(bar('README.md',[SRC,I('pencil'),I('more')]),doc('<h5>Band recordings</h5>Takes from the December sessions.<br><br>• Late night session<br>• Soundcheck take 2'))],
+['Markdown source',pv(bar('README.md',['<span style="display:grid;place-items:center;width:36px;height:36px;border-radius:18px;background:var(--fill)">'+SRC+'</span>',I('pencil'),I('more')]),doc('# Band recordings\nTakes from the December sessions.\n\n- Late night session\n- Soundcheck take 2',1))],
+['CSV',pv(pvTop('contacts.csv'),note('128 rows'),doc('<table><tr><td><b>Name</b></td><td><b>City</b></td></tr>'+[['Leila','Amman'],['Omar','Irbid'],['Sam','Zarqa'],['Nour','Aqaba'],['Hadi','Amman'],['Rana','Salt']].map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td></tr>').join('')+'</table>'))],
+['Office document',pv(pvTop('Plan.pptx'),doc('<h5>Slide 1</h5>Studio plan for 2027'),doc('<h5>Slide 2</h5>(no text on this slide)'))],
+['Archive',pv(pvTop('Project backup.zip'),field('','Filter entries'),note('214 entries'),card(row('mix/','folder',{i:'folder'}),row('mix/final_v3.wav','48 MB',{i:'list'}),row('notes.txt','4 KB',{i:'list'})),pill('Extract to folder','open'))],
+['Could not open',pv(pvTop('Invoice 0412.pdf'),hero(I('info',40),'Could not load this PDF','Studio PC did not answer.','bad'),pill('Try again','retry'))]]);
+
+const editor=page(top('notes.txt','check'),doc('Call the landlord\nRenew the lease\nSend the invoice|',1),'<div class="z-kb">Keyboard</div>');
+g('Text editor','Save is the tick. Leaving with changes, or a newer copy on the computer, asks.',[
+['Editing',editor],
+['Leaving unsaved',dlg(editor,'Discard changes?','Unsaved changes will be lost.','Discard',{red:1,cancel:'Keep editing'})],
+['Changed on the computer',dlg(editor,'File changed on disk','Changed on computer. Reload loses edits.','Overwrite',{more:txt('Reload')})],
+['Computer offline',page(top('notes.txt','check'),note('Offline. Saves when it returns.'),doc('Call the landlord\nRenew the lease',1))]]);
+
+const pane=(p,rows)=>note(p)+card(...rows);
+g('Two panes','Pick files in one folder and copy them into the other.',[
+['Pick and copy',page(top('Two panes'),pane('Studio PC › Documents',[row('Budget 2026.xlsx','48 KB',{th:'XLSX',end:'check'}),row('Invoice 0412.pdf','96 KB',{th:'PDF'})]),pane('Living room › Shared',[row('Films','folder',{th:'folder'}),row('recipe.pdf','120 KB',{th:'PDF'})]),pill('Copy 1 to the second folder','down'))],
+['Folder across computers',dlg(page(top('Two panes')),'Select files instead','Folders stay on one computer.','Choose files')]]);
+
+const apps=page(top('Apps on Studio PC','retry'),field('','Search apps by name'),lb('4 apps'),card(row('Spotify','2 processes',{th:'apps',btn:'Kill'}),row('Blender','',{th:'apps',btn:'Run'}),row('VS Code','',{th:'apps',btn:'Run'}),row('OBS Studio','Starting…',{th:'apps'})));
+g('Apps','Run or close apps the computer chose to expose.',[
+['List',apps],
+['Close an app',dlg(apps,'Close Spotify?','Closes on Studio PC.','Kill',{red:1,more:txt('Force kill','red')})],
+['Access off',page(top('Apps on Studio PC'),hero(I('key',40),'App access is turned off','Ask admin to allow apps.'),pill('Retry','retry'))],
+['None found',page(top('Apps on Studio PC'),hero(I('apps',40),'No apps found','No supported apps reported.'),pill('Retry','retry'))]]);
+
+const use=(n,s,p)=>'<div class="z-row"><span class="th">'+I('folder')+'</span><span class="t"><b>'+n+'</b><small>'+s+'</small><div class="z-use"><i style="width:'+p+'%"></i></div></span></div>';
+const usageP=(extra)=>page(top('Storage usage'),hero('<b>212</b><small>GB here</small>','Media drive','212 GB in total','full'),extra||'',card(use('Films','148 GB',70),use('Audio','41 GB',19),use('Archive 2019','18 GB',8),use('Other','5 GB',3)));
+g('Storage usage','The folder’s total in the ring, then what takes it.',[
+['Usage',usageP()],['Incomplete',usageP(note('Sizes incomplete: scan timed out.'))],
+['Empty folder',page(top('Storage usage'),hero(I('folder',40),'This folder is empty',''))]]);
+
+const about=page(top('About this computer'),hero(I('monitor',40),'Studio PC','Online · on this Wi-Fi'),card(row('Computer settings','Name, folders, limits and sharing',{i:'sliders',go:1}),row('Connection','How this phone connects',{i:'wifi',go:1}),row('Identity and trust','Check it is yours',{i:'key',go:1}),row('Wake on LAN','Same Wi-Fi only',{i:'power'})),card(row('Technical details','Addresses and network card',{i:'info',end:'down'})));
+const conn=page(top('Connection','retry'),hero(I('wifi',40),'Connected on this Wi-Fi','12 ms','go'),pill('Check connection','retry'),lb('Connection methods'),card(row('Home network','Connected',{i:'wifi'}),row('Tailscale','Not found',{i:'link'}),row('Direct HTTPS','Not configured',{i:'monitor',go:1})),note('Tried after LAN and Tailscale.'),card(row('Connection diagnostics','Check each step',{i:'info',go:1})));
+const trust=page(top('Trust','retry'),hero(I('check',40),'Studio PC is trusted','Pinned at pairing, 4 Dec','go'),lb('This phone can'),card(row('See and save files','Allowed',{i:'folder'}),row('Change and delete files','Allowed',{i:'pencil'}),row('Open apps','Not allowed',{i:'apps'})),lb('Access and safety'),card(row('Read-only mode','This phone can modify files',{sw:0}),row('Enable share links','One-time share links',{sw:1})),card(row('Recent activity','Pairings, logins and share links',{i:'list',go:1}),row('Forget this computer','',{i:'trash',red:1})));
+g('About, connection and trust','No fingerprint anywhere. Addresses stay under a closed Technical details.',[
+['About',about],['Connection',conn],
+['Diagnostics',sheet(conn,'Connection diagnostics','Studio PC',card(row('Host reachable','OK',{i:'check'}),row('Computer identity pinned','Pinned',{i:'key'}),row('Authenticated access','Allowed',{i:'phone'}),row('Latency','12ms',{i:'updown'})),pill('Run again','retry'))],
+['Trust',trust],
+['Forget',dlg(trust,'Forget this computer?','Remove “Studio PC”?','Forget',{red:1})]]);
+
+const setC=page(top('Computer'),lb('This computer'),card(row('Name','Studio PC',{i:'monitor',end:'pencil'})),lb('Access'),card(row('Read-only mode','This phone can modify files',{sw:0}),row('Enable share links','One-time share links',{sw:1})),lb('Limits'),card(row('Upload limit','No limit',{i:'up',go:1}),row('Download limit','No limit',{i:'save',go:1})),lb('Allowed folders'),card(row('All folders allowed','Managed on the PC',{i:'folder'})),note('This phone has full control.'));
+const setX=page(top('Connection'),lb('Current route'),card(row('Home network','Connected through this route',{i:'wifi'})),lb('Connection routes'),card(row('Home network','Connected',{i:'wifi'}),row('Tailscale','Not configured',{i:'link'}),row('Direct HTTPS','Not configured',{i:'monitor',end:'pencil'})),card(row('Connection diagnostics','Check each step',{i:'info',go:1})));
+const setA=page(top('About'),card(row('PC name','Studio PC',{i:'monitor'}),row('Technical details','',{i:'info',end:'down'})),lb('File visibility (this device)'),card(row('Override for this device','Using app default',{sw:0})),lb('Danger zone'),card(row('Revoke access','Needs new pairing',{i:'key',red:1}),row('Forget this device','',{i:'trash',red:1})));
+g('Settings, the pages behind each row','What Connection, Computer, Wake on LAN and About open from the agreed Settings page.',[
+['Connection',setX],
+['Direct HTTPS address',dlg(setX,'Direct HTTPS address','Needs DNS and router setup.','Save',{extra:field('','files.example.com',1)})],
+['Computer',setC],
+['Rename',dlg(setC,'Rename computer','','Save',{extra:field('Studio PC')})],
+['Upload limit',sheet(setC,'Upload limit','Sending speed',card(row('No limit','Network speed',{rd:1}),row('5 MB/s','Leaves room for others',{rd:0}),row('1 MB/s','For a busy network',{rd:0})))],
+['Wake on LAN',page(top('Wake on LAN'),hero(I('power',40),'Studio PC can be woken','Same Wi-Fi only.'),pill('Wake','power'))],
+['About',setA],
+['Disconnect',dlg(setA,'Disconnect this device?','Reconnecting needs a new code.','Disconnect',{red:1})]]);
+
+const xs=(q,body)=>page('<div class="z-top"><i>'+I('back')+'</i><div class="z-field" style="flex:1;margin:0 12px 0 0">'+I('search',18)+(q||'<span>Search everywhere…</span>')+'</div></div>',card(row('All computers','Studio PC and Living room',{i:'sliders',end:'down'})),body);
+g('Search all computers','Same header as the agreed search; results are grouped by computer.',[
+['Too short',xs('in',note('Type at least 3 letters.'))],
+['Results',xs('invoice',lb('Studio PC · 2 found')+card(row('Invoice 0412.pdf','in Documents',{th:'PDF'}),row('Invoices paid 2025.pdf','in Documents',{th:'PDF'}))+lb('Living room · 1 found')+card(row('invoice-tv.pdf','in Shared',{th:'PDF'}))+note('Workshop PC offline, skipped.'))],
+['Nothing found',xs('reciept',hero(I('search',40),'No “reciept” anywhere','Try a shorter word.'))],
+['Save search',dlg(xs('invoice',''),'Save search','','Save',{extra:field('invoice')})],
+['Saved and recent',xs('',lb('Saved searches')+card(row('invoice','All computers',{i:'search',end:'x'}))+lb('Recent searches')+card(row('lease','Studio PC',{i:'retry'}),row('mix','All computers',{i:'retry'}))+txt('Clear all'))]]);
+
+const chm=[['Owner',1,1,0],['Group',1,0,0],['Other',1,0,0]];
+g('Popups for files','Sheets for choices, dialogs for typing or confirming.',[
+['New',sheet(folder,'New','In Documents',card(row('New folder','',{i:'folder'}),row('New file','An empty text file',{i:'list'}),row('Upload file','From this phone',{i:'up'})))],
+['One file',sheet(folder,'Budget 2026.xlsx','48 KB · Today 09:14',card(row('Preview','',{i:'open'}),row('Download','',{i:'save'}),row('Share link','',{i:'link'}),row('Rename','',{i:'pencil'}),row('Duplicate','',{i:'plus'}),row('Details','Path, dates, checksum',{i:'info',go:1}),row('Delete','Moves to Trash',{i:'trash',red:1})))],
+['Details',sheet(folder,'Details','Budget 2026.xlsx',card(row('Path','Home › Documents'),row('Size','48 KB'),row('Modified','Today 09:14'),row('Permissions','rw-r--r--',{end:'pencil'})),card(row('Checksum','SHA-256',{btn:'Compute'}),row('Verify','Paste a hash',{go:1})),card(row('Technical details','',{end:'down'})))],
+['New folder',dlg(folder,'New folder','','Create',{extra:field('','Name')})],
+['Rename',dlg(folder,'Rename','','Rename',{extra:field('Budget 2026.xlsx')})],
+['Batch rename',sheet(folder,'Rename 3 items','{n} places the number.',card(row('Base name','Number the files',{rd:1}),row('Find and replace','Change part of each name',{rd:0})),field('Invoice {n}'),field('Start number: 1'),lb('Preview'),card(row('Invoice 1.pdf',''),row('Invoice 2.pdf',''),row('Invoice 3.pdf','')),pill('Rename 3','pencil'))],
+['Permissions',sheet(folder,'Permissions','rw-r--r--',...chm.map(([w,r,wr,x])=>lb(w)+card('<div class="z-row" style="justify-content:space-between">'+[['Read',r],['Write',wr],['Run',x]].map(([n,v])=>'<span style="display:grid;justify-items:center;gap:6px;font:500 12px var(--sans)"><span class="z-sw'+(v?' on':'')+'"></span>'+n+'</span>').join('')+'</div>')),pill('Apply','check'))],
+['Delete',dlg(folder,'Delete?','Move “Budget 2026.xlsx” to Trash?','Move to Trash',{red:1})],
+['Choose destination',page(top('Move to','plus','x'),note('Studio PC › Home'),card(row('Documents','11 items',{th:'folder',end:'right'}),row('Pictures','8 items',{th:'folder',end:'right'})),pill('Move here','move'))],
+['Which computer',sheet(folder,'Copy to which computer?','Files pass through this phone.',card(row('Living room','Online',{i:'laptop',go:1}),row('Workshop PC','Computer offline',{i:'monitor'})))],
+['Go to path',dlg(folder,'Go to path','','Go',{extra:field('','/path/to/folder',1)})]]);
+
+const home=page(top('Studio PC','more',''),lb('Places'),card(row('RFE Files','Shared folder · 212 items',{th:'folder'}),row('Home','sam',{th:'home'}),row('Media drive','1.8 TB free of 4 TB',{th:'drive'})));
+const tr=page(top('Transfers','more',''),lb('Moving now'),card(row('Project backup.zip','18 MB/s · 1 min left',{th:'save',end:'pause'})),lb('Done'),card(row('Invoice 0412.pdf','from Studio PC',{th:'PDF'})));
+g('Popups elsewhere','Computer menus, transfer actions, and what is waiting for you.',[
+['Computer menu',sheet(home,'Studio PC','Online · on this Wi-Fi',card(row('Apps on Studio PC','',{i:'apps',go:1}),row('Trash','',{i:'trash',go:1}),row('About this computer','',{i:'info',go:1}),row('Settings','',{i:'sliders',go:1})))],
+['Saved computer',sheet(home,'Studio PC','',card(row('Rename','',{i:'pencil'}),row('Add note','Kept on this phone',{i:'list'}),row('Connection','',{i:'wifi',go:1}),row('Wake on LAN','',{i:'power'}),row('Forget this computer','',{i:'trash',red:1})))],
+['Computer note',dlg(home,'Workspace note','Kept on this phone only.','Save',{extra:field('Home office')})],
+['Finished transfer',sheet(tr,'Invoice 0412.pdf','from Studio PC · 96 KB',card(row('Open','',{i:'open'}),row('Share','',{i:'link'}),row('Verify','Compare with the computer’s copy',{i:'check'}),row('Remove from list','File stays on phone',{i:'x'})))],
+['Transfers menu',sheet(tr,'Transfers','',card(row('Pause all','',{i:'pause'}),row('Clear completed','',{i:'check'}),row('Clear failed','',{i:'x'})))],
+['Name clash',page(top('Transfers','more',''),lb('Waiting for you'),card(row('Boarding pass.pdf','Name already exists there',{th:'PDF'})),pill('Keep both','plus'),txt('Replace'),txt('Skip'))],
+['File changes waiting',page(top('Transfers','more',''),lb('File changes'),card(row('Rename draft.txt to final.txt','Waiting for Studio PC',{i:'pencil',btn:'Discard'}),row('Save notes.txt','Computer’s copy is newer',{i:'list',btn:'Overwrite'})))],
+['Discard a change',dlg(tr,'Discard this change?','Your typed text is deleted.','Discard',{red:1})]]);
+
+{
+const STAR='<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1-5.4-3-5.4 3 1.1-6.1-4.5-4.2 6.1-.8z"/></svg>';
+const trail=(r,h)=>r.replace(/<\/div>$/,'<span style="display:flex;align-items:center;gap:12px;color:var(--ink-2)">'+h+'</span></div>');
+const foot=h=>'<div style="margin-top:auto;padding-bottom:16px;display:flex;flex-direction:column">'+h+'</div>';
+const comp=(n,s,i,sel)=>trail(row(n,s,{i}),(sel?I('check',20):'')+I('more',20));
+const computers=page(top('Computers','more'),note('Choose a computer to open.'),card(comp('Studio PC','Home office · Online','monitor',1)),lb('Other computers'),card(comp('Living room','Online','laptop'),comp('Workshop PC','Not reachable','monitor')),foot(pill('Add a computer','plus')));
+g('Computers page','Opened by Manage in the computer switcher. The open computer sits alone with a tick; each ⋮ opens that computer’s menu.',[
+['Computers',computers],
+['A computer’s ⋮',sheet(computers,'Studio PC','',card(row('Settings','',{i:'sliders'}),row('Connection','',{i:'wifi'}),row('Wake on LAN','',{i:'power'}),row('Rename','',{i:'pencil'}),row('Add note','',{i:'list'}),row('Forget this computer','',{i:'trash',red:1})))]]);
+
+g('Files tab with no computer','A state page: one ring, one line, one button.',[
+['Nothing picked',page(top('Files','',''),hero(I('monitor',40),'Select a computer','Pick one on Home.'),pill('Go to Home','home'))]]);
+
+const fav=(n,p)=>trail(row(n,p,{th:'folder'}),STAR);
+g('Favorites','Pinned folders. The star removes one; the button pins the folder you are in.',[
+['With favorites',sheet(folder,'Favorites','Pinned folders',card(fav('Taxes','Home › Documents › Taxes'),fav('Films','Media drive › Films'),fav('Camera','Home › Pictures › Camera')),pill('Add “Documents”','plus'))],
+['None yet',sheet(folder,'Favorites','Pinned folders',note('Tap a folder’s star.'),pill('Add “Documents”','plus'))]]);
+
+const pick=(t,on,o={})=>row(t,'',{rd:on,...o});
+const vo=(...b)=>sheet(folder,'View options','',...b).replace('class="z-sheet"','class="z-sheet vo"');
+const sortRow=(t,on)=>trail(row(t,''),on?'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>':'');
+g('View options','Radio rows replace the two segmented bars. The sheet scrolls; both halves shown.',[
+['Layout and density',vo(lb('Layout'),card(pick('List',1),pick('Grid',0)),lb('Density'),card(pick('Comfortable',1),pick('Compact',0)),lb('Sort by'),card(sortRow('Name',1),sortRow('Size')))],
+['Scrolled: sort and options',vo(lb('Sort by'),card(sortRow('Name',1),sortRow('Size'),sortRow('Date modified'),sortRow('Type')),lb('Options'),card(row('Folders first','',{sw:1}),row('Show hidden items','3 hidden by settings',{sw:0})))]]);
+
+const rep=(title,list)=>folder+'<div class="z-ov mid"><div class="z-dlg"><h4>'+title+'</h4>'+list+pill('OK')+'</div></div>';
+const it=(a,b)=>'<div style="margin:0 16px;padding:8px 0;border-bottom:1px solid var(--rule);text-align:left"><b style="display:block;font:500 14px/20px var(--sans);overflow-wrap:anywhere">'+a+'</b><small style="font:400 12px/16px var(--sans);color:var(--ink-2)">'+b+'</small></div>';
+g('Result popups after a file action','Not a page. It appears over the file list when some items in a batch fail, or after Compare.',[
+['Some items failed',rep('Moved to Trash with 2 error(s)','<div>'+it('Home/Documents/Budget 2026.xlsx','Open on the computer')+it('Home/Documents/Taxes','Permission denied')+'</div>')],
+['Compare',rep('The files are different','<div>'+it('mix_v2.wav','41 MB')+it('mix_v3.wav','43 MB')+'</div>')]]);
+}
+
+const root=document.getElementById('root');
+root.innerHTML=G.map(([t,d,l])=>'<section class="gr"><h2>'+t+'</h2><p>'+d+'</p><div class="row8">'+l.map(([c,h])=>'<figure>'+screen(h)+'<figcaption>'+c+'</figcaption></figure>').join('')+'</div></section>').join('');
+document.getElementById('dark').onchange=e=>{document.body.classList.toggle('dk',e.target.checked);document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('dark',e.target.checked))};
+const post=()=>parent!==window&&parent.postMessage({ringH:document.body.scrollHeight},'*');addEventListener('load',()=>setTimeout(post,400));addEventListener('resize',post);
+}catch(e){document.getElementById("root").innerHTML="<pre id=err>"+e.stack+"</pre>"}</script><script src="ring-center.js"></script><script src="ring-color.js"></script>
+</body></html>

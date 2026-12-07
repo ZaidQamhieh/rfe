@@ -6,6 +6,7 @@ import { transfers } from '../../core/native';
 import { isOffline } from '../../core/reachability';
 import { clientForHost } from '../../services';
 import { joinRemotePath } from '../explorer/paths';
+import { askToNotify } from './askToNotify';
 import { newTransferId } from './transferId';
 import { cleanUploadName, type UploadItem } from './uploadPlan';
 import { rememberWaitingUpload } from './waitingUploads';
@@ -64,6 +65,7 @@ function stillThere(item: UploadItem): boolean {
  * not leave it paused.
  */
 export async function enqueueUploads(host: Host, destDir: string, items: UploadItem[], { offline = isOffline(host.id) } = {}): Promise<number> {
+  askToNotify();
   const address = await currentAddress(host);
   let queued = 0;
   for (const [index, item] of items.entries()) {

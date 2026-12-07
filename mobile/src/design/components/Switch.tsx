@@ -1,25 +1,31 @@
 import { useEffect, useState } from 'react';
-import { Animated, View } from 'react-native';
+import { Animated, Easing, View } from 'react-native';
 
 import { useScheme } from '../theme';
+import { Motion } from '../tokens';
+import { useReducedMotion } from './useReducedMotion';
 
-const TRACK_W = 44;
-const TRACK_H = 26;
-const THUMB = 16;
-const BORDER = 1.5;
-const THUMB_OFF_X = 5;
-const THUMB_ON_X = 23;
+const TRACK_W = 52;
+const TRACK_H = 32;
+const BORDER = 2;
+const KNOB = 24;
+/** The knob is drawn at 24 and scaled to 16 while off. */
+const KNOB_OFF_SCALE = 16 / KNOB;
+/** Knob offset inside the border. */
+const OFF_X = (TRACK_H - KNOB) / 2 - BORDER;
+const ON_X = TRACK_W - KNOB - OFF_X - 2 * BORDER;
 
 /**
- * Nameplate `.tg`: 44x26 track with a 16px thumb. Off: translucent fill, 1.5px hairline, ink-2 thumb at the left.
- * On: accent track, on-accent thumb at the right (animated 150 ms).
+ * Ring switch: a 52x32 track. Off: translucent fill, rule-2 outline, a 16 ink-3 knob at the left. On: accent track,
+ * a 24 on-accent knob at the right. Moves in 300 ms, instantly with reduced motion.
  */
 export function MockupSwitch({ value }: { value: boolean }) {
   const c = useScheme();
   const x = useState(() => new Animated.Value(value ? 1 : 0))[0];
+  const still = useReducedMotion();
   useEffect(() => {
-    Animated.timing(x, { toValue: value ? 1 : 0, duration: 150, useNativeDriver: true }).start();
-  }, [value, x]);
+    Animated.timing(x, { toValue: value ? 1 : 0, duration: still ? 0 : Motion.ms, easing: Easing.bezier(...Motion.easing), useNativeDriver: true }).start();
+  }, [value, x, still]);
   return (
     <View
       style={{ width: TRACK_W, height: TRACK_H, borderRadius: TRACK_H / 2, backgroundColor: value ? c.primary : c.fill2, borderWidth: BORDER, borderColor: value ? c.primary : c.rule2 }}
@@ -29,14 +35,16 @@ export function MockupSwitch({ value }: { value: boolean }) {
       <Animated.View
         style={{
           position: 'absolute',
-          top: (TRACK_H - 2 * BORDER - THUMB) / 2,
+          top: OFF_X,
           left: 0,
-          width: THUMB,
-          height: THUMB,
-          borderRadius: THUMB / 2,
-          backgroundColor: value ? c.onPrimary : c.onSurfaceVariant,
-          // The thumb is positioned inside the border, so the mockup's 5px / 23px offsets lose the border width.
-          transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [THUMB_OFF_X - BORDER, THUMB_ON_X - BORDER] }) }],
+          width: KNOB,
+          height: KNOB,
+          borderRadius: KNOB / 2,
+          backgroundColor: value ? c.onPrimary : c.outline,
+          transform: [
+            { translateX: x.interpolate({ inputRange: [0, 1], outputRange: [OFF_X, ON_X] }) },
+            { scale: x.interpolate({ inputRange: [0, 1], outputRange: [KNOB_OFF_SCALE, 1] }) },
+          ],
         }}
       />
     </View>

@@ -30,11 +30,11 @@ describe('AgentClient.killAppProcess', () => {
     const { client, calls } = rec(202, { status: 'killed', count: 3 });
     await expect(client.killApp('app/1', true)).resolves.toBe(3);
     expect(calls.map((c) => `${c.method} ${c.url.split('/v1')[1]} ${JSON.stringify(c.body)}`)).toEqual(['POST /apps/app%2F1/kill {"force":true}']);
-    await expect(rec(202, { status: 'killed' }).client.killApp('a', true)).rejects.toThrow('Unexpected app kill response.');
+    await expect(rec(202, { status: 'killed' }).client.killApp('a', true)).rejects.toThrow('Unreadable close reply');
   });
 
   it('rejects an unexpected reply and surfaces the agent error code', async () => {
-    await expect(rec(202, { nope: 1 }).client.killAppProcess('a', 'p', false)).rejects.toThrow('Unexpected app kill response.');
+    await expect(rec(202, { nope: 1 }).client.killAppProcess('a', 'p', false)).rejects.toThrow('Unreadable close reply');
     await expect(rec(404, { code: 'NOT_AVAILABLE', message: 'gone' }).client.killAppProcess('a', 'p', false)).rejects.toMatchObject({ statusCode: 404, code: 'NOT_AVAILABLE' });
   });
 });

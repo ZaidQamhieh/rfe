@@ -1,5 +1,5 @@
 import type { TransferRecord } from '../../core/native';
-import { finishedWhen, transferKind, transferPillLabel, transferSummary, transferTone, groupTransfers, retryableFailures, savedWhere, verifyOutcome, isActive, newestFirst, isFinished, isUpload, transferErrorMessage, transferName, transferProgress } from './transferLogic';
+import { finishedWhen, transferKind, transferTone, groupTransfers, retryableFailures, savedWhere, verifyOutcome, isActive, newestFirst, isFinished, isUpload, transferErrorMessage, transferName, transferProgress } from './transferLogic';
 
 const rec = (o: Partial<TransferRecord> = {}): TransferRecord => ({ id: 'x', hostId: 'h', address: 'a', remotePath: '/docs/a.txt', destPath: '/tmp/a.txt', state: 'RUNNING', received: 0, total: -1, error: null, ...o });
 
@@ -48,21 +48,23 @@ describe('transfer logic', () => {
   });
 
   it('names the direction when the computer refuses a transfer', () => {
-    expect(transferErrorMessage('FORBIDDEN', 'DOWNLOAD')).toMatch(/download/);
-    expect(transferErrorMessage('READ_ONLY', 'DOWNLOAD')).toMatch(/download/);
-    expect(transferErrorMessage('FORBIDDEN', 'UPLOAD')).toMatch(/upload/);
+    expect(transferErrorMessage('FORBIDDEN', 'DOWNLOAD')).toMatch(/download/i);
+    expect(transferErrorMessage('READ_ONLY', 'DOWNLOAD')).toMatch(/download/i);
+    expect(transferErrorMessage('PATH_NOT_FOUND: no such file', 'DOWNLOAD')).toBe('File gone from the computer');
+    expect(retryableFailures([{ state: 'FAILED', error: 'PATH_NOT_FOUND' } as never])).toHaveLength(0);
+    expect(transferErrorMessage('FORBIDDEN', 'UPLOAD')).toMatch(/upload/i);
     expect(transferErrorMessage('FORBIDDEN')).toMatch(/not allowed/);
   });
 
   it('explains agent and engine errors', () => {
     expect(transferErrorMessage('CONFLICT')).toMatch(/already exists/);
-    expect(transferErrorMessage('READ_ONLY')).toMatch(/not allowed/);
-    expect(transferErrorMessage('UNAUTHORIZED')).toMatch(/no longer accepts this phone/);
-    expect(transferErrorMessage('ERR_CONNECTION: timeout')).toMatch(/Could not reach/);
-    expect(transferErrorMessage('ERR_TLS')).toMatch(/secure connection/);
+    expect(transferErrorMessage('READ_ONLY')).toMatch(/not allowed/i);
+    expect(transferErrorMessage('UNAUTHORIZED')).toMatch(/^Phone removed/);
+    expect(transferErrorMessage('ERR_CONNECTION: timeout')).toMatch(/Couldn’t reach/);
+    expect(transferErrorMessage('ERR_TLS')).toMatch(/secure connection/i);
     expect(transferErrorMessage('ERR_TLS: handshake failed')).not.toMatch(/ERR_TLS/);
-    expect(transferErrorMessage('ERR_STORAGE_FULL')).toMatch(/out of storage/);
-    expect(transferErrorMessage('source file is missing')).toMatch(/no longer on this phone/);
+    expect(transferErrorMessage('ERR_STORAGE_FULL')).toMatch(/storage full/);
+    expect(transferErrorMessage('source file is missing')).toMatch(/no longer on this phone/i);
     expect(transferErrorMessage('HTTP 500')).toBe('HTTP 500');
     expect(transferErrorMessage(null)).toBe('');
   });
@@ -114,19 +116,6 @@ describe('transfer presentation', () => {
     expect(transferKind('.hidden')).toEqual({ glyph: 'file', role: null });
   });
 
-  it('summarises only what exists', () => {
-    expect(transferSummary({ active: [], failed: [], finished: [] })).toBe('Nothing transferring');
-    const r = rec();
-    expect(transferSummary({ active: [r], failed: [], finished: [r, r] })).toBe('1 in progress · 2 complete');
-    expect(transferSummary({ active: [], failed: [r], finished: [] })).toBe('1 failed');
-  });
-
-  it('labels the pill', () => {
-    expect(transferPillLabel(rec({ received: 72, total: 100 }))).toBe('72%');
-    expect(transferPillLabel(rec())).toBe('Active');
-    expect(transferPillLabel(rec({ state: 'PAUSED' }))).toBe('Paused');
-    expect(transferPillLabel(rec({ state: 'DONE' }))).toBe('Done');
-  });
 });
 
 describe('finishedWhen', () => {

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Photo backup redesign</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>
+.pf{display:flex;flex-direction:column;flex:1;min-height:0;position:relative;background:var(--paper)}
+.pf *{box-sizing:border-box}.pf button{font:inherit;color:inherit;text-align:left}
+.pf .tp{display:flex;align-items:center;gap:4px;padding:4px 8px 4px 4px;min-height:56px;flex:none}.pf .tp h2{margin:0;flex:1;font:500 20px/28px var(--sans);padding-left:4px}.pf .tp .ib{width:48px;height:48px;border-radius:24px;display:grid;place-items:center}
+.pf .sc{flex:1;min-height:0;overflow:auto;padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.pf .pg{display:flex;flex-direction:column;flex:1;min-height:0;animation:pfin calc(180ms*var(--k)) var(--ease) both}@keyframes pfin{from{opacity:0;transform:translateX(16px)}}
+.pf .sc>*{flex:none}.pf .cd{border-radius:20px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);overflow:hidden}
+.pf .rw{display:flex;align-items:center;gap:14px;min-height:60px;padding:8px 16px;width:100%}.pf .rw+.rw{box-shadow:inset 0 1px 0 var(--rule)}.pf .rw .tx{flex:1;min-width:0}.pf .rw b{display:block;font:500 15px/20px var(--sans)}.pf .rw small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2)}.pf .rw>svg{color:var(--ink-2);flex:none}.pf .nw{font:500 10px/14px var(--mono);letter-spacing:.04em;padding:0 6px;border-radius:7px;background:var(--ink);color:var(--paper);margin-left:6px;vertical-align:2px}
+.pf .lb{font:500 13px/16px var(--sans);color:var(--ink-3);padding:8px 4px 0}
+.pf .sw{width:52px;height:32px;border-radius:16px;background:var(--fill-2);position:relative;flex:none;transition:background-color calc(200ms*var(--k)) var(--ease)}.pf .sw:after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:12px;background:#f2f2f0;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform calc(200ms*var(--k)) var(--ease)}.pf .sw.on{background:var(--ac)}.pf .sw.on:after{transform:translateX(20px)}
+.pf .hero{border-radius:24px;background:var(--sheet);box-shadow:0 0 0 1px var(--rule);padding:20px;display:flex;flex-direction:column;gap:12px}.pf .hero .hs{display:flex;align-items:center;gap:10px;font:500 13px/16px var(--sans);color:var(--ink-2)}.pf .lamp{width:10px;height:10px;border-radius:5px;background:var(--go)}.pf .lamp.w{background:var(--wait)}.pf .lamp.s{background:var(--stop)}.pf .lamp.o{background:var(--ink-3)}
+.pf .hero h3{margin:0;font:500 26px/32px var(--sans)}.pf .hero p{margin:0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.pf .bar{height:8px;border-radius:4px;background:var(--fill-2);overflow:hidden}.pf .bar i{display:block;height:100%;border-radius:4px;background:var(--ink);width:38%;animation:pfbar calc(9000ms*var(--k)) linear infinite}@keyframes pfbar{from{width:20%}to{width:96%}}
+.pf .st3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pf .st3 button{border-radius:16px;box-shadow:inset 0 0 0 1px var(--rule-2);padding:10px 12px;display:flex;flex-direction:column;gap:2px}.pf .st3 b{font:500 20px/24px var(--mono)}.pf .st3 small{font:400 12px/16px var(--sans);color:var(--ink-2)}
+.pf .cta{margin:0 16px 12px;height:52px;border-radius:26px;background:var(--ac);color:var(--on-ac);display:grid!important;place-items:center;font:500 16px/20px var(--sans)!important;text-align:center!important;flex:none}.pf .cta.gh2{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--rule-2)}
+.pf .seg{display:flex;border-radius:14px;box-shadow:inset 0 0 0 1px var(--rule-2);overflow:hidden;margin:4px 16px 12px}.pf .seg button{flex:1;height:44px;font:400 13px var(--sans);text-align:center;display:grid;place-items:center}.pf .seg button+button{box-shadow:inset 1px 0 0 var(--rule)}.pf .seg .on{background:var(--ink);color:var(--paper)}
+.pf .th{width:48px;height:48px;border-radius:10px;overflow:hidden;flex:none}
+.pf .rd{width:24px;height:24px;border-radius:12px;box-shadow:inset 0 0 0 2px var(--ink-3);flex:none;display:grid;place-items:center}.pf .rd.on{box-shadow:inset 0 0 0 7px var(--ink)}
+.pf .pth{font:400 12px/18px var(--mono);color:var(--ink-2);padding:4px 16px 12px;word-break:break-all}
+.pf .scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:8;animation:pffd calc(160ms*var(--k)) ease both}@keyframes pffd{from{opacity:0}}
+.pf .sht{position:absolute;left:0;right:0;bottom:0;z-index:9;background:var(--sheet);border-radius:28px 28px 0 0;padding:12px 16px 24px;display:flex;flex-direction:column;gap:4px;animation:pfup calc(220ms*var(--k)) var(--ease) both}@keyframes pfup{from{transform:translateY(100%)}}.pf .sht .gp{width:40px;height:4px;border-radius:2px;background:var(--rule-2);margin:0 auto 8px}.pf .sht h4{margin:4px 4px 8px;font:500 18px/24px var(--sans)}
+.pf .dlg{position:absolute;left:24px;right:24px;top:30%;z-index:9;background:var(--sheet);border-radius:28px;padding:24px;display:flex;flex-direction:column;gap:12px;animation:pfup calc(200ms*var(--k)) var(--ease) both}.pf .dlg h4{margin:0;font:500 20px/28px var(--sans)}.pf .dlg p{margin:0;font:400 14px/20px var(--sans);color:var(--ink-2)}.pf .dlg .bt{display:flex;gap:8px;justify-content:flex-end}.pf .dlg .bt button{height:44px;padding:0 20px;border-radius:22px;font:500 14px var(--sans);text-align:center}.pf .dlg .bt .dg{background:var(--stop);color:#fff}
+.pf .it{display:flex;align-items:center;gap:12px;min-height:60px;padding:6px 16px}.pf .it+.it{box-shadow:inset 0 1px 0 var(--rule)}.pf .it .tx{flex:1;min-width:0}.pf .it b{display:block;font:500 14px/20px var(--sans)}.pf .it small{display:block;font:400 12px/16px var(--sans);color:var(--ink-2)}.pf .it .rt{height:36px;padding:0 14px;border-radius:18px;box-shadow:inset 0 0 0 1px var(--rule-2);font:500 13px var(--sans);display:grid;place-items:center}.pf .it .ok{color:var(--go)}
+.pf .it .mini{height:4px;border-radius:2px;background:var(--fill-2);margin-top:6px;overflow:hidden}.pf .it .mini i{display:block;height:100%;background:var(--ink);width:55%;animation:pfbar calc(6000ms*var(--k)) linear infinite}
+.pf .step{display:flex;gap:6px;padding:0 20px 8px}.pf .step i{flex:1;height:4px;border-radius:2px;background:var(--fill-2)}.pf .step i.on{background:var(--ink)}
+.pf .big{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:24px 8px}.pf .big .ico{width:88px;height:88px;border-radius:44px;background:var(--fill);display:grid;place-items:center}.pf .big h3{margin:0;font:500 22px/28px var(--sans)}.pf .big p{margin:0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.pf .days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:12px 16px}.pf .days i{background:transparent;height:36px;border-radius:10px;font:500 12px var(--mono);display:grid;place-items:center;font-style:normal;box-shadow:inset 0 0 0 1px var(--rule)}.pf .days i.dg{background:var(--fill-2)}.pf .days .dwa{box-shadow:inset 0 0 0 2px var(--wait)}.pf .days .dre{box-shadow:inset 0 0 0 2px var(--stop)}
+
+#feat{max-width:1100px;margin:32px 24px 64px;font:400 14px/22px var(--sans)}#feat h2{font:500 20px/28px var(--sans);margin:0 0 8px}#feat table{border-collapse:collapse;width:100%}#feat td,#feat th{text-align:left;padding:8px 12px 8px 0;border-top:1px solid var(--rule);vertical-align:top}#feat th{font:500 13px var(--sans);color:var(--ink-3)}
+#strip{display:flex!important;flex-wrap:wrap;gap:28px 24px;align-items:flex-start}#strip .gh{flex-basis:100%;font:500 18px/24px var(--sans);margin:24px 0 0;padding-top:12px;border-top:1px solid var(--rule)}#strip .gh small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2);margin-top:2px}
+#demo{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}#demo button{height:32px;padding:0 12px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--rule-2);font:400 12px var(--sans)}#demo .on{background:var(--ink);color:var(--paper)}
+.pf .seg{margin:0}.pf .cd>.seg{margin:12px 16px}.pf .nt{margin:4px 8px;font:400 13px/18px var(--sans);color:var(--ink-2)}.pf .rst{color:var(--stop);justify-content:center;font:500 14px var(--sans)}.pf .inl{display:flex;gap:16px;font:400 13px var(--mono);color:var(--ink-2)}
+.pf .sht.tall{top:88px}.pf .sht .shh{display:flex;align-items:center}.pf .sht .shh h4{flex:1}.pf .sht .shh .ib{width:48px;height:48px;border-radius:24px;display:grid;place-items:center}
+.d4 .tb{display:flex;flex:none;box-shadow:inset 0 1px 0 var(--rule);background:var(--sheet);padding:8px 8px 4px}.d4 .tb button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;height:60px;justify-content:center;font:500 12px var(--sans);color:var(--ink-3);text-align:center}.d4 .tb .on{color:var(--ink)}.d4 .tb .pl{width:64px;height:32px;border-radius:16px;display:grid;place-items:center}.d4 .tb .on .pl{background:var(--fill-2)}.d4 .scrim,.d4 .sht,.d4 .dlg{z-index:9}</style></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>const DES={cls:'d4',tabs:['home','settings','history'],name:'Photo backup, design 4: Bottom tabs',intro:'Three tabs: Status, Settings, History. Status shows only the state, the action and the latest photos. Settings holds every row. Pages from Settings open on top.',
+wrap:(n,h,c)=>{if(!['home','settings','history'].includes(n))return h;const T=[['home','Status','image'],['settings','Settings','sliders'],['history','History','retry']];return h+'<div class="tb">'+T.map(t=>'<button data-go="'+t[0]+'"'+(t[0]===n?' class="on"':'')+'><span class="pl">'+c.I(t[2],24)+'</span>'+t[1]+'</button>').join('')+'</div>'},
+home:(k,c)=>c.P.pg(c.P.tp('Status',false,c.MORE)+'<div class="sc">'+c.hero(k)+c.stats(k)+c.P.grp([['IMG_4023.jpg','3.1 MB · 14:02'],['IMG_4022.jpg','3.4 MB · 14:02'],['IMG_4021.jpg','3.2 MB · 14:01']].map((r,i)=>'<div class="it">'+c.th(i)+'<span class="tx"><b>'+r[0]+'</b><small>'+r[1]+'</small></span></div>').join(''),'Latest')+'</div>'+c.cta(k)),
+settings:c=>c.P.pg(c.P.tp('Settings',false)+'<div class="sc">'+c.P.grp(c.items(0,4))+c.P.grp(c.items(4,6))+c.reset+'</div>')};
+try{(function(){
+const X={battery:'<rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',bell:'<path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 004 0"/>',cloud:'<path d="M7 18a4 4 0 010-8 5 5 0 019.6-1A4.5 4.5 0 0117 18z"/>',video:'<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',warn:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'};
+const I=(n,s,sw)=>X[n]?'<svg width="'+(s||22)+'" height="'+(s||22)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(sw||1.75)+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+X[n]+'</svg>':ic(n,s||22,sw||1.75);
+const SC=(a,b)=>'<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice" width="100%" height="100%"><rect width="200" height="120" fill="'+a+'"/><path d="M0 80 L50 40 L90 76 L130 36 L200 90 V120 H0Z" fill="'+b+'"/></svg>';
+const cols=[['#c9d6dc','#7d8f8a'],['#d8cdbf','#6b5a4e'],['#cfd6c4','#6b7a5e'],['#d6cbd6','#6e5e70']];
+const th=i=>'<span class="th">'+SC(cols[i%4][0],cols[i%4][1])+'</span>';
+const nw=' <span class="nw">NEW</span>';
+const MORE='<button class="ib" aria-label="More">'+ic('more',24)+'</button>';
+const B={
+ sw:on=>'<span class="sw'+(on?' on':'')+'" data-sw></span>',
+ rw:(icn,t,s,end,go,isnew)=>'<button class="rw"'+(go?' data-go="'+go+'"':'')+'>'+(icn?I(icn,22):'')+'<span class="tx"><b>'+t+(isnew?nw:'')+'</b>'+(s?'<small>'+s+'</small>':'')+'</span>'+(end===undefined?I('right',20):end)+'</button>',
+ grp:(inner,label,isnew)=>(label?'<div class="lb">'+label+(isnew?nw:'')+'</div>':'')+'<div class="cd">'+inner+'</div>',
+ tp:(t,back,right)=>'<div class="tp">'+(back?'<button class="ib" data-back aria-label="Back">'+ic('back',24)+'</button>':'<span style="width:12px"></span>')+'<h2>'+t+'</h2>'+(right||'')+'</div>',
+ cta:(l,cls,go)=>'<button class="cta '+(cls||'')+'"'+(go?' data-go="'+go+'"':'')+' data-cta>'+l+'</button>',
+ seg:(o,on)=>'<div class="seg" data-seg>'+o.map((x,i)=>'<button'+(i===on?' class="on"':'')+'>'+x+'</button>').join('')+'</div>',
+ note:t=>'<p class="nt">'+t+'</p>',
+ big:(icn,h,pp)=>'<div class="big"><span class="ico">'+I(icn,40,1.5)+'</span><h3>'+h+'</h3><p>'+pp+'</p></div>',
+ pg:c=>'<div class="pg">'+c+'</div>'};
+B.panel=B.grp;
+const P=Object.assign({},B,DES.P||{});
+const H={
+ off:{l:'o',s:'Off',h:'Backup is off',p:'Turn it on to copy new photos to a computer.',b:['Turn on','']},
+ up:{l:'',s:'On',h:'Up to date',p:'1,284 photos are on Studio PC. Last run today at 14:02.',b:['Back up now','']},
+ run:{l:'',s:'Copying',h:'Copying 46 of 120',p:'You can leave this screen. It keeps going.',bar:1,b:['Pause','gh2','pause']},
+ wifi:{l:'w',s:'Waiting',h:'Waiting for Wi-Fi',p:'Photos copy when this phone joins Wi-Fi.',b:['Copy on mobile data once','gh2']},
+ charge:{l:'w',s:'Waiting',h:'Waiting for charging',p:'Photos copy while this phone charges.',b:['Copy now anyway','gh2']},
+ paused:{l:'w',s:'Paused',h:'Paused until 18:00',p:'Backup is paused for 1 hour. New photos wait.',b:['Resume now','']},
+ unreach:{l:'s',s:'Needs attention',h:'Can’t reach Studio PC',p:'Check that it is on and on the same network, then try again.',b:['Try again','']},
+ refused:{l:'s',s:'Needs attention',h:'3 photos not accepted',p:'Studio PC refused them: the folder is read-only for this phone.',b:['See which','','history']},
+ access:{l:'s',s:'Needs attention',h:'Photo access is off',p:'Allow photos for RFE in system settings so new photos can be copied.',b:['Open settings','']},
+ albums:{l:'s',s:'Needs attention',h:'Albums not found',p:'The albums you chose are no longer on this phone.',b:['Choose albums','','albums']}};
+const ITEMS=[
+ {id:'dest',icn:'monitor',t:'Back up to',s:'Studio PC · Pictures/Phone',v:'Studio PC'},
+ {id:'albums',icn:'image',t:'Albums',s:'Camera, Screenshots, Downloads',v:'3 albums'},
+ {id:'include',icn:'video',t:'What to copy',s:'Photos and videos, skip screenshots',v:'Photos, videos',n:1},
+ {id:'rules',icn:'wifi',t:'When',s:'Wi-Fi only · every 6 hours',v:'Wi-Fi, 6 hours'},
+ {id:'free',icn:'save',t:'Free up space',s:'312 photos · 1.2 GB can leave this phone',v:'1.2 GB',n:1},
+ {id:'notif',icn:'bell',t:'Notifications',s:'When finished or when something fails',v:'On',n:1},
+ {id:'history',icn:'retry',t:'History',s:'Today 46 · yesterday 88',v:'46 today'}];
+const item=it=>P.rw(it.icn,it.t,it.s,undefined,it.id,it.n);
+const ST=k=>[['1,284','Backed up','history'],[k==='run'?'74':'0','Waiting','activity'],[k==='refused'?'3':'0','Need you','history']];
+const C={H,ITEMS,item,P,I,th,SC,nw,MORE,ST,
+ hero:k=>{const h=H[k];return '<div class="hero"><div class="hs"><i class="lamp '+h.l+'"></i>'+h.s+'</div><h3>'+h.h+'</h3><p>'+h.p+'</p>'+(h.bar?'<div class="bar"><i></i></div>':'')+'</div>'},
+ stats:k=>'<div class="st3">'+ST(k).map(x=>'<button data-go="'+x[2]+'"><b>'+x[0]+'</b><small>'+x[1]+'</small></button>').join('')+'</div>',
+ reset:'<button class="rw rst" data-go="reset">Reset backup record</button>',
+ cta:k=>P.cta(H[k].b[0],H[k].b[1],H[k].b[2]),
+ items:(a,b)=>ITEMS.slice(a,b).map(item).join('')};
+const wrapW=(n,h)=>DES.wrap?DES.wrap(n,h,C):h;
+const HOME=k=>wrapW('home',DES.home(k,C));
+const radio=(t,s,on)=>'<button class="rw" data-rd>'+I('monitor',22)+'<span class="tx"><b>'+t+'</b><small>'+s+'</small></span><span class="rd'+(on?' on':'')+'"></span></button>';
+const alb=[['Camera','1,042',1],['Screenshots','214',0],['Downloads','63',1],['WhatsApp Images','388',0],['Trip 2026','97',1]];
+const PG={
+ dest:()=>({t:'Back up to',b:P.grp(radio('Studio PC','192.168.1.20 · Windows',1)+radio('Living room','192.168.1.31 · Linux',0),'Computer')+P.grp(P.rw('phone','This phone is called','Pixel 8',I('edit',20)))+P.panel(P.seg(['One folder','By year','Year and month','By album'],1)+'<div class="pth">Pictures/Phone/Pixel 8/<b style="color:var(--ink)">2026</b>/IMG_4021.jpg</div>','Folders on the computer',1)}),
+ albums:()=>({t:'Albums',b:P.grp(P.rw('image','All photos','Every album, new ones too',P.sw(false)))+P.grp(alb.map((r,i)=>'<button class="rw">'+th(i)+'<span class="tx"><b>'+r[0]+'</b><small>'+r[1]+' items</small></span>'+P.sw(r[2])+'</button>').join(''),'Or choose')}),
+ rules:()=>({t:'When',b:P.grp(P.rw('wifi','Only on Wi-Fi','Turn off to use mobile data',P.sw(true))+P.rw('battery','Only while charging','',P.sw(false)))+P.grp(P.seg(['Off','Hourly','6 hours','Daily'],2),'Run automatically',1)+P.grp(P.seg(['Never','20%','50%'],0),'Stop below',1)+P.note('The phone decides the exact time. Android may wait a little to save battery.')}),
+ include:()=>({t:'What to copy',b:P.grp(P.rw('image','Photos','',P.sw(true))+P.rw('video','Videos','Skips files over 500 MB',P.sw(true)))+P.grp(P.rw('image','Skip screenshots','Screenshots album stays on the phone',P.sw(true))+P.rw('search','Skip what is already there','Compares with the computer first, so a photo is never sent twice',P.sw(true)))+P.note('Photos and videos are copied as they are, with no change to quality.')}),
+ activity:()=>({t:'Copying',right:'<button class="ib" data-back aria-label="Pause">'+ic('pause',24)+'</button>',b:'<div class="hero"><div class="hs"><i class="lamp"></i>46 of 120 · about 6 minutes</div><div class="bar"><i></i></div><p>Studio PC · 14 MB/s</p></div>'+P.grp([['IMG_4021.jpg','3.2 MB','done'],['IMG_4022.jpg','3.4 MB','done'],['IMG_4023.jpg','3.1 MB','run'],['VID_0231.mp4','88 MB','wait'],['IMG_4025.jpg','2.9 MB','wait'],['IMG_4026.jpg','3.3 MB','wait']].map((r,i)=>'<div class="it">'+th(i)+'<span class="tx"><b>'+r[0]+'</b><small>'+r[1]+(r[2]==='wait'?' · waiting':'')+'</small>'+(r[2]==='run'?'<div class="mini"><i></i></div>':'')+'</span>'+(r[2]==='done'?'<span class="ok">'+ic('check',22,2.4)+'</span>':'')+'</div>').join(''))}),
+ history:()=>({t:'History',cta:P.cta('Retry all 3','gh2'),b:P.panel('<div class="days"><i class="dg">1</i><i class="dg">2</i><i class="dg">3</i><i class="dwa">4</i><i class="dg">5</i><i class="dg">6</i><i class="dre">7</i></div><div style="padding:0 16px 12px;font:400 13px/18px var(--sans);color:var(--ink-2)">December · 1,284 photos, 96 videos</div>')+P.grp([['IMG_3990.jpg','Folder is read-only for this phone'],['IMG_3991.jpg','Folder is read-only for this phone'],['VID_0198.mp4','Larger than 500 MB']].map((r,i)=>'<div class="it">'+th(i)+'<span class="tx"><b>'+r[0]+'</b><small>'+r[1]+'</small></span><span class="rt">Retry</span></div>').join(''),'Needs you',1)+P.grp([['Today','46 photos · 14:02'],['Yesterday','88 photos · 08:00'],['5 December','31 photos · 19:40']].map(r=>P.rw('',r[0],r[1])).join(''),'Recent')}),
+ free:()=>({t:'Free up space',cta:P.cta('Review 312 photos'),b:P.big('save','1.2 GB can leave this phone','312 photos older than 30 days are already on Studio PC. Each one is checked on the computer first, so nothing is removed unless it is safe there.')+P.grp(P.seg(['Never remove','30 days','90 days'],1),'Keep on the phone')}),
+ notif:()=>({t:'Notifications',b:P.grp(P.rw('check','When a backup finishes','46 photos copied to Studio PC',P.sw(true))+P.rw('warn','When something fails','Can’t reach the computer, photos refused',P.sw(true))+P.rw('calendar','Weekly summary','Sunday evening',P.sw(false)))})};
+const sheetOver=(n,d)=>HOME(window.__h||'up')+'<div class="scrim" data-back></div><div class="sht tall"><div class="gp"></div><div class="shh"><h4>'+d.t+'</h4><button class="ib" data-back aria-label="Close">'+ic('x',22)+'</button></div><div class="sc">'+d.b+'</div>'+(d.cta||'')+'</div>';
+const renderPage=n=>{const d=PG[n]();if(DES.sheets&&DES.sheets.includes(n))return sheetOver(n,d);const back=!(DES.tabs&&DES.tabs.includes(n));return wrapW(n,P.pg(P.tp(d.t,back,d.right||'')+'<div class="sc">'+d.b+'</div>'+(d.cta||'')))};
+const setup=n=>P.pg(P.tp('Set up photo backup',true)+'<div class="step">'+[1,2,3].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')+'</div>'+(n===1?'<div class="sc"><div class="lb">Step 1 of 3 · Choose a computer</div>'+P.grp(radio('Studio PC','192.168.1.20 · Windows',1)+radio('Living room','192.168.1.31 · Linux',0))+'</div>'+P.cta('Continue','','setup2'):n===2?'<div class="sc">'+P.big('image','Allow access to photos','RFE only reads your photos to copy them. Nothing is changed or sent anywhere except Studio PC.')+'</div>'+P.cta('Allow photos','','setup3'):n===3?'<div class="sc"><div class="lb">Step 3 of 3 · Albums</div>'+P.grp(P.rw('image','All photos','Every album, new ones too',P.sw(true)))+P.grp([['Camera','1,042'],['Screenshots','214'],['Downloads','63']].map((r,i)=>'<button class="rw">'+th(i)+'<span class="tx"><b>'+r[0]+'</b><small>'+r[1]+' items</small></span>'+P.sw(false)+'</button>').join(''))+'</div>'+P.cta('Start backup','','setup4'):'<div class="sc"><div class="big"><span class="ico" style="background:var(--fill-2)">'+ic('check',44,2.2)+'</span><h3>Backup is on</h3><p>1,426 photos will copy to Studio PC. The first run takes a while; you can leave the app.</p></div></div>'+P.cta('See progress','','home')));
+const EMPTY=()=>DES.empty?DES.empty(C):P.pg(P.tp('Photo backup',true)+'<div class="sc"><div class="big" style="padding-top:48px"><span class="ico">'+I('image',40,1.5)+'</span><h3>Photo backup is not set up</h3><p>Copy new photos from this phone to one of your computers. It takes three steps: pick the computer, allow photo access, choose albums.</p></div></div>'+P.cta('Set up photo backup','','setup1'));
+const pause=()=>HOME('up')+'<div class="scrim" data-back></div><div class="sht"><div class="gp"></div><h4>Pause backup'+nw+'</h4>'+['For 1 hour','Until I am on Wi-Fi','Until tomorrow','Until I resume'].map(t=>'<button class="rw" data-go="x"><b>'+t+'</b></button>').join('')+'</div>';
+const reset=()=>HOME('up')+'<div class="scrim" data-back></div><div class="dlg"><h4>Reset backup record?</h4><p>The phone forgets what was backed up, and every photo is copied again. Photos already on the computer are skipped by name and size.</p><div class="bt"><button data-back>Cancel</button><button class="dg" data-back>Reset</button></div></div>';
+const S={home:()=>HOME(window.__h||'up'),pause,reset,setup1:()=>setup(1),setup2:()=>setup(2),setup3:()=>setup(3),setup4:()=>setup(4)};
+Object.keys(PG).forEach(n=>S[n]=()=>renderPage(n));
+if(DES.settings)S.settings=()=>wrapW('settings',DES.settings(C));
+const PF='pf '+DES.cls;
+const V=[];
+V.push({t:'Live: tap everything',d:'',time:'',html:()=>'<div class="'+PF+'" id="live"></div>',states:[['s','']]});
+const hs=[['setup','Not set up'],['up','Up to date'],['run','Copying'],['wifi','Waiting for Wi-Fi'],['charge','Waiting for charging'],['paused','Paused'],['unreach','Can’t reach'],['refused','Not accepted'],['access','Photo access off'],['albums','Albums gone']];
+hs.forEach(([k,t])=>V.push({t,d:'',time:'',html:()=>'<div class="'+PF+'">'+(k==='setup'?EMPTY():HOME(k))+'</div>',states:[['s','']]}));
+[['Computer 1 of 3',1],['Photo access 2 of 3',2],['Albums 3 of 3',3],['Done',4]].forEach(([t,n])=>V.push({t,d:'',time:'',html:()=>'<div class="'+PF+'">'+setup(n)+'</div>',states:[['s','']]}));
+[['Back up to','dest'],['Albums','albums'],['When','rules'],['What to copy','include'],['Copying','activity'],['History','history'],['Pause for a while','pause'],['Reset','reset'],['Free up space','free'],['Notifications','notif']].forEach(([t,n])=>V.push({t,d:'',time:'',html:()=>'<div class="'+PF+'">'+S[n]()+'</div>',states:[['s','']]}));
+RK.page({title:DES.name,intro:DES.intro,variants:V});
+const st=document.getElementById('strip');const figs=[...st.querySelectorAll('figure')];
+[[0,'Live phone',DES.live||'Tap rows, buttons and the back arrow. The chips change what the home page shows.'],[1,'Home in every state',''],[11,'Setup',''],[15,'Every page','']].forEach(([i,t,d])=>{const h=document.createElement('div');h.className='gh';h.innerHTML=t+(d?'<small>'+d+'</small>':'');figs[i].before(h)});
+const demo=document.createElement('div');demo.id='demo';demo.innerHTML=hs.slice(1).map(([k,t])=>'<button data-hs="'+k+'"'+(k==='up'?' class="on"':'')+'>'+t+'</button>').join('');
+st.querySelector('.gh').after(demo);
+const live=document.getElementById('live');let stack=['home'];window.__h='up';
+const draw=()=>{live.innerHTML=S[stack[stack.length-1]]()};draw();
+live.addEventListener('click',e=>{const t=e.target;
+ const sw=t.closest('[data-sw]');if(sw){sw.classList.toggle('on');return}
+ const sg=t.closest('[data-seg] button');if(sg){sg.parentNode.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));sg.classList.add('on');return}
+ const rd=t.closest('[data-rd]');if(rd){rd.parentNode.querySelectorAll('.rd').forEach(x=>x.classList.remove('on'));rd.querySelector('.rd').classList.add('on');return}
+ const ex=t.closest('[data-ex]');if(ex){window.__ex=window.__ex===ex.dataset.ex?'':ex.dataset.ex;draw();return}
+ if(t.closest('[data-back]')||t.classList.contains('scrim')){if(stack.length>1)stack.pop();draw();return}
+ const g=t.closest('[data-go]');if(g){const n=g.dataset.go;
+  if(n==='x'){stack.pop();window.__h='paused';draw();return}
+  if(n==='home'){stack=['home'];window.__h='run';draw();return}
+  if(DES.tabs&&DES.tabs.includes(n)){stack=[n];draw();return}
+  if(/^setup/.test(n)&&/^setup/.test(stack[stack.length-1])){stack[stack.length-1]=n;draw();return}
+  if(S[n]){stack.push(n);draw()}return}
+ const c=t.closest('[data-cta]');if(c){const x=c.textContent.trim();if(['Back up now','Resume now','Try again','Turn on'].includes(x)){window.__h='run';draw()}else if(x==='Pause'){stack.push('pause');draw()}}
+});
+document.getElementById('demo').addEventListener('click',e=>{const b=e.target.closest('[data-hs]');if(!b)return;document.querySelectorAll('#demo .on').forEach(x=>x.classList.remove('on'));b.classList.add('on');window.__h=b.dataset.hs;stack=['home'];draw()});
+const f=document.createElement('div');f.id='feat';f.innerHTML='<h2>New features and what each needs</h2><table><tr><th>Feature</th><th>App</th><th>Agent</th></tr>'+[['Pause for a while','A pause timer in the backup prefs','Nothing'],['Retry one photo','Per-photo retry from the failed list','Nothing'],['Videos, size limit, skip screenshots','Filters on the album scan','Nothing'],['Skip what is already there','Ask before sending','A check endpoint: do you have a file of this name, size and hash (also used for Free up space)'],['Folder layout (year, month, album)','Path builder in backupRemotePath','Nothing'],['Run every hour, 6 hours, daily; stop below a battery level','Scheduler setting and battery check','Nothing'],['Free up space','Verify each photo, then delete the local copy with the system confirm','The same check endpoint, returning the stored checksum'],['Notifications','Local notifications at run end and failure','Nothing'],['Weekly summary','Local scheduled notification','Nothing']].map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>').join('')+'</table>';
+document.querySelector('main').append(f);
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script><script>if(parent!==window){const s=()=>parent.postMessage({f:location.pathname.split('/').pop(),h:Math.ceil(document.body.getBoundingClientRect().height)},'*');new ResizeObserver(s).observe(document.body);addEventListener('load',s)}</script><script src="photo-backup-actions.js"></script></body></html>

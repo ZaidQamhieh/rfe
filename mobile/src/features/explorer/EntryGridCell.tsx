@@ -82,7 +82,8 @@ export function EntryGridCell({
   const emoji = (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: Spacing.sm, backgroundColor: c.surfaceContainer }}>
       <Emoji name={rowEmojiName(entry, selected)} size={48} />
-      <Text numberOfLines={2} ellipsizeMode="middle" style={[LumenType.meta, { textAlign: 'center' }]}>
+      {/* Android only draws the "…" of a two-line name with the default tail mode. */}
+      <Text numberOfLines={2} style={[LumenType.meta, { textAlign: 'center' }]}>
         {entry.name}
       </Text>
     </View>

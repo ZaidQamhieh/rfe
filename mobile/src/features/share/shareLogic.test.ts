@@ -14,18 +14,25 @@ test('drops content URIs and empty paths, tolerates null', () => {
   expect(sharedFiles(null)).toEqual([]);
 });
 
-test('falls back to the decoded last path segment for a missing name', () => {
-  expect(sharedFiles([f('file:///c/my%20doc.pdf', '')])[0].name).toBe('my doc.pdf');
+test('the library gives raw paths, so characters a URI treats specially are encoded', () => {
+  expect(sharedFiles([f('file:///c/report #1.pdf', 'report #1.pdf'), f('/c/why? 100%.txt', '')])).toEqual([
+    { name: 'report #1.pdf', uri: 'file:///c/report%20%231.pdf', size: 5 },
+    { name: 'why? 100%.txt', uri: 'file:///c/why%3F%20100%25.txt', size: 5 },
+  ]);
+});
+
+test('falls back to the last path segment for a missing name', () => {
+  expect(sharedFiles([f('file:///c/my%20doc.pdf', '')])[0].name).toBe('my%20doc.pdf');
 });
 
 test('a shared name cannot climb out of the folder or the staging directory', () => {
   expect(sharedFiles([f('file:///c/x.txt', '../../etc/passwd')])[0].name).toBe('passwd');
   expect(sharedFiles([f('file:///c/x.txt', '..\\..\\evil.exe')])[0].name).toBe('evil.exe');
-  expect(sharedFiles([f('file:///c/..%2F..%2Fsecret.txt', '')])[0].name).toBe('secret.txt');
+  expect(sharedFiles([f('file:///c/..%2F..%2Fsecret.txt', '')])[0].name).toBe('..%2F..%2Fsecret.txt');
   expect(sharedFiles([f('file:///c/x.txt', '..')])[0].name).toBe('file');
 });
 
-test('a malformed percent sequence in the path does not throw', () => {
+test('a bare percent sign in the path does not throw', () => {
   expect(sharedFiles([f('file:///c/100%.txt', '')])[0].name).toBe('100%.txt');
 });
 

@@ -1,6 +1,6 @@
 import { MemoryKeyValueStore } from '../../core/storage/hostStore';
 import { retryableFailures } from '../transfers/transferLogic';
-import { albumsToScan, backupRootPrefix, classifyPrior, isAlreadyOnHost, isInScope, isRefused, REFUSAL_CODES, assetIdFromTransferId, assetKey, backupRemotePath, backupTransferId, isFileStable, MAX_STAGED_PHOTOS, PhotoBackupStore, safeExtension, sanitizeSegment, singleFlight, stagingBudget } from './photoBackupLogic';
+import { albumsToScan, backupRootPrefix, classifyPrior, isAlreadyOnHost, isInScope, isRefused, REFUSAL_CODES, assetIdFromTransferId, assetKey, backupRemotePath, backupTransferId, DEFAULT_PREFS, isFileStable, MAX_STAGED_PHOTOS, PhotoBackupStore, safeExtension, sanitizeSegment, singleFlight, stagingBudget } from './photoBackupLogic';
 
 test('builds date folders, with and without a device segment or root destination', () => {
   const d = new Date(2026, 2, 9);
@@ -106,7 +106,7 @@ test('transfer ids round-trip an asset id and reject foreign ids', () => {
 test('prefs and the done record round-trip and read the Flutter encoding', async () => {
   const kv = new MemoryKeyValueStore();
   const store = new PhotoBackupStore(kv);
-  expect(await store.load()).toEqual({ enabled: false, hostId: null, deviceName: null, wifiOnly: true, chargingOnly: false, albumIds: [], scheduled: false });
+  expect(await store.load()).toEqual(DEFAULT_PREFS);
   await kv.set('rfe_photo_backup_enabled', 'true');
   await kv.set('rfe_photo_backup_host', '"h1"');
   await kv.set('rfe_photo_backup_done', '["1","2"]');

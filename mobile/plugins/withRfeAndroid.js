@@ -10,9 +10,11 @@
 //  - Network security config identical to the Flutter app's: cleartext is refused app-wide except
 //    to 127.0.0.1, which the media loopback proxy needs (agent traffic stays pinned HTTPS).
 //  - MainActivity relabels a text/plain share that carries a file, so the share library does not read it as typed text.
+//  - The share library (in node_modules) is patched; see patchShareLibrary.js.
 const fs = require('fs');
 const path = require('path');
 const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withMainActivity } = require('expo/config-plugins');
+const { applyShareLibraryPatch } = require('./patchShareLibrary');
 
 const NETWORK_SECURITY_CONFIG = `<?xml version="1.0" encoding="utf-8"?>
 <!-- Cleartext only to loopback, for the media proxy (MediaProxy.kt). Every agent request stays on
@@ -132,9 +134,34 @@ function withFileProvider(config) {
 // would be dropped. A generic binary type sends it down the library's file path; only the intent's type changes.
 const SHARED_TEXT_FILE_HELPER = `  private fun keepSharedTextFile(intent: Intent?) {
     if (intent == null) return
-    if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
-    if (intent.type?.startsWith("text/plain") != true || !intent.hasExtra(Intent.EXTRA_STREAM)) return
-    intent.setDataAndType(intent.data, "application/octet-stream")
+    try {
+      if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+      if (intent.action == Intent.ACTION_SEND && !sharedStreamReadable(intent)) {
+        // The share library throws on a shared file whose URI gives no row, in onCreate as in onNewIntent: drop that share.
+        android.util.Log.w("RFE", "ignored an unreadable share")
+        intent.removeExtra(Intent.EXTRA_STREAM)
+        intent.action = Intent.ACTION_MAIN
+        intent.type = null
+        return
+      }
+      if (intent.type?.startsWith("text/plain") != true || !intent.hasExtra(Intent.EXTRA_STREAM)) return
+      intent.setDataAndType(intent.data, "application/octet-stream")
+    } catch (e: Exception) {
+      android.util.Log.w("RFE", "could not inspect the incoming share", e)
+    }
+  }
+
+  private fun sharedStreamReadable(intent: Intent): Boolean {
+    @Suppress("DEPRECATION")
+    val uri = intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM) ?: return true
+    if (uri.scheme != "content") return true
+    // Only a provider that answers with no row is the case the library crashes on; a refusal or a null answer is
+    // left for the library to handle, so a readable share is never dropped here.
+    return try {
+      contentResolver.query(uri, null, null, null, null)?.use { it.moveToFirst() } ?: true
+    } catch (e: Exception) {
+      true
+    }
   }
 `;
 
@@ -181,8 +208,18 @@ function withSharedTextFiles(config) {
   });
 }
 
+function withPatchedShareLibrary(config) {
+  return withDangerousMod(config, [
+    'android',
+    (cfg) => {
+      applyShareLibraryPatch(cfg.modRequest.projectRoot);
+      return cfg;
+    },
+  ]);
+}
+
 module.exports = function withRfeAndroid(config) {
-  return withSharedTextFiles(withFileProvider(withNetworkSecurityConfig(withSigningAndDebuggable(config))));
+  return withPatchedShareLibrary(withSharedTextFiles(withFileProvider(withNetworkSecurityConfig(withSigningAndDebuggable(config)))));
 };
 module.exports.keepSharedTextFiles = keepSharedTextFiles;
 module.exports.FILE_PATHS = FILE_PATHS;

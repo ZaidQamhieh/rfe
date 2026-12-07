@@ -253,7 +253,7 @@ export async function registerAccount(
 /** The owner rejected the request on the computer. */
 export class PairRejected extends Error {
   constructor() {
-    super('The computer declined this pairing request.');
+    super(t('pairDeclined'));
     this.name = 'PairRejected';
   }
 }
@@ -261,7 +261,7 @@ export class PairRejected extends Error {
 /** Nobody answered on the computer in time. */
 export class PairExpired extends Error {
   constructor() {
-    super('The pairing request timed out. Ask again and approve it on the computer.');
+    super(t('pairTimedOut'));
     this.name = 'PairExpired';
   }
 }
@@ -272,7 +272,7 @@ export type PairRequestHandle = { target: PairingTarget; requestId: string; clie
  * Returns the address and the certificate fingerprint the host at [address] presents.
  */
 export async function probeTarget(deps: PairingDeps, address: string): Promise<PairingTarget> {
-  const authority = address.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const authority = address.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   const fp = normalizeFingerprint(await deps.probe(`https://${authority}`));
   if (fp === null) throw new MissingCertPin();
   return { address: authority, fingerprint: fp };

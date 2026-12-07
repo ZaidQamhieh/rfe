@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>RFE mobile · Shortcut row, 3 ways to separate it</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.ctl{display:flex;gap:20px;flex-wrap:wrap;padding:20px 0;font-size:15px}.ctl label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.g .strip{flex-wrap:wrap;overflow:visible;row-gap:56px;padding:9px}
+.scr button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}.scr [data-more],.scr [data-t],.scr [data-tab]{cursor:pointer}
+.scr .body{overflow-y:auto;scrollbar-width:none}
+.off{opacity:.4;pointer-events:none}
+.scr .mi{display:flex;align-items:center;gap:16px;min-height:56px;padding:6px 16px;width:100%;text-align:left}
+.mi>span{flex:1}.mi b{display:block;font-weight:500;font-size:15px}.mi small{display:block;font-size:14px;line-height:20px;color:var(--ink-2)}
+.cap{padding:16px 16px 6px;font-size:14px;color:var(--ink-2)}
+.quick{display:flex;padding:0 8px 8px;border-bottom:1px solid var(--rule)}
+.scr .act{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px;font-size:13px;line-height:17px;border-radius:8px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 16px 8px}
+.scr .tile{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--rule-2);border-radius:8px;text-align:left}
+.tile b{display:block;font-weight:500;font-size:15px}.tile small{display:block;font-size:13px;line-height:18px;color:var(--ink-2)}
+.chips{display:flex;gap:8px;padding:0 16px 12px;overflow-x:auto;scrollbar-width:none;flex:none}
+.scr .chip{flex:none;display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1px solid var(--rule-2);border-radius:8px;font-size:14px;font-weight:500}
+.tabs{display:flex;border-bottom:1px solid var(--rule);flex:none}
+.scr .tabs button{flex:1;height:44px;font-weight:500;font-size:14px;color:var(--ink-2);border-bottom:2px solid transparent}
+.scr .tabs button.on{color:var(--ink);border-bottom-color:var(--ac)}
+.app{position:absolute;inset:36px 0 24px;z-index:6;background:var(--paper);display:none;flex-direction:column;overflow-y:auto;scrollbar-width:none}.showapp>.app{display:flex}
+.seg2{display:flex;gap:8px;padding:0 16px 8px}.scr .seg2 button{flex:1;height:40px;border:1px solid var(--rule-2);border-radius:8px;text-transform:capitalize}.scr .seg2 button.on{background:var(--ac);color:var(--on-ac)}
+.val{font-size:14px;color:var(--ink-2)}
+.toast{position:absolute;left:16px;right:16px;bottom:116px;z-index:9;background:var(--ink);color:var(--paper);padding:12px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .15s}.toast.on{opacity:1}
+.scr .quick.band{margin:0 12px 8px;padding:6px 4px;background:var(--sheet);border:1px solid var(--rule-2);border-radius:16px;box-shadow:0 4px 12px rgba(0,0,0,.10)}
+.scr .quick.btns{gap:8px;padding:0 12px 12px;border:0}.scr .btns .act{background:var(--sheet);border:1px solid var(--rule-2);box-shadow:0 2px 4px rgba(0,0,0,.08);font-weight:500}
+.scr .quick.graph{margin:0 12px 8px;padding:6px 4px;border:0;border-radius:16px;background:var(--ac);box-shadow:var(--raise)}.scr .graph .act{color:var(--on-ac);font-weight:500}
+</style></head>
+<body class="g"><main>
+<header><div><h1>Shortcut row, 3 ways to separate it</h1>
+<p>Everything about the computer is on its own screen. The three dots open app settings only, the same page in all three. Counts and sizes are sample data.</p></div></header>
+<div class="ctl"><label><input type="checkbox" id="offline"> Computer unreachable</label><label><input type="checkbox" id="guest"> Not an owner phone</label></div>
+<div class="strip" id="strip"></div>
+</main>
+<script src="screens.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const isOff=()=>$('offline').checked;
+const items=()=>[
+ {e:'apps',t:'Apps',s:isOff()?'Computer is unreachable':'See what is running',off:isOff()},
+ {e:'trash',t:'Trash',s:'12 items · 340 MB'},
+ {e:'phone',t:'Phones',s:'2 with access',owner:true},
+ {e:'information',t:'About',s:'Version, connection'},
+ {e:'gear',t:'Computer settings',short:'Settings',s:'Name, folders, limits'},
+].filter(i=>!(i.owner&&$('guest').checked));
+const a=(i,c,body)=>'<button type="button" class="'+c+(i.off?' off':'')+'" data-t="'+i.t+'">'+body+'</button>';
+const mi=i=>a(i,'mi',em(i.e,28)+'<span><b>'+i.t+'</b><small>'+i.s+'</small></span>'+ic('right',18,2));
+const tile=i=>a(i,'tile',em(i.e,28)+'<span><b>'+(i.short||i.t)+'</b><small>'+i.s+'</small></span>');
+const act=i=>a(i,'act',em(i.e,28)+'<span>'+(i.short||i.t)+'</span>');
+const chip=i=>a(i,'chip',em(i.e,20)+(i.short||i.t));
+const cut=homeBody.lastIndexOf('<div',homeBody.indexOf('Pinned'));
+const places=homeBody.slice(0,cut),rest=homeBody.slice(cut);
+const tabs=[];
+const bar=c=>({top:'<div class="quick '+c+'">'+items().map(act).join('')+'</div>',body:homeBody});
+const V=[
+ ['1A · Raised band','The row sits on its own white panel with a shadow, set apart from the header and the files.',()=>bar('band')],
+ ['1B · Separate buttons','Each action is its own white bordered button, so it reads as something to press.',()=>bar('btns')],
+ ['1C · Graphite bar','The row uses the app’s graphite. Strongest separation, and the heaviest look.',()=>bar('graph')],
+];
+const set={theme:'system',lock:false,folders:true,cell:false};
+const sw=(k,t,s)=>'<button class="mi" data-sw="'+k+'"><span><b>'+t+'</b><small>'+s+'</small></span><span class="val">'+(set[k]?'On':'Off')+'</span></button>';
+const val=(t,v)=>'<button class="mi" data-t="'+t+'"><span><b>'+t+'</b></span><span class="val">'+v+'</span></button>';
+const appPage=()=>'<div class="app"><div class="bar"><button class="ib" data-back aria-label="Back">'+ic('back')+'</button><h3>App settings</h3></div><div class="cap">Theme</div><div class="seg2">'+['system','light','dark'].map(m=>'<button data-theme="'+m+'" class="'+(set.theme===m?'on':'')+'">'+m+'</button>').join('')+'</div><div class="cap">Security</div>'+sw('lock','App lock','Ask for your screen lock when RFE opens')+'<div class="cap">Browsing</div>'+val('Density','Comfortable')+sw('folders','Folders first','List folders before files')+val('Hidden files','Hidden')+sw('cell','Preload previews on mobile data','Uses more data')+'<div class="cap">Warnings and about</div>'+val('Low disk warning','1 GB')+val('About RFE','1.0.1')+'</div>';
+const openApp=new Set();
+function draw(){
+ const off=isOff(),state=off?'Not reachable':'Online · on this Wi-Fi';
+ const keep=[...document.querySelectorAll('.scr .body,.app')].map(e=>e.scrollTop);
+ $('strip').innerHTML=V.map(([t,d,f],x)=>{const p=f(x);return '<figure data-x="'+x+'">'+screen(plate('Studio PC',off?'off':'',state)+p.top+'<div class="body">'+p.body+'</div>'+nav('files')+appPage()+'<div class="toast"></div>',set.theme==='dark')+'<figcaption><b>'+t+'</b>'+d+'</figcaption></figure>';}).join('');
+ document.querySelectorAll('#strip>figure').forEach(fg=>{fg.querySelector('.scr').classList.toggle('showapp',openApp.has(fg.dataset.x));const m=fg.querySelector('.plate').lastElementChild;m.dataset.more='';m.setAttribute('role','button');m.setAttribute('aria-label','App settings');m.tabIndex=0;});
+ document.querySelectorAll('.scr .body,.app').forEach((e,i)=>e.scrollTop=keep[i]||0);
+}
+$('strip').addEventListener('click',ev=>{
+ const f=ev.target.closest('figure[data-x]');if(!f)return;const x=f.dataset.x,q=s=>ev.target.closest(s);let m;
+ if(q('[data-more]'))openApp.add(x);else if(q('[data-back]'))openApp.delete(x);
+ else if(m=q('[data-theme]'))set.theme=m.dataset.theme;else if(m=q('[data-sw]'))set[m.dataset.sw]=!set[m.dataset.sw];
+ else if(m=q('[data-tab]'))tabs[x]=m.dataset.tab;
+ else if(m=q('[data-t]')){const t=f.querySelector('.toast');t.textContent='Opens '+m.dataset.t;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1500);return;}
+ else return;
+ draw();
+});
+$('strip').addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.matches('[data-more]'))ev.target.click();});
+document.querySelector('.ctl').addEventListener('change',draw);
+draw();
+</script></body></html>

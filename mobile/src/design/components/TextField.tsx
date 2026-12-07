@@ -7,7 +7,7 @@ import { Text } from './Text';
 
 type Props = TextInputProps & { label: string; hideLabel?: boolean; mono?: boolean; error?: string | null; helper?: string; leading?: ReactNode; trailing?: ReactNode };
 
-/** Filled input (surfaceContainerHighest), 8px radius, 1px outlineVariant, 2px primary when focused. */
+/** Ring text field: a filled pill, 52 high, with a 2px accent outline when focused and a red one on error. */
 export function TextField({ label, hideLabel, mono, error, helper, leading, trailing, style, onFocus, onBlur, ...rest }: Props) {
   const c = useScheme();
   const [focused, setFocused] = useState(false);
@@ -23,10 +23,11 @@ export function TextField({ label, hideLabel, mono, error, helper, leading, trai
           flexDirection: 'row',
           alignItems: 'center',
           backgroundColor: c.surfaceContainerHigh,
-          borderRadius: Radii.chip,
+          borderRadius: Radii.stadium,
+          minHeight: 52,
           borderWidth: focused || error ? 2 : 0,
           borderColor: error ? c.error : c.primary,
-          paddingHorizontal: focused || error ? 12 : 14,
+          paddingHorizontal: focused || error ? 18 : 20,
           gap: 10,
         }}
       >

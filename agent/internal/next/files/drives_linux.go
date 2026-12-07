@@ -72,11 +72,28 @@ func realMountPoints(r io.Reader) []string {
 			continue
 		}
 		point := mountEscapes.Replace(fields[1])
-		if seen[point] || virtualFS[fields[2]] || strings.HasPrefix(fields[2], "fuse.") || (len(fields) > 3 && readOnly(fields[3])) {
+		if seen[point] || virtualFS[fields[2]] || hiddenMount(point, fields[2], fields[3:]) {
 			continue
 		}
 		seen[point] = true
 		out = append(out, point)
 	}
 	return out
+}
+
+// hiddenMount reports whether a mount is plumbing rather than a volume to browse: desktop portals and gvfs, and a
+// read-only image mounted for an app (an AppImage, a snap). A read-only backup disk or a user FUSE mount (sshfs,
+// mergerfs, rclone) stays visible.
+func hiddenMount(point, fstype string, opts []string) bool {
+	switch fstype {
+	case "fuse.portal", "fuse.gvfsd-fuse", "fuse.gvfs-fuse-daemon":
+		return true
+	case "iso9660", "udf":
+		// A disc or image is read-only; a writable UDF disk is a volume the user wants to see.
+		return len(opts) == 0 || readOnly(opts[0])
+	}
+	if len(opts) == 0 || !readOnly(opts[0]) {
+		return false
+	}
+	return strings.HasPrefix(point, "/tmp/.mount_") || strings.HasPrefix(point, "/snap/")
 }

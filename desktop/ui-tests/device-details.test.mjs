@@ -330,13 +330,16 @@ test("4. a device row for an account sign-in shows the file access, not only Bro
 test("9. the Wake computers grant is a switch for a code-paired device and fixed on for an account sign-in", async () => {
   const ctx = await details({ ...ALL, wake: false }); const { A, d } = ctx;
   for (const x of d.querySelectorAll(".scrim")) x.remove();
-  A.go("devices"); await sleep(100); A.X.devices = [ctx.dev]; A.pageDevices(); await sleep(60);
+  A.go("devices"); await sleep(100);
   const swit = () => [...d.querySelectorAll("#stage [data-v5perms] .k-sw")].find((b) => b.getAttribute("aria-label") === "Wake computers");
+  // a late device refresh can replace the list on a slow runner: put it back and redraw until the switch shows
+  const show = (dev, ready) => waitFor(() => { A.X.devices = [dev]; A.pageDevices(); return ready(); });
+  await show(ctx.dev, () => swit());
   assert.ok(swit(), "the Wake computers switch is listed");
   assert.equal(swit().dataset.c, "wake");
   assert.equal(swit().getAttribute("aria-checked"), "false");
   assert.equal(swit().disabled, false);
-  A.X.devices = [{ ...ctx.dev, viaLogin: true }]; A.pageDevices(); await sleep(40);
+  await show({ ...ctx.dev, viaLogin: true }, () => swit()?.getAttribute("aria-checked") === "true");
   assert.equal(swit().getAttribute("aria-checked"), "true", "an account sign-in may always wake");
   assert.equal(swit().disabled, true);
 });

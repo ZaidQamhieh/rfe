@@ -7,7 +7,8 @@ import { LumenType } from '../../design/lumen';
 import { useScheme } from '../../design/theme';
 import { t } from '../../i18n';
 import type { Lamp } from './nameplateLogic';
-import { Spacing } from '../../design/tokens';
+import { Radii, Spacing } from '../../design/tokens';
+import type { ComputerAction, ComputerActionKey } from './computerMenuLogic';
 
 /** Nameplate `.lamp`: an 8 px dot, solid for go, wait and stop, hollow (a 1.5 px ring) when off. */
 function LampDot({ lamp }: { lamp: Lamp }) {
@@ -43,6 +44,8 @@ export function Nameplate({
   onBack,
   onSearch,
   onMore,
+  actions,
+  onAction,
 }: {
   name: string;
   picture: EmojiName;
@@ -57,6 +60,9 @@ export function Nameplate({
   onBack?: () => void;
   onSearch?: () => void;
   onMore: () => void;
+  /** The computer's action row; with it the header is a rounded sheet over the page. */
+  actions?: ComputerAction[];
+  onAction?: (key: ComputerActionKey) => void;
 }) {
   const c = useScheme();
   const insets = useSafeAreaInsets();
@@ -71,7 +77,7 @@ export function Nameplate({
       {onSwitch ? <DuoIcon icon={ChevronDown} size={20} color={c.onSurfaceVariant} /> : null}
     </View>
   );
-  return (
+  const plate = (
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', paddingTop: insets.top + 4, paddingRight: Spacing.xs, paddingBottom: Spacing.md2, paddingLeft: onBack ? 4 : 16 }}>
       {onBack ? (
         <Pressable onPress={onBack} accessibilityLabel={t('searchBack')} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
@@ -99,6 +105,32 @@ export function Nameplate({
       <Pressable onPress={onMore} accessibilityLabel={t('moreTooltip')} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
         <DuoIcon icon={EllipsisVertical} size={24} />
       </Pressable>
+    </View>
+  );
+  if (!actions) return plate;
+  return (
+    <View style={{ backgroundColor: c.surfaceContainerLowest, borderBottomLeftRadius: Radii.sheet, borderBottomRightRadius: Radii.sheet, boxShadow: `0 1px 0 ${c.rule}, 0 4px 12px rgba(0,0,0,0.08)`, zIndex: 1 }}>
+      {plate}
+      <View style={{ flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Spacing.md, paddingBottom: Spacing.md2 }}>
+        {actions.map((a) => (
+          <Pressable
+            key={a.key}
+            onPress={a.disabled ? undefined : () => onAction?.(a.key)}
+            disabled={a.disabled}
+            accessibilityRole="button"
+            accessibilityLabel={a.reason ? `${a.label}, ${a.reason}` : a.label}
+            accessibilityState={{ disabled: !!a.disabled }}
+            style={{ flex: 1, opacity: a.disabled ? 0.45 : 1 }}
+          >
+            <View style={{ minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: Spacing.xs, borderRadius: Radii.menu }}>
+              <Emoji name={a.emoji} size={24} off={a.disabled} />
+              <Text style={LumenType.note} numberOfLines={1}>
+                {a.label}
+              </Text>
+            </View>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 }

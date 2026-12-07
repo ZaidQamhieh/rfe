@@ -77,3 +77,11 @@ test('an existing onNewIntent gets the relabel instead of a second override', ()
 test('a MainActivity without the expected onCreate stops the prebuild', () => {
   expect(() => keepSharedTextFiles('package x\n\nclass MainActivity\n')).toThrow('withRfeAndroid');
 });
+
+test('the helper drops a share whose content URI gives no row, so a cold start cannot crash on it', () => {
+  const text = keepSharedTextFiles(TEMPLATE);
+  expect(text).toContain('sharedStreamReadable(intent)');
+  expect(text).toContain('moveToFirst()');
+  expect(text).toContain('intent.removeExtra(Intent.EXTRA_STREAM)');
+  expect(text.indexOf('keepSharedTextFile(intent)')).toBeLessThan(text.indexOf('super.onCreate('));
+});

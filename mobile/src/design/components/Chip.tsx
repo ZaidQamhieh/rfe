@@ -4,11 +4,10 @@ import { View } from 'react-native';
 import { LumenType } from '../lumen';
 import { useScheme } from '../theme';
 import { Radii, Spacing } from '../tokens';
-import { withAlpha } from './Callouts';
 import { Pressable } from './Pressable';
 import { Text } from './Text';
 
-/** Nameplate `.chip`: 36 high, radius 8, 14/500 label in a 1px hairline; selected = accent-soft fill with a 45% accent border. */
+/** Ring filter chip: a 36 pill, 14/500 label in a 1px rule-2 outline; selected = filled. */
 export function Chip({ label, selected = false, onPress, icon, disabled = false }: { label: string; selected?: boolean; onPress?: () => void; icon?: ReactNode; disabled?: boolean }) {
   const c = useScheme();
   return (
@@ -22,8 +21,8 @@ export function Chip({ label, selected = false, onPress, icon, disabled = false 
           gap: 6,
           borderRadius: Radii.chip,
           borderWidth: 1,
-          borderColor: selected ? withAlpha(c.primary, 0.45) : c.rule2,
-          backgroundColor: selected ? c.primaryContainer : 'transparent',
+          borderColor: selected ? 'transparent' : c.rule2,
+          backgroundColor: selected ? c.surfaceContainer : 'transparent',
         }}
       >
         {icon}

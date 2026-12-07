@@ -54,6 +54,11 @@ export function movingLine(r: TransferRecord, computer: string | undefined): str
   return pct === null ? where : `${where} · ${pct}%`;
 }
 
+/** Bytes done and in all, over the moving transfers whose size is known. */
+export function movingTotals(moving: readonly TransferRecord[]): { done: number; total: number } {
+  return moving.reduce((sum, r) => (r.total > 0 ? { done: sum.done + Math.min(r.received, r.total), total: sum.total + r.total } : sum), { done: 0, total: 0 });
+}
+
 /** The pause-all button: how many transfers it would pause, and whether it resumes instead (nothing runs, something is paused). */
 export function pauseAllTarget(moving: readonly TransferRecord[]): { ids: string[]; resume: boolean } {
   const running = moving.filter(isActive);

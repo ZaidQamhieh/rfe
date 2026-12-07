@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RFE mobile · Pairing redesign</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>
+.pr{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+.pr .hd{padding:8px 20px 4px}.pr .hd h2{margin:0;font:500 24px/32px var(--sans)}.pr .hd p{margin:4px 0 0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+.pr .body{flex:1;min-height:0;position:relative;overflow:hidden}
+.pr .foot{padding:12px 20px 20px;display:flex;gap:12px;flex:none}.pr .foot .btn{flex:1}
+.pr .btn{height:48px;border-radius:24px;display:grid;place-items:center;font:500 15px/20px var(--sans);padding:0 20px;text-align:center}
+.pr .btn.pri{background:var(--ac);color:var(--on-ac)}.pr .btn.sec{box-shadow:inset 0 0 0 1px var(--rule-2)}
+.pr .lamp{display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--wait);margin-right:8px}.pr .lamp.go{background:var(--go)}
+/* 1 scan */
+.p1 .cam{position:absolute;inset:0;background:#1c1d1a}
+.p1 .qf{position:absolute;left:50%;top:44%;width:224px;height:224px;margin:-112px 0 0 -112px;border-radius:28px;box-shadow:0 0 0 2px #8f8f8a}
+.rk[data-s=found] .p1 .qf{width:184px;height:184px;margin:-92px 0 0 -92px;box-shadow:0 0 0 3px var(--go),0 14px 30px rgba(0,0,0,.4);transform:rotate(360deg)}
+.p1 .qf{transition:width calc(600ms*var(--k)) var(--ease),height calc(600ms*var(--k)) var(--ease),margin calc(600ms*var(--k)) var(--ease),box-shadow calc(300ms*var(--k)) var(--ease),transform calc(600ms*var(--k)) var(--ease)}
+.p1 .qr{position:absolute;inset:24px;opacity:.9;background:repeating-conic-gradient(#f2f2f0 0 25%,#1c1d1a 0 50%) 0 0/16px 16px;border-radius:8px;opacity:.16}
+.rk[data-s=found] .p1 .qr{opacity:.9}.p1 .qr{transition:opacity calc(300ms*var(--k)) var(--ease)}
+.p1 .hint{position:absolute;left:0;right:0;top:calc(44% + 136px);text-align:center;font:400 14px/20px var(--sans);color:#c9c9c4}
+.p1 .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--sheet);border-radius:24px 24px 0 0;padding:20px;box-shadow:0 -8px 24px rgba(0,0,0,.2);transform:translateY(0)}
+.p1 .tabs1{display:flex;gap:4px;background:var(--fill);border-radius:24px;padding:4px}.p1 .tabs1 button{flex:1;height:40px;border-radius:20px;text-align:center;font:500 14px/40px var(--sans);color:var(--ink-2)}.p1 .tabs1 button.on{background:var(--paper);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.p1 .found{margin-top:12px;display:flex;align-items:center;gap:12px;height:56px;opacity:0;max-height:0;overflow:hidden}.rk[data-s=found] .p1 .found{opacity:1;max-height:56px}
+.p1 .found{transition:opacity calc(300ms*var(--k)) var(--ease),max-height calc(600ms*var(--k)) var(--ease)}
+/* 2 stepper */
+.p2 .rail{display:flex;align-items:center;padding:12px 20px;gap:8px;flex:none}.p2 .rail i{flex:1;height:4px;border-radius:2px;background:var(--fill-2);position:relative;overflow:hidden}.p2 .rail i:after{content:"";position:absolute;inset:0;background:var(--ac);transform:scaleX(0);transform-origin:left;transition:transform calc(600ms*var(--k)) var(--ease)}
+.rk[data-s="2"] .p2 .rail i:nth-child(1):after,.rk[data-s="3"] .p2 .rail i:nth-child(-n+2):after,.rk[data-s="1"] .p2 .rail i:nth-child(1):after{transform:none}
+.p2 .pane{position:absolute;inset:0;padding:8px 20px;opacity:0;transform:translateX(40px);pointer-events:none;transition:opacity calc(300ms*var(--k)) var(--ease),transform calc(600ms*var(--k)) var(--ease)}
+.rk[data-s="1"] .p2 .pa1,.rk[data-s="2"] .p2 .pa2,.rk[data-s="3"] .p2 .pa3{opacity:1;transform:none;pointer-events:auto}
+.pr .codes{display:flex;gap:8px;justify-content:center;margin:24px 0}.pr .codes span{width:44px;height:56px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--rule-2);display:grid;place-items:center;font:500 24px/32px var(--mono)}.pr .codes span.on{box-shadow:inset 0 0 0 2px var(--ac)}
+.p2 .pc{display:flex;align-items:center;gap:12px;height:64px;border-radius:16px;padding:0 16px;box-shadow:inset 0 0 0 1px var(--rule-2);margin-bottom:8px;width:100%}
+.p2 .pc.on{box-shadow:inset 0 0 0 2px var(--ac)}
+/* 3 morph card */
+.p3 .stage3{position:absolute;inset:0;display:grid;place-items:center;padding:20px}
+.p3 .card3{width:100%;background:var(--sheet);border-radius:20px;box-shadow:0 14px 30px rgba(0,0,0,.18),0 0 0 1px var(--rule);padding:20px;overflow:hidden;height:236px}
+.rk[data-s=code] .p3 .card3{height:296px}.rk[data-s=done] .p3 .card3{height:236px;border-radius:32px;box-shadow:0 14px 30px rgba(0,0,0,.28),0 0 0 1px var(--go)}
+.p3 .c-in{position:absolute;opacity:0;pointer-events:none}.p3 .card3{position:relative}.p3 .cc{position:absolute;left:20px;right:20px;top:20px;opacity:0;pointer-events:none;transition:opacity calc(300ms*var(--k)) var(--ease)}
+.rk[data-s=find] .p3 .c1,.rk[data-s=code] .p3 .c2,.rk[data-s=done] .p3 .c3{opacity:1;pointer-events:auto}
+.p3 .ok{width:64px;height:64px;border-radius:32px;background:var(--go);color:#fff;display:grid;place-items:center;margin:8px auto 16px;transition:transform calc(600ms*var(--k)) var(--ease)}.rk[data-s=done] .p3 .ok{transform:rotate(360deg)}
+.p3 .dev{display:flex;align-items:center;gap:12px;height:56px;width:100%}
+/* 4 trust */
+.p4 .fp{margin:16px 20px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--rule-2);padding:16px;font:500 15px/24px var(--mono);word-break:break-all;letter-spacing:.02em}
+.p4 .fp span{display:inline-block;transition:color calc(300ms*var(--k)) var(--ease)}.rk[data-s=trusted] .p4 .fp span{color:var(--go)}
+.p4 .shield{width:72px;height:72px;border-radius:36px;display:grid;place-items:center;margin:16px 20px 0;box-shadow:inset 0 0 0 2px var(--wait);color:var(--wait);transition:transform calc(600ms*var(--k)) var(--ease),color calc(300ms*var(--k)) var(--ease),box-shadow calc(300ms*var(--k)) var(--ease)}
+.rk[data-s=trusted] .p4 .shield{transform:rotate(360deg);color:var(--go);box-shadow:inset 0 0 0 2px var(--go)}
+.p4 .row4{display:flex;gap:12px;align-items:center;padding:12px 20px;font:400 14px/20px var(--sans);color:var(--ink-2)}
+/* 5 onboarding */
+.p5 .slides{position:absolute;inset:0;display:flex;transition:transform calc(600ms*var(--k)) var(--ease)}.p5 .sl{flex:none;width:100%;padding:24px 28px;display:flex;flex-direction:column;justify-content:center;gap:16px}
+.rk[data-s="2"] .p5 .slides{transform:translateX(-100%)}.rk[data-s="3"] .p5 .slides{transform:translateX(-200%)}
+.p5 .sl h2{margin:0;font:500 28px/36px var(--sans)}.p5 .sl p{margin:0;font:400 16px/24px var(--sans);color:var(--ink-2)}
+.p5 .dots{display:flex;gap:8px;justify-content:center;padding:8px;flex:none}.p5 .dots i{width:8px;height:8px;border-radius:4px;background:var(--fill-2);transition:width calc(600ms*var(--k)) var(--ease),background-color calc(300ms*var(--k)) var(--ease)}
+.rk[data-s="1"] .p5 .dots i:nth-child(1),.rk[data-s="2"] .p5 .dots i:nth-child(2),.rk[data-s="3"] .p5 .dots i:nth-child(3){width:28px;background:var(--ac)}
+.p5 .step{display:flex;gap:12px;align-items:center;font:400 15px/22px var(--sans)}.p5 .step em{font-style:normal;display:grid;place-items:center;width:32px;height:32px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--rule-2);font:500 13px/16px var(--mono);flex:none}
+</style></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>
+try{(function(){
+const B=RK.B;
+const b=(c,t,x)=>B('btn '+c,t,x||'');
+const hd=(h,p)=>'<div class="hd"><h2>'+h+'</h2>'+(p?'<p>'+p+'</p>':'')+'</div>';
+const sh=(c,i)=>'<div class="pr p'+i+'">'+c+'</div>';
+const dev=(n,a,sel)=>'<button class="pc'+(sel?' on':'')+'" style="text-align:left">'+em('desktop_computer',32)+'<span style="flex:1;min-width:0"><b style="display:block;font:500 15px/20px var(--sans)">'+n+'</b><small style="font:400 13px/18px var(--sans);color:var(--ink-2)">'+a+'</small></span></button>';
+const V=[];
+V.push({t:'Scan first',d:'The camera is the page. A frame sits above the sheet, so the sheet never covers the code. When it reads the code the frame tightens, turns once and the computer appears in the sheet.',time:'frame 600 ms ease-in-out · one turn on a hit',
+ states:[['scan','Looking'],['found','Code found']],
+ html:()=>sh('<div class="body"><div class="cam"><div class="qf"><div class="qr"></div></div><div class="hint">Point at the code on your computer</div></div></div><div class="sheet"><div class="tabs1"><button class="on">Scan</button><button>Nearby</button><button>Manual</button></div><div class="found">'+em('desktop_computer',32)+'<span style="flex:1"><b style="display:block;font:500 15px/20px var(--sans)">Studio PC</b><small style="font:400 13px/18px var(--sans);color:var(--ink-2)">192.168.1.24</small></span>'+b('pri','Pair','style="height:40px;padding:0 20px"')+'</div></div>',1)});
+V.push({t:'Three steps',d:'Pick the computer, type the one-time code, check the fingerprint. A rail at the top fills as you go and each step slides in from the right.',time:'steps slide 600 ms · rail fills',
+ states:[['1','Choose'],['2','Code'],['3','Trust']],
+ html:()=>sh(hd('Pair with computer','Step <span class="mono2">1</span> of 3')+'<div class="rail"><i></i><i></i><i></i></div><div class="body"><div class="pane pa1">'+dev('Studio PC','192.168.1.24 · same Wi-Fi',1)+dev('Laptop','100.64.0.8 · Tailscale')+'</div><div class="pane pa2"><p style="font:400 14px/20px var(--sans);color:var(--ink-2);margin:0">Enter the code shown on Studio PC</p><div class="codes"><span>4</span><span>8</span><span>1</span><span class="on">&nbsp;</span><span></span><span></span></div></div><div class="pane pa3"><div style="font:400 14px/20px var(--sans);color:var(--ink-2)">Does this fingerprint match the one on Studio PC?</div><div class="codes" style="flex-wrap:wrap;margin:16px 0"><span style="width:auto;padding:0 12px;font-size:15px">A4 1F 9C 07</span><span style="width:auto;padding:0 12px;font-size:15px">B2 6E D3 58</span></div></div></div><div class="foot">'+b('sec','Back','data-go="1"')+b('pri','Continue','data-go="2"')+'</div>',2),
+ on:(r,s)=>{r.querySelector('.hd p').innerHTML='Step <span class="mono2">'+s+'</span> of 3';const f=r.querySelector('.foot');f.children[0].dataset.go=String(Math.max(1,+s-1));f.children[1].dataset.go=String(Math.min(3,+s+1));f.children[1].textContent=s==='3'?'Trust and pair':'Continue'}});
+V.push({t:'One card',d:'A single card holds the whole flow and changes size between find, code and done. The finished state turns the check once, like the player docking.',time:'card height 600 ms · content fades · one turn',
+ states:[['find','Find'],['code','Code'],['done','Paired']],
+ html:()=>sh(hd('Add a computer')+'<div class="body"><div class="stage3"><div class="card3 mo"><div class="cc c1"><b style="font:500 16px/22px var(--sans)">Found on your network</b><div style="margin:8px 0">'+B('dev','<span style="flex:1;display:flex;gap:12px;align-items:center">'+em('desktop_computer',32)+'<span><b style="display:block;font:500 15px/20px var(--sans)">Studio PC</b><small style="font:400 13px/18px var(--sans);color:var(--ink-2)">192.168.1.24</small></span></span><span class="btn pri" style="height:40px">Pair</span>','data-go="code"')+'</div>'+b('sec','Scan a QR code instead','style="width:100%"')+'</div><div class="cc c2"><b style="font:500 16px/22px var(--sans)">Enter the code</b><div class="codes" style="margin:16px 0"><span style="width:36px">4</span><span style="width:36px">8</span><span style="width:36px">1</span><span style="width:36px">0</span><span class="on" style="width:36px">&nbsp;</span><span style="width:36px"></span></div>'+b('pri','Pair','data-go="done" style="width:100%"')+'</div><div class="cc c3" style="text-align:center"><div class="ok">'+ic('check',32,2.4)+'</div><b style="font:500 18px/24px var(--sans)">Paired with Studio PC</b><div style="font:400 14px/20px var(--sans);color:var(--ink-2);margin:4px 0 16px">Browse only until you allow more</div></div></div></div></div>',3)});
+V.push({t:'Trust check',d:'The fingerprint is the hero of the page: large, grouped in fours, with a status lamp. Confirming it turns the shield once and the groups go green.',time:'one turn · text colors fade 300 ms',
+ states:[['review','To check'],['trusted','Trusted']],
+ html:()=>sh(hd('Check this computer','Studio PC says its fingerprint is')+'<div class="shield">'+ic('key',32,1.8)+'</div><div class="fp"><span>A4 1F 9C 07</span> <span>B2 6E D3 58</span> <span>71 0A FE 22</span> <span>C9 3D 84 B0</span></div><div class="row4"><span class="lamp"></span>The app remembers it and refuses any other</div><div style="flex:1"></div><div class="foot">'+b('sec','Cancel')+b('pri','It matches','data-go="trusted"')+'</div>',4)});
+V.push({t:'Welcome',d:'Three short slides: what it is, how it works, ready. Dots stretch into the active one. The primary button stays in the same place on every slide.',time:'slides 600 ms · active dot stretches',
+ states:[['1','Welcome'],['2','How it works'],['3','Ready']],
+ html:()=>sh('<div class="body"><div class="slides"><div class="sl">'+em('computer_disk',64)+'<h2>Your files, on your phone</h2><p>Browse your own computers. Nothing goes through a cloud server.</p></div><div class="sl"><h2>How it works</h2><div class="step"><em>1</em>Open RFE on your computer</div><div class="step"><em>2</em>Scan the code or type it</div><div class="step"><em>3</em>Confirm the fingerprint</div></div><div class="sl">'+em('locked_with_key',64)+'<h2>Ready to go</h2><p>Each phone gets its own key you can turn off on the computer.</p></div></div></div><div class="dots"><i></i><i></i><i></i></div><div class="foot">'+b('pri','Next','data-go="2"')+'</div>',5),
+ on:(r,s)=>{const x=r.querySelector('.foot .btn');x.dataset.go=String(Math.min(3,+s+1));x.textContent=s==='3'?'Pair a computer':'Next'}});
+RK.page({title:'Pairing redesign: five ways',intro:'The same flow as today (scan, nearby, manual code, fingerprint trust) in five layouts. The camera view and the sheet never overlap the code; buttons are 48 px and sit 20 px above the gesture strip. Motion is the player family.',variants:V});
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script></body></html>

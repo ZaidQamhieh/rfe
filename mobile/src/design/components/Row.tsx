@@ -5,7 +5,7 @@ import type { EntryDensity } from '../../core/models/sort';
 import { rowDensity } from '../density';
 import { LumenType } from '../lumen';
 import { useScheme } from '../theme';
-import { Radii, Spacing } from '../tokens';
+import { Spacing } from '../tokens';
 import { Pressable } from './Pressable';
 import { Text } from './Text';
 
@@ -46,11 +46,7 @@ export function Row({ title, subtitle, subtitleColor, lead, trailing, selected =
         alignItems: 'center',
         gap: Spacing.md,
         paddingVertical: size.rowPaddingY,
-        paddingHorizontal: selected ? 7 : 16,
-        marginHorizontal: selected ? 8 : 0,
-        borderRadius: Radii.control,
-        borderWidth: selected ? 1 : 0,
-        borderColor: c.selBd,
+        paddingHorizontal: Spacing.md,
         backgroundColor: selected ? c.surfaceContainer : 'transparent',
       }}
     >

@@ -4,6 +4,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { useScheme } from '../theme';
 import { Spacing } from '../tokens';
 import { Button } from './Button';
+import { StatePage } from './StatePage';
 import { Text } from './Text';
 import { useRetryBusy } from './useRetryBusy';
 import { t } from '../../i18n';
@@ -12,13 +13,9 @@ export function EmptyState({ kind = 'emptyFolder', message, action }: { kind?: '
   const c = useScheme();
   const Icon = kind === 'noMatches' ? FilterX : FolderOpen;
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md2 }} accessibilityRole="summary">
-      <Icon size={64} color={c.outline} />
-      <Text variant="titleMedium" style={{ textAlign: 'center' }}>
-        {message ?? (kind === 'noMatches' ? t('noMatchesTitle') : t('emptyFolderMessage'))}
-      </Text>
+    <StatePage icon={<Icon size={40} color={c.outline} />} title={message ?? (kind === 'noMatches' ? t('noMatchesTitle') : t('emptyFolderMessage'))}>
       {action ? <Button size="lg" kind="filled" label={action.label} onPress={action.onPress} /> : null}
-    </View>
+    </StatePage>
   );
 }
 
@@ -26,13 +23,9 @@ export function ErrorRetry({ message, onRetry }: { message: string; onRetry: () 
   const c = useScheme();
   const { busy, run } = useRetryBusy(onRetry);
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md2 }}>
-      <CircleAlert size={56} color={c.error} />
-      <Text style={{ textAlign: 'center' }} accessibilityRole="alert">
-        {message}
-      </Text>
-      <Button kind="filled" label={t('retryButton')} icon={<RefreshCw size={18} color={c.onPrimary} />} busy={busy} onPress={run} />
-    </View>
+    <StatePage tone="stop" percent={100} icon={<CircleAlert size={40} color={c.error} />} title={message} alert>
+      <Button size="lg" kind="filled" label={t('retryButton')} icon={<RefreshCw size={18} color={c.onPrimary} />} busy={busy} onPress={run} />
+    </StatePage>
   );
 }
 

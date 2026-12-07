@@ -1,15 +1,15 @@
 name: CI
 
-# A master push that touches mobile/** or protocol/** runs these gates through release.yml (workflow_call) plus the build,
-# so those paths are not listed here (every check would run twice). A push that only touches the agent side runs them here
-# and never starts the APK build.
+# Master pushes are gated here and in mobile.yml by their own path filters; release.yml calls both only for tags and
+# rn/** branches, so a push that touches the agent and the app does not run every check twice.
 on:
   push:
     branches: [master, main]
-    paths: ['agent/**', 'agent-rs/**', 'tools/**', '.github/workflows/ci.yml']
+    paths: ['agent/**', 'agent-rs/**', 'protocol/**', 'tools/**', '.github/workflows/ci.yml']
   pull_request:
     branches: [master, main]
-    paths-ignore: ['mobile/**', 'desktop/**', 'docs/**', '**.md']
+    # protocol/ is listed last so its Markdown (read by the sidecar tests) counts.
+    paths: ['**', '!mobile/**', '!desktop/**', '!docs/**', '!**.md', 'protocol/**']
   # Callable so release.yml can require these exact gates before publishing,
   # instead of a second copy that drifts out of sync with this one (PR-70).
   workflow_call:
@@ -23,26 +23,46 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
+  # On a pull request each job runs only when something it reads changed; pushes and tags run them all. A job that
+  # starts reading another folder must add it here.
+  changes:
+    name: What changed
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.diff.outputs.build }}
+      go: ${{ steps.diff.outputs.go }}
+      rs: ${{ steps.diff.outputs.rs }}
+      web: ${{ steps.diff.outputs.web }}
+      contract: ${{ steps.diff.outputs.contract }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Every job also depends on this workflow, the filter script and the checkout rules.
+          always='\.github/workflows/ci\.yml$|tools/ci-changed\.sh$|\.gitattributes$'
+          job() {
+            local run
+            run=$(tools/ci-changed.sh "^($2|$always)")
+            echo "$1=$run" | tee -a "$GITHUB_OUTPUT"
+          }
+          job build 'agent/'
+          job go 'agent/|agent-rs/|protocol/|tools/(stamp-mtimes\.py$|test_[a-z_]+\.py$)'
+          job rs 'agent/|agent-rs/|protocol/|tools/(package-agent\.sh$|update-keys\.env$)'
+          job web 'agent/internal/webui/'
+          job contract 'protocol/'
+
   agent-cross-build:
-    name: Agent build (${{ matrix.goos }}-${{ matrix.goarch }})
+    name: Agent builds (every OS and CPU)
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - goos: linux
-            goarch: amd64
-          - goos: linux
-            goarch: arm64
-          - goos: darwin
-            goarch: amd64
-          - goos: darwin
-            goarch: arm64
-          - goos: windows
-            goarch: amd64
-          - goos: windows
-            goarch: arm64
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
 
@@ -52,13 +72,20 @@ jobs:
           go-version: '1.26.11'
           cache-dependency-path: agent/go.sum
 
+      # One job for all targets: the job overhead was larger than each build. Every target is built before the
+      # step fails, so one broken platform does not hide another.
       - name: Build host agent
         working-directory: agent
         env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: '0'
-        run: go build -trimpath -o "$RUNNER_TEMP/rfe" ./cmd/agent-next
+        run: |
+          failed=()
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            echo "::group::$t"
+            GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -o "$RUNNER_TEMP/rfe" ./cmd/agent-next || failed+=("$t")
+            echo "::endgroup::"
+          done
+          if [ ${#failed[@]} -ne 0 ]; then echo "::error::build failed for: ${failed[*]}"; exit 1; fi
 
   # The launcher, bundle, updater and upgrade code run real processes, files and locks: run their tests on
   # each OS and CPU (hosted Windows and macOS minutes cost more on a private repo, so master and tags only).
@@ -88,6 +115,8 @@ jobs:
 
   agent:
     name: Agent (Go)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     defaults:
@@ -112,8 +141,32 @@ jobs:
         working-directory: agent
         run: go test -race -count=1 -v -run 'TestScenarios|TestPairPollNonceHeaderAndQueryProveTheAsker|TestC4ContractNamesMatchTheCode|TestTransferSessionsBelongToTheirDevice' ./internal/next/api
 
+      # Everyday runs reuse cached test results. Tag (release) runs use no cached result and run every test under
+      # the race detector. The cache needs two things on a fresh checkout: file times derived from content, and a
+      # hash of the files tests read outside agent/ (protocol/, agent-rs/), which Go does not track.
+      - name: Content-based file times (Go test cache)
+        if: github.ref_type != 'tag'
+        run: |
+          python3 -m unittest discover -s ../tools -p 'test_*.py'
+          python3 -I ../tools/stamp-mtimes.py ..
+
       - name: go test (race, coverage)
-        run: go test -race -coverprofile=coverage.out ./...
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            go test -race -count=1 -coverprofile=coverage.out ./...
+          else
+            outside=$(git rev-parse HEAD:protocol HEAD:agent-rs | git hash-object --stdin)
+            go test -race -coverprofile=coverage.out -skip TestQABreak_ArchiveOver \
+              -ldflags="-X=main.externalInputs=$outside" ./...
+          fi
+
+      # The two huge archive-limit tests take minutes under the race detector and seconds without it. The
+      # conformance and svc tests build code in a subprocess, which the cache cannot see: never cached.
+      - name: Archive limits without race detector, uncached build tests
+        if: github.ref_type != 'tag'
+        run: |
+          go test -run TestQABreak_ArchiveOver ./internal/fsops
+          go test -race -count=1 ./internal/conformance ./internal/svc
 
       - name: coverage floor (55%)
         run: |
@@ -151,6 +204,8 @@ jobs:
 
   agent-rs:
     name: Rust sidecars
+    needs: changes
+    if: needs.changes.outputs.rs == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -240,6 +295,8 @@ jobs:
 
   web:
     name: Web companion
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     defaults:
@@ -270,6 +327,8 @@ jobs:
 
   contract:
     name: OpenAPI contract
+    needs: changes
+    if: needs.changes.outputs.contract == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:

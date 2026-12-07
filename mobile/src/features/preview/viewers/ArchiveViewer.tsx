@@ -1,14 +1,18 @@
-import { CornerDownRight, File as FileIcon, Folder, X } from 'lucide-react-native';
+import { CornerDownRight, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
-import type { ArchiveEntry, Entry } from '../../../core/api/models';
+import { can, type ArchiveEntry, type Entry } from '../../../core/api/models';
 import { formatSize } from '../../../core/format';
 import type { Host } from '../../../core/models/host';
-import { Pressable, Text } from '../../../design/components';
+import { Button, CardRow, Emoji, Pressable, Row, Text, useToast } from '../../../design/components';
 import { useScheme } from '../../../design/theme';
-import { Brand, FontFamily, Radii, Spacing } from '../../../design/tokens';
+import { Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
+import { emojiNameFor } from '../../explorer/entryEmoji';
+import { extractToFreshFolder } from '../../explorer/extractToFolder';
+import { isExtractableArchive } from '../../explorer/metaLogic';
+import { useFileCapabilities } from '../../explorer/useFileCapabilities';
 import { clientForHost } from '../../../services';
 import { humanizeError } from '../../../core/humanizeError';
 import { PAGER_CHIP_CLEARANCE } from '../pagerChip';
@@ -21,6 +25,19 @@ export function ArchiveViewer({ host, entry }: { host: Host; entry: Entry }) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const caps = useFileCapabilities(host);
+  const toast = useToast();
+  const [extracting, setExtracting] = useState(false);
+  const extract = async () => {
+    setExtracting(true);
+    try {
+      toast.success(t('extractedToFolder', { folder: await extractToFreshFolder(await clientForHost(host), entry) }));
+    } catch (e) {
+      toast.error(t('extractFailed', { error: humanizeError(e) }));
+    } finally {
+      setExtracting(false);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -70,20 +87,24 @@ export function ArchiveViewer({ host, entry }: { host: Host; entry: Entry }) {
       ) : (
         <FlatList
           data={shown}
-          keyExtractor={(e) => e.path}
-          contentContainerStyle={{ paddingHorizontal: Spacing.xs, paddingBottom: PAGER_CHIP_CLEARANCE }}
-          renderItem={({ item: e }) => (
-            <Pressable onPress={e.isDir ? () => setFilter(e.path) : undefined} disabled={!e.isDir} accessibilityLabel={e.path}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 11, paddingHorizontal: 14 }}>
-                <View style={{ width: 38, height: 38, borderRadius: Radii.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: e.isDir ? `${Brand.amber}24` : c.surfaceContainerHigh }}>
-                  {e.isDir ? <Folder size={19} color={Brand.amber} /> : <FileIcon size={19} color={c.onSurfaceVariant} />}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14, fontFamily: FontFamily.medium }}>{e.path}</Text>
-                  {!e.isDir ? <Text muted style={{ fontSize: 11.5, marginTop: 2 }}>{formatSize(e.size)}</Text> : null}
-                </View>
+          ListFooterComponent={
+            can(caps, 'modify') && isExtractableArchive(entry.name) ? (
+              <View style={{ alignItems: 'center', paddingTop: Spacing.md }}>
+                <Button size="lg" label={t('extractToFolderButton')} busy={extracting} onPress={() => void extract()} />
               </View>
-            </Pressable>
+            ) : null
+          }
+          keyExtractor={(e) => e.path}
+          contentContainerStyle={{ paddingTop: Spacing.md2, paddingBottom: PAGER_CHIP_CLEARANCE }}
+          renderItem={({ item: e, index }) => (
+            <CardRow index={index} count={shown.length}>
+              <Row
+                lead={<Emoji name={emojiNameFor({ isDir: e.isDir, name: e.path.replace(/\/$/, '').split('/').pop() ?? e.path })} size={28} />}
+                title={e.path}
+                subtitle={e.isDir ? undefined : formatSize(e.size)}
+                onPress={e.isDir ? () => setFilter(e.path) : undefined}
+              />
+            </CardRow>
           )}
         />
       )}

@@ -6,6 +6,7 @@ import type { Entry } from '../../../core/api/models';
 import type { Host } from '../../../core/models/host';
 import { humanizeError } from '../../../core/humanizeError';
 import { Pressable, Text } from '../../../design/components';
+import { LumenSize } from '../../../design/lumen';
 import { useScheme } from '../../../design/theme';
 import { FontFamily, Spacing } from '../../../design/tokens';
 import { t } from '../../../i18n';
@@ -134,7 +135,7 @@ function SlidesView({ slides }: { slides: SlideText[] }) {
       keyExtractor={(s) => String(s.number)}
       contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: PAGER_CHIP_CLEARANCE }}
       renderItem={({ item }) => (
-        <View style={{ padding: Spacing.md, borderRadius: 12, borderWidth: 1, borderColor: c.outlineVariant, gap: Spacing.sm }}>
+        <View style={{ padding: Spacing.lg, borderRadius: LumenSize.cardRadius, backgroundColor: c.surfaceContainerLowest, gap: Spacing.sm }}>
           <Text variant="labelMedium" muted>{t('slideLabel', { number: item.number })}</Text>
           {item.paragraphs.length === 0 ? (
             <Text muted>{t('slideNoText')}</Text>
@@ -154,9 +155,11 @@ const HEADING_SIZE = [0, 24, 21, 19, 17, 16, 16, 16, 16, 16];
 
 /** The document's paragraphs in order, headings larger. */
 function DocView({ paragraphs }: { paragraphs: DocParagraph[] }) {
+  const c = useScheme();
   if (paragraphs.length === 0) return <EmptyFileNotice />;
   return (
     <FlatList
+      style={{ margin: Spacing.md, borderRadius: LumenSize.cardRadius, backgroundColor: c.surfaceContainerLowest }}
       data={paragraphs}
       keyExtractor={(_, i) => String(i)}
       contentContainerStyle={{ padding: Spacing.md, gap: Spacing.sm, paddingBottom: PAGER_CHIP_CLEARANCE }}

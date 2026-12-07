@@ -1,6 +1,7 @@
 import { AgentApiError } from '../../core/api/agentClient';
 import type { HostApp, HostAppProcess } from '../../core/api/models';
 import type { StringKey } from '../../i18n';
+import { t } from '../../i18n';
 
 /** Case-insensitive match on name or description. */
 export function filterApps(apps: HostApp[], query: string): HostApp[] {
@@ -156,8 +157,8 @@ export function appIconKey(app: Pick<HostApp, 'icon' | 'category'>): IconKey {
 /** Second line of an app row: its description, else "Category · ready" (ready means it can be started now). */
 export function appMeta(app: Pick<HostApp, 'description' | 'category' | 'launchable'>, launchAllowed: boolean): string | undefined {
   if (app.description) return app.description;
-  if (!app.launchable) return app.category ? `${app.category} · Launch not supported` : 'Launch not supported';
-  return [app.category, launchAllowed ? 'ready' : undefined].filter(Boolean).join(' · ') || undefined;
+  if (!app.launchable) return app.category ? `${app.category} · ${t('appsLaunchUnsupported')}` : t('appsLaunchUnsupported');
+  return [app.category, launchAllowed ? t('appsReady') : undefined].filter(Boolean).join(' · ') || undefined;
 }
 
 /** Apps that were running in the previous listing and no longer are, except those this phone asked to close: the computer's user closed them. */

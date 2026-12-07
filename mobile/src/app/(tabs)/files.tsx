@@ -1,20 +1,16 @@
 import { useRouter } from 'expo-router';
-import { Server } from 'lucide-react-native';
+import { House } from 'lucide-react-native';
 import { useCallback } from 'react';
 import { View } from 'react-native';
 
-import { Button, GroupedCard, PageHead, Text, TopBar } from '../../design/components';
-import { LumenType } from '../../design/lumen';
-import { useScheme } from '../../design/theme';
+import { Button, Emoji, StatePage, TopBar } from '../../design/components';
 import { ExplorerScreen } from '../../features/explorer/ExplorerScreen';
 import { HostRootView } from '../../features/explorer/HostRootView';
 import { t } from '../../i18n';
 import { useActiveHost } from '../../state/activeHost';
-import { Spacing } from '../../design/tokens';
 
 /** Files tab: pick a host on the Devices tab, then a shared root, then browse. */
 export default function Files() {
-  const c = useScheme();
   const router = useRouter();
   const active = useActiveHost((s) => s.active);
   const setActive = useActiveHost((s) => s.setActive);
@@ -40,14 +36,9 @@ export default function Files() {
     return (
       <View style={{ flex: 1 }}>
         <TopBar context={t('filesTabTitle')} />
-        <PageHead title={t('filesTabTitle')} subtitle={t('filesTabSubtitle')} />
-        <View style={{ paddingHorizontal: 18 }}>
-          <GroupedCard style={{ alignItems: 'center', gap: 14, paddingVertical: Spacing.lg }}>
-            <Server size={40} color={c.onSurfaceVariant} />
-            <Text style={[LumenType.meta, { textAlign: 'center' }]} muted>{t('filesTabHint')}</Text>
-            <Button size="lg" kind="filled" label={t('filesTabGoHome')} renderIcon={(k) => <Server size={20} color={k} />} onPress={() => router.navigate('/')} />
-          </GroupedCard>
-        </View>
+        <StatePage icon={<Emoji name="desktop_computer" size={40} />} title={t('filesTabSelect')}>
+          <Button size="lg" kind="filled" label={t('filesTabGoHome')} renderIcon={(k) => <House size={20} color={k} />} onPress={() => router.navigate('/')} />
+        </StatePage>
       </View>
     );
   }

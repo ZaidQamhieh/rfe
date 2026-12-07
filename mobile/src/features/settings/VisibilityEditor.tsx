@@ -1,4 +1,4 @@
-import { EyeOff, Plus, X } from 'lucide-react-native';
+import { Plus, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 
@@ -28,7 +28,7 @@ export function VisibilityEditor({ prefs, onChange }: { prefs: VisibilityPrefs; 
 
   return (
     <View>
-      <ToggleRow icon={EyeOff} title={t('hideDotfiles')} subtitle={t('hideDotfilesSubtitle')} value={prefs.hideDotfiles} onChange={(v) => onChange(setHideDotfiles(prefs, v))} />
+      <ToggleRow thing="page_facing_up" title={t('hideDotfiles')} subtitle={t('hideDotfilesSubtitle')} value={prefs.hideDotfiles} onChange={(v) => onChange(setHideDotfiles(prefs, v))} />
       {visibilityPresets.map((preset) => (
         <View key={preset.labelKey}>
           <SectionHeading text={t(preset.labelKey)} />

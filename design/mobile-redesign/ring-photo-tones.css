@@ -1,0 +1,10 @@
+/* surface tones: Material 3 steps. page 98, cards and bars 94 (dark 6 / 12). No pure white. */
+.scr.scr{--paper:#f9f9f6;--sheet:#eeeeeb;--fill:#e8e8e5;--ac-soft:#e2e2df;--ink-3:#676961}
+.scr.scr.dark{--paper:#131514;--sheet:#1f2120;--fill:#2a2c2b;--ac-soft:#353736;--ink-3:#8f9290}
+.scr.scr .nav{border-top:0}
+.scr.scr .sheet{background:var(--paper)}
+.scr.scr .sheet .row{background:var(--sheet)}
+/* rk.css .pg is a progress track; without this every page gets its grey wash */
+.scr.scr .pf .pg{background:transparent}
+.scr.scr .pf .cta.pbb{margin-bottom:8px}
+.scr.scr:has(.pf .scrim) .gest{box-shadow:inset 0 0 0 99px rgba(0,0,0,.45)}

@@ -20,12 +20,12 @@ jest.mock('../../design/components', () => {
   };
   return {
     Button: plain('Button'), DuoIcon: plain('DuoIcon'), Emoji: plain('Emoji'), ErrorRetry: plain('ErrorRetry'), Pressable: plain('Pressable'),
-    Row: plain('Row'), Text: plain('Text'), useDialogs: () => ({ prompt: jest.fn() }),
+    CardRow: plain('CardRow'), Row: plain('Row'), Text: plain('Text'), useDialogs: () => ({ prompt: jest.fn() }),
   };
 });
 jest.mock('../../design/lumen', () => ({ LumenType: { sectionLabel: {} } }));
 jest.mock('../../design/theme', () => ({ useScheme: () => new Proxy({}, { get: () => '#000000' }) }));
-jest.mock('../../design/tokens', () => ({ Spacing: new Proxy({}, { get: () => 4 }) }));
+jest.mock('../../design/tokens', () => ({ Spacing: new Proxy({}, { get: () => 4 }), Radii: new Proxy({}, { get: () => 4 }) }));
 jest.mock('../../services', () => ({ clientForHost: () => Promise.reject(new Error('offline')) }));
 jest.mock('../../state/collections', () => ({ useCollections: Object.assign((sel: (s: unknown) => unknown) => sel({ recordSearch: jest.fn(), recent: [], saved: [] }), { getState: () => ({}) }) }));
 jest.mock('../../state/settings', () => ({ useResolvedVisibility: () => ({ hiddenExtensions: new Set<string>(), hiddenNames: new Set<string>() }) }));
@@ -34,7 +34,7 @@ jest.mock('../explorer/reveal', () => ({ openSearchResult: jest.fn() }));
 jest.mock('../hosts/ComputerSwitcherSheet', () => ({ ComputerSwitcherSheet: () => null }));
 jest.mock('../hosts/useHostStatus', () => ({ useHostStatus: () => ({ online: true, checking: false }) }));
 jest.mock('../hosts/useWorkspaces', () => ({ useWorkspaces: () => ({ hosts: [], health: {} }) }));
-jest.mock('./SearchFilterSheet', () => ({ SearchFilterSheet: () => null }));
+jest.mock('./SearchFold', () => ({ SearchFold: () => null, FoldLink: () => null }));
 jest.mock('./SearchParts', () => ({
   GlobIndicator: () => null, NoResults: () => null, ResultRow: () => null, ResultSkeleton: () => null, ScopeChips: () => null,
   SearchBarRow: () => null, SectionHeading: () => null, TruncationBanner: () => null,

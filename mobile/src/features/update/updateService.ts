@@ -1,8 +1,9 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { canInstallPackages, installApk, openInstallSettings, publicDownload, sha256File, appBuild } from '../../core/native';
+import { canInstallPackages, installApk, openInstallSettings, publicDownload, publicDownloadCancel, sha256File, appBuild } from '../../core/native';
 import { keyValue } from '../../services';
 import { isUpdateAvailable, LATEST_MANIFEST_URL, LATEST_SIGNATURE_URL, manifestSignatureOk, parseRelease, percent, type AppRelease } from './updateLogic';
+import { t } from '../../i18n';
 
 const DISMISSED_KEY = 'rfe_update_dismissed_code_v1';
 /** How often the download progress callback reports, in ms. */
@@ -19,7 +20,7 @@ export async function checkForUpdate(): Promise<AppRelease | null> {
   }
 }
 
-const SIGNATURE_ERROR = 'The update manifest is not signed by the project';
+const SIGNATURE_ERROR = t('updateUnsigned');
 
 async function checkOnce(): Promise<AppRelease | null> {
   const res = await fetch(LATEST_MANIFEST_URL, { headers: { Accept: 'application/json' } });
@@ -62,6 +63,11 @@ export async function isApkReady(release: AppRelease): Promise<boolean> {
   return verified(release, apkFile(release.versionCode));
 }
 
+const downloadId = (release: AppRelease) => `update${release.versionCode}`;
+
+/** Stops a running download; the part already fetched is kept and resumed next time. */
+export const cancelUpdate = (release: AppRelease): Promise<void> => publicDownloadCancel(downloadId(release));
+
 /** A running download and everyone listening to its progress (the caller that started it and any that joined). */
 const active = new Map<number, { job: Promise<void>; listeners: Set<(pct: number) => void> }>();
 
@@ -82,7 +88,7 @@ export function downloadUpdate(release: AppRelease, onProgress?: (pct: number) =
   const job = (async () => {
     const file = apkFile(release.versionCode);
     if (await verified(release, file)) return;
-    const id = `update${release.versionCode}`;
+    const id = downloadId(release);
     let offset = file.exists ? file.size : 0;
     if (offset > release.size) {
       file.delete();
@@ -96,12 +102,19 @@ export function downloadUpdate(release: AppRelease, onProgress?: (pct: number) =
     }
     if (!(await verified(release, file))) {
       file.delete();
-      throw new Error('The downloaded update failed verification.');
+      throw new Error(t('updateBadFile'));
     }
     report(100);
   })().finally(() => active.delete(release.versionCode));
   active.set(release.versionCode, { job, listeners });
   return job;
+}
+
+/** The download of this build already under way, reporting to [onProgress]; null when there is none. */
+export function runningDownload(release: AppRelease, onProgress: (pct: number) => void): Promise<void> | null {
+  const running = active.get(release.versionCode);
+  running?.listeners.add(onProgress);
+  return running?.job ?? null;
 }
 
 export type InstallOutcome = 'started' | 'needsPermission' | 'failed';

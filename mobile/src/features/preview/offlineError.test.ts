@@ -66,7 +66,7 @@ describe('an unreachable computer in error views and toasts', () => {
 
   it('keeps the address advice while pairing', async () => {
     const pairing = new AgentClient(host('pairing_probe'), { transport, pinnedFingerprint: PIN });
-    expect(humanizeError(await caught(pairing.health()))).toContain('Tailscale');
-    expect(humanizeError(await caught(mockUnreachable()))).toContain('Tailscale');
+    expect(humanizeError(await caught(pairing.health()))).toContain('Can’t reach it');
+    expect(humanizeError(await caught(mockUnreachable()))).toContain('Can’t reach it');
   });
 });

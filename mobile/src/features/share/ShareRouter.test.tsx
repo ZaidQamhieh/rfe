@@ -72,3 +72,11 @@ test('an error about an intent that is not a share shows no notice', async () =>
   await mount();
   expect(mockInfo).not.toHaveBeenCalled();
 });
+
+test('a share whose files could not be read at all shows the notice', async () => {
+  const reset = jest.fn();
+  mockShare = context(idle, { error: 'cannot read the shared files: no content', resetShareIntent: reset });
+  await mount();
+  expect(mockInfo).toHaveBeenCalledWith(t('shareReadFailed'));
+  expect(reset).toHaveBeenCalled();
+});

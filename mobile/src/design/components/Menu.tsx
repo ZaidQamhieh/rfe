@@ -7,6 +7,7 @@ import { insetPadding } from '../safeInsets';
 import { useScheme } from '../theme';
 import { Radii, Spacing } from '../tokens';
 import { Text } from './Text';
+import { useReducedMotion } from './useReducedMotion';
 
 type MenuItem = { label: string; icon?: ReactNode; destructive?: boolean; onPress: () => void };
 
@@ -18,14 +19,15 @@ export function Menu({ trigger, items, accessibilityLabel }: { trigger: ReactNod
   const c = useScheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
+  const still = useReducedMotion();
   return (
     <>
       <RNPressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={() => setOpen(true)} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
         {trigger}
       </RNPressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)} statusBarTranslucent>
+      <Modal visible={open} transparent animationType={still ? 'none' : 'fade'} onRequestClose={() => setOpen(false)} statusBarTranslucent>
         <RNPressable style={{ flex: 1, backgroundColor: c.scrim, justifyContent: 'center', ...insetPadding(insets, Spacing.xl) }} onPress={() => setOpen(false)}>
-          <View accessibilityViewIsModal style={{ backgroundColor: c.surfaceContainerLowest, borderRadius: Radii.control, paddingVertical: Spacing.sm, boxShadow: menuBoxShadow(c.rule) }}>
+          <View accessibilityViewIsModal style={{ backgroundColor: c.surfaceContainerLowest, borderRadius: Radii.menu, paddingVertical: Spacing.sm, boxShadow: menuBoxShadow(c.rule) }}>
             {items.map((it) => (
               <RNPressable
                 key={it.label}

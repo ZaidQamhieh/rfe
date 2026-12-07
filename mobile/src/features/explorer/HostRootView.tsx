@@ -1,4 +1,4 @@
-import { HardDrive, ShieldX } from 'lucide-react-native';
+import { ShieldX } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
@@ -6,9 +6,9 @@ import type { AgentStatus, Drive, Health } from '../../core/api/models';
 import { formatSize } from '../../core/format';
 import { ignoreError } from '../../core/log';
 import type { Host } from '../../core/models/host';
-import { EmptyState, ErrorRetry, ListingSkeleton, Loading, PageHead, Pressable, StatePill, Text, TopBar } from '../../design/components';
-import { LumenSize, LumenType } from '../../design/lumen';
-import { useRoles, useScheme } from '../../design/theme';
+import { EmptyState, Emoji, ErrorRetry, Group, ListingSkeleton, Loading, PageHead, Row, StatePill, Text, TopBar } from '../../design/components';
+import { LumenType } from '../../design/lumen';
+import { useScheme } from '../../design/theme';
 import { Spacing } from '../../design/tokens';
 import { AgentApiError } from '../../core/api/agentClient';
 import { CertPinMismatch } from '../../core/api/pin';
@@ -102,58 +102,39 @@ function Denied() {
   );
 }
 
-/** A root or drive as a Lumen `.collection` card: name in the folder colour, the real path or capacity under it. */
-function CollectionCard({ icon, name, meta, onPress }: { icon?: React.ReactNode; name: string; meta: string; onPress: () => void }) {
-  const c = useScheme();
-  const roles = useRoles();
-  return (
-    <Pressable onPress={onPress} accessibilityLabel={name}>
-      <View style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: Spacing.md2, padding: LumenSize.cardPadding, borderRadius: LumenSize.cardRadius, backgroundColor: c.surfaceContainer }}>
-        {icon}
-        <View style={{ flex: 1 }}>
-          <Text style={LumenType.title} color={roles.folder} numberOfLines={1}>{name}</Text>
-          <Text style={[LumenType.meta, { marginTop: 2 }]} muted numberOfLines={2}>{meta}</Text>
-        </View>
-      </View>
-    </Pressable>
-  );
-}
 
 function Roots({ roots, unavailablePath, onSelect }: { roots: string[]; unavailablePath?: string; onSelect: (r: string) => void }) {
   const c = useScheme();
   const sorted = [...roots].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 18, gap: 10 }}>
-      {unavailablePath ? <Text style={LumenType.meta} color={c.error}>{t('savedLocationGone')}</Text> : null}
-      {sorted.map((r) => (
-        <CollectionCard key={r} name={folderLabel(r)} meta={r} onPress={() => onSelect(r)} />
-      ))}
+    <ScrollView contentContainerStyle={{ paddingBottom: Spacing.md }}>
+      {unavailablePath ? <Text style={[LumenType.meta, { paddingHorizontal: Spacing.md }]} color={c.error}>{t('savedLocationGone')}</Text> : null}
+      <Group>
+        {sorted.map((r) => (
+          <Row key={r} lead={<Emoji name="file_folder" size={32} />} title={folderLabel(r)} subtitle={r} onPress={() => onSelect(r)} />
+        ))}
+      </Group>
     </ScrollView>
   );
 }
 
 function DrivesList({ drives, onSelect }: { drives: Drive[]; onSelect: (p: string) => void }) {
-  const c = useScheme();
-  const roles = useRoles();
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 18, gap: 10 }}>
-      {drives.map((d) => {
-        const label = d.label ? d.label : folderLabel(d.path);
-        const cap = d.totalBytes != null && d.freeBytes != null;
-        return (
-          <CollectionCard
-            key={d.path}
-            icon={
-              <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: c.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' }}>
-                <HardDrive size={22} color={roles.folder} />
-              </View>
-            }
-            name={label}
-            meta={cap ? `${t('placeDriveFree', { free: formatSize(d.freeBytes), total: formatSize(d.totalBytes) })}  ·  ${d.path}` : d.path}
-            onPress={() => onSelect(d.path)}
-          />
-        );
-      })}
+    <ScrollView contentContainerStyle={{ paddingBottom: Spacing.md }}>
+      <Group>
+        {drives.map((d) => {
+          const cap = d.totalBytes != null && d.freeBytes != null;
+          return (
+            <Row
+              key={d.path}
+              lead={<Emoji name="card_file_box" size={32} />}
+              title={d.label ? d.label : folderLabel(d.path)}
+              subtitle={cap ? `${t('placeDriveFree', { free: formatSize(d.freeBytes), total: formatSize(d.totalBytes) })}  ·  ${d.path}` : d.path}
+              onPress={() => onSelect(d.path)}
+            />
+          );
+        })}
+      </Group>
     </ScrollView>
   );
 }

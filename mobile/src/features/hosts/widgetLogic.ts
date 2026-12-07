@@ -1,5 +1,6 @@
 import type { Drive } from '../../core/api/models';
 import { formatSize } from '../../core/format';
+import { t } from '../../i18n';
 
 export type WidgetSnapshot = { title: string; detail: string; percent: number };
 
@@ -12,7 +13,7 @@ export function widgetSnapshot(label: string, drives: Drive[]): WidgetSnapshot |
     total += d.totalBytes;
     free += Math.min(d.freeBytes, d.totalBytes);
   }
-  if (total <= 0) return drives.length > 0 ? { title: label, detail: 'Storage size not reported', percent: 0 } : null;
+  if (total <= 0) return drives.length > 0 ? { title: label, detail: t('widgetNoSize'), percent: 0 } : null;
   const percent = Math.round(((total - free) / total) * 100);
-  return { title: label, detail: `${formatSize(free)} free of ${formatSize(total)}`, percent };
+  return { title: label, detail: t('placeDriveFree', { free: formatSize(free), total: formatSize(total) }), percent };
 }

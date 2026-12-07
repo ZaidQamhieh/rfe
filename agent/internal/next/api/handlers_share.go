@@ -60,6 +60,9 @@ type ShareDownload struct {
 	// file is still delivered.
 	RecordErr error
 	Close     func() error
+	// Claim, when set, is told the Range header before the body goes out: a ranged fetch reserves the bytes it asks for, and the link
+	// is used up once the reservations cover the file (a refused claim means the link is spent).
+	Claim func(rangeHeader string) error
 }
 
 // ShareService mints, lists, revokes and serves share links.
@@ -69,7 +72,7 @@ type ShareService interface {
 	Revoke(c ShareCaller, tokenHash string) ([]audit.Event, error)
 	// Resolve is the unauthenticated fetch: it checks the link, uses it up and
 	// opens the file. ip is the caller's address, for the rate limit.
-	Resolve(token, ip string) (*ShareDownload, error)
+	Resolve(token, ip string, ranged bool) (*ShareDownload, error)
 }
 
 // ShareLinkJSON is the answer to a mint request.
@@ -207,8 +210,8 @@ func (s *Server) shareRevoke(w http.ResponseWriter, r *http.Request) error {
 }
 
 // shareFetch answers the public GET /share/{token}: it sends the file once, with
-// Range support, and never names a host path. The first request that passes the
-// checks uses the link up, so a ranged resume needs a new link.
+// Range support, and never names a host path. A full request (no Range, or "bytes=0-") uses the link up
+// before it is served; a partial range reserves the bytes it asks for, and the link is spent once the reservations cover the file.
 func (s *Server) shareFetch(w http.ResponseWriter, r *http.Request) error {
 	svc := s.cfg.Misc.Shares
 	if svc == nil {
@@ -218,7 +221,7 @@ func (s *Server) shareFetch(w http.ResponseWriter, r *http.Request) error {
 	if token == "" || len(token) > maxShareTokenBytes {
 		return &apiError{kind: ErrNotFound, msg: msgShareNotFound}
 	}
-	d, err := svc.Resolve(token, remoteHost(r))
+	d, err := svc.Resolve(token, remoteHost(r), isPartialRange(r.Header.Get("Range")) && r.Header.Get("If-Range") == "")
 	if err != nil {
 		return err
 	}
@@ -233,10 +236,23 @@ func (s *Server) shareFetch(w http.ResponseWriter, r *http.Request) error {
 	if d.RecordErr != nil {
 		s.logf("api: share: record serve: %v", d.RecordErr)
 	}
+	if d.Claim != nil {
+		if err := d.Claim(r.Header.Get("Range")); err != nil {
+			return err
+		}
+	}
 	h := w.Header()
 	for k, v := range d.Header {
 		h[k] = v
 	}
 	http.ServeContent(w, r, d.Name, d.ModTime, d.Content)
 	return nil
+}
+
+// isPartialRange reports whether a Range header asks for part of the file. An open-ended range from byte 0
+// is a whole-file fetch (what a download manager sends), so it uses the link up like a plain GET. A request
+// with If-Range is also a whole-file fetch: ServeContent may answer it with the full file, which Range accounting would miss.
+func isPartialRange(v string) bool {
+	v = strings.TrimSpace(v)
+	return v != "" && v != "bytes=0-"
 }

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ring · RFE mobile · Transfers redesign</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rk.css">
+<style>
+.tr-h{display:flex;align-items:center;padding:4px 4px 8px 16px;flex:none;min-height:56px}.tr-h h2{flex:1;margin:0;font:500 22px/28px var(--sans)}
+.tr-sum{padding:0 16px 8px;font:400 14px/20px var(--sans);color:var(--ink-2);flex:none}.tr-sum b{font-weight:500;color:var(--ink)}
+.t-row{display:flex;align-items:center;gap:16px;padding:8px 16px;min-height:64px;position:relative;width:100%}
+.t-row .lead{width:40px;height:40px;display:grid;place-items:center;flex:none;position:relative}
+.t-row .tx{flex:1;min-width:0}.t-row .tx b{display:block;font:500 15px/20px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t-row .tx small{display:block;font:400 13px/18px var(--sans);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-row .tx small.bad{color:var(--stop)}.t-row .tx small.ok{color:var(--go)}
+.t-row .bar{margin-top:6px}
+.t-dir{display:inline-grid;vertical-align:-3px;margin-right:2px;color:var(--ink-2)}
+.t-act{display:grid;place-items:center;width:48px;height:48px;border-radius:24px;flex:none;color:var(--ink-2)}
+.t-grp{padding:16px 16px 4px;font:500 14px/20px var(--sans);color:var(--ink-2);display:flex;justify-content:space-between;align-items:baseline}
+.t-grp.bad{color:var(--stop)}.t-grp a{color:var(--ink)}
+.ring{--p:0;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--ac) calc(var(--p)*1%),var(--fill-2) 0);position:relative;flex:none}
+.ring::before{content:'';position:absolute;inset:3px;border-radius:50%;background:var(--paper)}.ring>*{position:relative}
+.ring.bad{background:conic-gradient(var(--stop) 100%,var(--stop) 0)}
+.fresh{display:none}
+[data-s=saved] .fresh,[data-saved] .fresh{display:flex}
+/* 1 ledger */.v1{display:flex;flex-direction:column;flex:1;min-height:0}/*: tap a row, it opens in place */
+.v1 .more{max-height:0;overflow:hidden;padding:0 16px 0 72px}[data-s=open] .v1x .more{max-height:96px;padding-bottom:12px}
+.v1 .more .btns{display:flex;gap:8px;padding-top:8px}
+/* 3 now card: the card docks into its row when it finishes */
+.nowc{margin:0 12px 8px;background:var(--sheet);border-radius:24px;box-shadow:0 0 0 1px var(--rule),0 3px 14px rgba(0,0,0,.1);padding:16px;flex:none;overflow:hidden;height:196px}
+[data-s=docked] .nowc{height:80px;border-radius:40px;padding:8px 16px}
+.nowc .big{font:600 28px/34px var(--sans);font-variant-numeric:tabular-nums}[data-s=docked] .nowc .big{font-size:0;line-height:0;opacity:0}
+.nowc .fade-b{opacity:1}[data-s=docked] .nowc .fade-b{opacity:0;max-height:0;overflow:hidden}
+.nowc .em{transform-origin:50% 50%}[data-s=docked] .nowc .em{animation:rk-turn calc(600ms*var(--k)) var(--ease)}
+[data-s=docked] .nowc .s1{opacity:0}[data-s=docked] .nowc .s2{opacity:1}
+/* 4 tabs */
+.tabs{display:flex;position:relative;padding:0 8px;flex:none;border-bottom:1px solid var(--rule)}.tabs button{flex:1;height:48px;text-align:center;font:500 15px/20px var(--sans);color:var(--ink-2)}.tabs button[aria-selected=true]{color:var(--ink)}
+.tabs .ink{position:absolute;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--ac);width:calc((100% - 16px)/3 - 24px);left:calc(8px + 12px);transition:left calc(600ms*var(--k)) var(--ease)}
+[data-s=down] .tabs .ink{left:calc(8px + (100% - 16px)/3 + 12px)}[data-s=up] .tabs .ink{left:calc(8px + 2*(100% - 16px)/3 + 12px)}
+[data-s=down] .t-up,[data-s=up] .t-down{max-height:0;min-height:0;padding-top:0;padding-bottom:0;opacity:0;overflow:hidden;pointer-events:none}
+.t-up,.t-down{max-height:80px}
+/* 5 swipe */
+.swp{position:relative;overflow:hidden;flex:none}.swp .under{position:absolute;right:0;top:0;bottom:0;display:flex;align-items:stretch}.swp .under button{width:72px;display:grid;place-items:center;font:500 13px/16px var(--sans);gap:2px;text-align:center;color:#fff}
+.swp .under .a1{background:#6b6d66}.swp .under .a2{background:var(--stop)}
+.swp .t-row{background:var(--paper);transform:translateX(0)}[data-s=swiped] .swp.on .t-row{transform:translateX(-144px)}
+</style><link rel="stylesheet" href="ring-kit.css"></head>
+<body class="g"><main></main>
+<script src="screens.js"></script><script src="rk.js"></script>
+<script>
+try{(function(){
+const B=RK.B;
+const kind=n=>tag(n.split('.').pop());
+const dirI=d=>'<span class="t-dir">'+ic(d==='up'?'up':'down',14,2)+'</span>';
+const hdr=(sum)=>'<div class="tr-h"><h2>Transfers</h2>'+B('t-act',ic('more',24),'aria-label="More"')+'</div>'+(sum?'<div class="rg-hero"><div class="hring" style="--p:58"><span><b>58%</b><small>27 MB/s</small></span></div><h4>Moving 2 of 4 files</h4><p>About 1 min left</p><button type="button" class="rg-pri">'+ic('pause',20)+'Pause all</button></div>':'');
+const grp=(t,a,cls)=>'<div class="t-grp '+(cls||'')+'"><span>'+t+'</span>'+(a?'<a>'+a+'</a>':'')+'</div>';
+const barr=(v,cls,sp,id)=>'<div class="bar '+(cls||'')+'"><i data-prog="'+sp+'" data-from="'+v+'" data-id="'+(id||'')+'" style="width:'+v+'%"></i></div>';
+const row=(o)=>'<div class="t-row '+(o.cls||'')+'"><span class="lead">'+kind(o.n)+'</span><div class="tx"><b>'+o.n+'</b><small class="'+(o.sc||'')+'">'+(o.d?dirI(o.d):'')+o.s+'</small>'+(o.bar||'')+'</div>'+(o.end||'')+'</div>';
+const act=(i,l,go)=>B('t-act',ic(i,22),'aria-label="'+l+'"'+(go?' data-go="'+go+'"':''));
+const R={
+ zip:{n:'Project backup.zip',d:'down',s:'18 MB/s · 1 min left',bar:barr(64,'',1.2,'z')},
+ mp4:{n:'Site survey.mp4',d:'up',s:'412 MB of 1.1 GB · 9 MB/s',bar:barr(38,'',.6,'m')},
+ xls:{n:'Quarterly report.xlsx',d:'up',s:'Waiting for Studio PC'},
+ pdf:{n:'Invoice 0412.pdf',d:'down',s:'Could not reach the computer',sc:'bad'},
+ doc:{n:'Notes.docx',d:'down',s:'Saved to Downloads · 38 KB',sc:'ok'},
+ img:{n:'IMG_4021.jpg',d:'down',s:'Saved to Downloads · 402 KB',sc:'ok',cls:'fresh popin'}
+};
+const nav3=nav('moves',2);
+const V=[];
+/* 1 Ledger */
+V.push({t:'Ledger',d:'One quiet list in four groups: moving, waiting, failed, finished. Tap a row and it opens in place with its actions. A file saved from a preview lands in Finished with a pop.',time:'600 ms ease-in-out · row opens in place · new row pops in',
+ states:[['list','List'],['open','Row open'],['saved','Small file saved']],
+ html:()=>'<div class="v1">'+hdr('<b>2 moving</b> · 27 MB/s · 4 files')+'<div class="scroll">'+grp('Moving')+'<div class="v1x">'+'<div role="button" tabindex="0" data-go="open">'+row(Object.assign({},R.zip,{end:act('pause','Pause')}))+'</div>'+'<div class="more mo"><small style="color:var(--ink-2);font:400 13px/18px var(--sans)">Studio PC · to Downloads</small><div class="btns">'+btn('Pause','sec s')+btn('Cancel','sec s danger')+'</div></div></div>'+row(Object.assign({},R.mp4,{end:act('pause','Pause')}))+grp('Waiting')+row(R.xls)+grp('Failed','Retry all','bad')+row(Object.assign({},R.pdf,{end:act('retry','Retry')}))+grp('Finished','Clear all')+row(R.img)+row(R.doc)+'<div style="height:24px"></div></div></div>'+nav3});
+/* 2 Rings */
+const ringRow=(o,v,sp,cls)=>'<div class="t-row"><span class="ring '+(cls||'')+'" data-prog="'+sp+'" data-from="'+v+'" style="--p:'+v+'"><span>'+kind(o.n)+'</span></span><div class="tx"><b>'+o.n+'</b><small>'+dirI(o.d)+o.s+'</small></div>'+B('t-act',ic('pause',22)+'','data-tg="paused" aria-label="Pause or resume"')+'</div>';
+V.push({t:'Rings',d:'The progress is a ring around the file, so a row needs no bar and stays short. The ring is the pause button. A failed file shows a full red ring with Retry. Paused rings stop where they are.',time:'ring follows the live value · pause freezes it',
+ states:[['run','Running'],['saved','Small file saved']],
+ html:()=>hdr()+'<div class="scroll">'+grp('Moving')+ringRow(Object.assign({},R.zip,{s:'64% · 18 MB/s'}),64,1.2)+ringRow(Object.assign({},R.mp4,{s:'38% · 9 MB/s'}),38,.6)+grp('Needs you','Retry all','bad')+'<div class="t-row"><span class="ring bad" style="--p:100"><span>'+kind('x.pdf')+'</span></span><div class="tx"><b>Invoice 0412.pdf</b><small class="bad">Could not reach the computer</small></div>'+B('btn sec s','Retry','style="height:40px"')+'</div>'+grp('Finished','Clear all')+row(R.img)+row(R.doc)+'</div>'+nav3});
+/* 3 Now card */
+V.push({t:'Now card',d:'The transfer in progress gets one big card with the percentage. When it finishes the card shrinks into a Finished row and the cover icon turns once, like the player docking.',time:'600 ms ease-in-out · card to row · one turn',
+ states:[['run','Running'],['docked','Finished']],
+ html:()=>hdr()+'<div class="scroll"><div class="nowc mo"><div style="display:flex;gap:12px;align-items:center"><span class="em" style="display:grid;width:40px;height:40px;place-items:center">'+kind('a.zip')+'</span><div class="tx" style="flex:1;min-width:0"><b style="font:500 16px/22px var(--sans)">Project backup.zip</b><small style="font:400 13px/18px var(--sans);color:var(--ink-2);position:relative;display:block;height:18px"><span class="s1 fade" style="position:absolute;left:0">'+dirI('down')+'to Downloads · 1.2 GB</span><span class="s2 fade" style="position:absolute;left:0;opacity:0;color:var(--go);white-space:nowrap">Saved to Downloads · 1.2 GB</span></small></div>'+B('t-act',ic('pause',22),'data-go="docked" aria-label="Pause"')+'</div><div class="fade-b mo"><div class="big mo" style="margin:16px 0 8px"><span data-pct="z">64%</span></div>'+barr(64,'',1.6,'z')+'<div style="display:flex;justify-content:space-between;font:400 13px/18px var(--sans);color:var(--ink-2);margin-top:8px"><span>18 MB/s</span><span>1 min left</span></div></div></div>'+grp('Next')+row(Object.assign({},R.mp4,{end:act('pause','Pause')}))+row(R.xls)+grp('Finished','Clear all')+row(R.doc)+row(R.img)+'</div>'+nav3});
+/* 4 Tabs */
+V.push({t:'Directions',d:'Three tabs with counts split downloads from uploads; a moving ink line shows where you are. Failed files stay pinned on top whichever tab is open, with one Retry all.',time:'ink slides 600 ms · rows fold away',
+ states:[['all','All'],['down','Downloads'],['up','Uploads']],
+ html:()=>hdr()+'<div class="tabs" role="tablist">'+B('','All <span class="mono2" style="color:var(--ink-3)">6</span>','role="tab" aria-selected="true" data-go="all"')+B('','Downloads <span class="mono2" style="color:var(--ink-3)">4</span>','role="tab" data-go="down"')+B('','Uploads <span class="mono2" style="color:var(--ink-3)">2</span>','role="tab" data-go="up"')+'<i class="ink"></i></div><div style="display:flex;align-items:center;gap:12px;margin:12px 16px 0;padding:8px 8px 8px 16px;border-radius:12px;background:var(--fill);flex:none"><span style="flex:1;font:500 14px/20px var(--sans);color:var(--stop)">1 failed</span>'+btn('Retry all','sec s')+'</div><div class="scroll">'+['zip','pdf','mp4','xls','doc'].map(k=>'<div class="mo '+(R[k].d==='up'?'t-up':'t-down')+'">'+row(Object.assign({},R[k],k==='pdf'?{end:act('retry','Retry')}:{}))+'</div>').join('')+'</div>'+nav3,
+ on:(r,s)=>{r.querySelectorAll('.tabs [role=tab]').forEach(t=>t.setAttribute('aria-selected',t.dataset.go===s))}});
+/* 5 Swipe */
+V.push({t:'Swipe',d:'Every row swipes left for Pause and Cancel, so the row itself carries no buttons and shows more of the name. A short Clear all sits in the header; the failed row keeps a visible Retry.',time:'row slides 600 ms · two 72 px targets',
+ states:[['list','List'],['swiped','Row swiped']],
+ html:()=>'<div class="tr-h"><h2>Transfers</h2>'+btn('Clear all','ter')+'</div><div class="scroll">'+grp('Moving')+'<div class="swp on"><div class="under"><button class="a1" aria-label="Pause">'+ic('pause',22)+'Pause</button><button class="a2" aria-label="Cancel">'+ic('x',22)+'Cancel</button></div><div class="mo">'+row(R.zip)+'</div></div>'+'<div class="swp"><div class="mo">'+row(R.mp4)+'</div></div>'+grp('Failed')+row(Object.assign({},R.pdf,{end:B('btn sec s','Retry','style="height:40px"')}))+grp('Finished')+row(R.img)+row(R.doc)+'</div>'+nav3,
+ on:(r,s)=>{const w=r.querySelector('.sw.on>.mo, .sw.on .mo');}});
+RK.page({title:'Transfers redesign: five ways',intro:'Same four groups as today (moving, waiting, failed, finished) in five layouts, in the graphite kit with the status lamp colors. Chips under each phone show a state. Bottom bar and gesture strip stay clear, and the list scrolls under the player bubble spot. Motion is the player family: one 600 ms ease-in-out morph, content fades after.',variants:V});
+})()}catch(e){document.body.insertAdjacentHTML('afterbegin','<pre id="err" style="color:#b3261e;padding:16px;white-space:pre-wrap">'+e.stack+'</pre>')}
+</script><script>(()=>{const pick=[0];const run=()=>{[...document.querySelectorAll('figure')].filter(f=>!f.closest('.scr')).forEach((f,n)=>{if(pick&&!pick.includes(n))f.style.display='none'});document.querySelectorAll('main>header,main>.rules').forEach(e=>e.style.display='none')};run();addEventListener('load',run);new MutationObserver(run).observe(document.body,{childList:true,subtree:true});const post=()=>parent.postMessage({ringH:document.body.scrollHeight,f:location.pathname.split('/').pop()},'*');addEventListener('load',()=>setTimeout(post,600));new ResizeObserver(post).observe(document.body)})()</script><script src="ring-motion.js"></script><script src="ring-center.js"></script><script src="ring-color.js"></script>
+</body></html>

@@ -9,6 +9,8 @@ declare class RfeTransportModule extends NativeModule<Events> {
   transferEnqueue(id: string, hostId: string, address: string, remotePath: string, destPath: string): Promise<string>;
   /** Durable chunked upload: [localPath] to [remotePath] on the host. `deleteSource` removes the local file when done or cancelled. */
   transferEnqueueUpload(id: string, hostId: string, address: string, localPath: string, remotePath: string, overwrite: boolean, deleteSource: boolean): Promise<string>;
+  /** Journals an already complete download so it shows in the list; nothing is fetched. */
+  transferRecordDone(id: string, hostId: string, remotePath: string, destPath: string): Promise<string>;
   transferResume(id: string): Promise<void>;
   transferPause(id: string): Promise<void>;
   transferCancel(id: string): Promise<void>;
@@ -22,6 +24,8 @@ declare class RfeTransportModule extends NativeModule<Events> {
   eventStreamRun(id: string, url: string, headers: Record<string, string>, pin: string | null): Promise<number>;
   eventStreamStop(id: string): Promise<void>;
   widgetSet(title: string, detail: string, percent: number): Promise<void>;
+  /** One notification in the "Photo backup" channel; ignored when notifications are not allowed. */
+  notifyUser(title: string, text: string, kind: string): Promise<void>;
   /** Local PDF via PdfRenderer; rejects ERR_PDF for corrupt or password-protected files. */
   pdfPageCount(path: string): Promise<number>;
   /** Renders a page to a PNG at [outPath], [widthPx] wide on white; resolves with the pixel size. */
@@ -35,6 +39,8 @@ declare class RfeTransportModule extends NativeModule<Events> {
   /** Opens/shares a local file (under cache/open or cache/share) with another app; false when nothing can handle it. */
   openFileExternal(path: string, mime: string): Promise<boolean>;
   shareFileExternal(path: string, mime: string): Promise<boolean>;
+  /** One share sheet for several local files; [mime] covers all of them. */
+  shareFilesExternal(paths: string[], mime: string): Promise<boolean>;
   /** Opens a finished download published to the shared Downloads folder (a MediaStore content URI). */
   openPublicUri(uri: string, mime: string): Promise<boolean>;
   /** Encrypted-at-rest bodies of pinned folders (AES-GCM streaming, key in secure storage). Restore rejects ERR_INTEGRITY and deletes the entry when it fails authentication. */

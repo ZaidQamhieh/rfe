@@ -1,4 +1,3 @@
-import { FilePen } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
@@ -34,7 +33,7 @@ export function BatchRenameSheet({ visible, names, onClose, onApply, blocked }: 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <ScrollView keyboardShouldPersistTaps="handled">
-        <SheetHero badge={<FilePen size={24} color={c.primary} />} title={t('renameNItemsTitle', { count: names.length })} subtitle={mode === 'pattern' ? t('patternLabel') : t('findAndReplaceLabel')} onClose={onClose} />
+        <SheetHero title={t('renameNItemsTitle', { count: names.length })} subtitle={mode === 'pattern' ? t('patternLabel') : t('findAndReplaceLabel')} onClose={onClose} />
         <View style={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}>
           <Segmented options={modeOptions.map((o) => o.label)} selectedIndex={modeOptions.findIndex((o) => o.mode === mode)} onChange={(i) => setMode(modeOptions[i]?.mode ?? mode)} />
           {mode === 'pattern' ? (
